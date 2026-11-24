@@ -84,6 +84,23 @@ export function ExportMenuOverlayView() {
     );
   }
 
+  // The site trace's own exports, while its view is over the page: nothing of the page itself.
+  if (payload.trace) {
+    return (
+      <div ref={menuRef} className={`export-menu${fade}`} role="menu" aria-label="Export trace">
+        <button type="button" role="menuitem" className="export-menu__item" onClick={() => window.portalogiaExportMenu.select('trace-pdf')}>
+          PDF
+        </button>
+        <button type="button" role="menuitem" className="export-menu__item" onClick={() => window.portalogiaExportMenu.select('trace-csv')}>
+          Copy CSV
+        </button>
+        <button type="button" role="menuitem" className="export-menu__item" onClick={() => window.portalogiaExportMenu.select('trace-json')}>
+          JSON
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div ref={menuRef} className={`export-menu${fade}`} role="menu" aria-label="Export">
       <button

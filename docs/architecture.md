@@ -20,6 +20,7 @@ interface, see [design.md](design.md). For the security model, see
 | PDF | pdf.js (viewing), pdf-lib (exporting) |
 | Terminal | xterm.js (display), node-pty (shell process) |
 | Ad blocking | `@ghostery/adblocker-electron` |
+| Site tracing | Windows `tracert`, `mmdb-lib` with bundled DB-IP Lite databases |
 | Tests | Playwright, for both unit and end-to-end tests |
 
 ## Process model
@@ -117,6 +118,8 @@ loads its own page with its own preload:
 | `src/main/browser/*Controller.ts` | Cross-window logic for each annotation tool and for history recording. A controller talks to a tab's preload and saves through its store. |
 | `src/main/browser/Markdown*.ts` | `MarkdownDocuments` (open files, saves, back/forward), `MarkdownVault` (link resolution, backlinks, images), `MarkdownCodeRunner` (runs code blocks in child processes). |
 | `src/main/browser/Pdf*.ts`, `PageDocumentExporter.ts` | PDF crop/annotation export (pdf-lib) and saving a web page's HTML, CSS and JS to a folder. |
+| `src/main/net/` | Site tracing's network side. `publicAddress` decides which addresses are public (shared with note images), `TraceRunner` runs `tracert` one trace at a time within its limits, `tracertParser` reads its output by structure, `GeoLookup` reads the bundled location databases, `cdnHints` guesses a CDN. |
+| `src/main/browser/SiteTraceService.ts`, `TraceOverlay.ts`, `SiteRequestLog.ts` | Site tracing's hub. `SiteRequestLog` records each page's hosts and redirect chain from the session's existing `webRequest` listeners (`HistoryController` passes each event on, since the session allows one listener per event). `TraceOverlay` is a window's trace view, a `WebContentsView` laid over one browser tab, whose page talks only on its own `webContents.ipc`. `SiteTraceService` binds views to tabs, answers them and keeps traces in memory only. |
 | `src/main/adblock/` | `AdBlocker` wraps Ghostery's engine and owns the session's only `onHeadersReceived` listener, which other code (such as the chrome's CSP) registers through. `AdBlockStore` holds settings. `trackingParams` strips tracking query parameters. |
 | `src/main/terminal/` | `TerminalManager` owns node-pty processes. `shell.ts` picks the shell. |
 | `src/main/ipc/` | One `register*Ipc` module per area. `senderGuards.ts` checks who sent a message. |

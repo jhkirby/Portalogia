@@ -10,6 +10,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MarkdownRunResult } from '@shared/ipc-contract';
+import { system32Path } from '../platform/systemPaths';
 
 /** How long a block may run before it is stopped. */
 const RUN_TIMEOUT_MS = 30_000;
@@ -132,7 +133,11 @@ function killTree(child: ChildProcess): void {
     return;
   }
   if (IS_WINDOWS) {
-    spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => undefined);
+    // By full path: a bare `taskkill` would be searched for in the working directory first (`system32Path`).
+    spawn(system32Path(['taskkill.exe']), ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on(
+      'error',
+      () => undefined,
+    );
   } else {
     child.kill('SIGKILL');
   }

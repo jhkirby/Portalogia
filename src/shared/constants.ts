@@ -262,7 +262,10 @@ export const COLOR_PICKER_PANEL_WIDTH_PX = 224;
  */
 export const EXPORT_MENU_WIDTH_PX = 112;
 export const EXPORT_MENU_HEIGHT_PX = 74;
-/** A Markdown tab's export menu has a third row (PDF, .md, .txt): 3 x 32px rows plus the same padding and border. */
+/**
+ * A Markdown tab's export menu has a third row (PDF, .md, .txt), as does the site trace's (PDF, Copy CSV, JSON):
+ * 3 x 32px rows plus the same padding and border.
+ */
 export const EXPORT_MENU_MARKDOWN_HEIGHT_PX = 106;
 
 /**

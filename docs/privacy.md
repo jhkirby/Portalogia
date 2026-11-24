@@ -1,6 +1,6 @@
 # Portalogia Privacy Policy
 
-*Effective: October 22, 2026*
+*Effective: November 23, 2026*
 
 Portalogia is a desktop web browser made by Joshua H. Kirby. This policy
 explains what Portalogia stores, what it sends over the network, and what it
@@ -72,6 +72,22 @@ temperature shown in the title bar.
   browsing is sent, and the location isn't saved to disk.
 - **Wi-Fi and battery status.** The Wi-Fi signal and battery level shown in
   the title bar are read from your computer and never leave it.
+- **Site tracing (only when you ask).** When you open the site trace view
+  (Trace in the Tools sidebar, or Ctrl+Alt+T), Portalogia runs your system's
+  `tracert` on the page's own site, and again on any other host you pick in
+  the view. It sends small network probes (ICMP) from your computer to that
+  site and to the routers along the way. There's no separate prompt: opening
+  the view is the request. Those routers and the site see your IP address, as
+  they do for any traffic. Nothing is sent to Portalogia's developer or to any
+  location service: each hop's country and network owner are looked up in
+  databases that ship with Portalogia, on your computer. Location data:
+  IP Geolocation by DB-IP (https://db-ip.com), licensed under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). One trace runs at a time, at most 30 hops, with a 30-second pause
+  before the same site can be traced again. Trace results stay in memory and
+  are gone when the tab changes page or closes; nothing about them is written
+  to disk. Some workplaces and internet providers don't allow network
+  diagnostic tools on their networks; if yours doesn't, don't use this
+  feature there.
 - **Spell-check dictionaries (Linux only).** On Linux, Chromium may download
   spell-check dictionaries from Google the first time they're needed. Windows
   and macOS use the operating system's built-in spell checker.

@@ -197,6 +197,84 @@ stay valid.
 | UT-SYS-12 | Unit | battery | a desktop with no battery is recognized, so the icon hides | [F12.10](features.md#f12-window-and-chrome) |
 | UT-SYS-13 | Unit | battery | colors the fill: charging always green, then red at 10% or less and orange at 30% or less | [F12.10](features.md#f12-window-and-chrome) |
 
+### `geoLookup.spec.ts`: site tracing locations and CDN hints
+
+| ID | Type | Group | Test | Features |
+| --- | --- | --- | --- | --- |
+| UT-GEO-01 | Unit | GeoLookup | locates well-known public addresses by country and network | [F15.5](features.md#f15-site-tracing) |
+| UT-GEO-02 | Unit | GeoLookup | never looks up a private or loopback address | [F15.5](features.md#f15-site-tracing), [F15.9](features.md#f15-site-tracing) |
+| UT-GEO-03 | Unit | GeoLookup | names its edition by month and year | [F15.5](features.md#f15-site-tracing) |
+| UT-GEO-04 | Unit | GeoLookup | a missing database leaves lookups empty rather than throwing | [F15.5](features.md#f15-site-tracing) |
+| UT-GEO-05 | Unit | guessCdn | response headers win over the network | [F15.5](features.md#f15-site-tracing) |
+| UT-GEO-06 | Unit | guessCdn | falls back to well-known CDN networks | [F15.5](features.md#f15-site-tracing) |
+| UT-GEO-07 | Unit | guessCdn | no evidence, no CDN | [F15.5](features.md#f15-site-tracing) |
+
+### `publicAddress.spec.ts`: which addresses are public (site tracing, note images)
+
+| ID | Type | Group | Test | Features |
+| --- | --- | --- | --- | --- |
+| UT-ADR-01 | Unit | classifyAddress | each address range is classed: public, loopback, private, link-local, CGNAT, multicast, reserved (19 cases) | [F15.9](features.md#f15-site-tracing) |
+| UT-ADR-02 | Unit | classifyAddress | IPv4-mapped IPv6 is judged as the IPv4 address it carries, in either spelling | [F15.9](features.md#f15-site-tracing) |
+| UT-ADR-03 | Unit | classifyAddress | anything that is not an IP address is never public | [F15.9](features.md#f15-site-tracing) |
+| UT-ADR-04 | Unit | resolvePublicAddresses | a name resolving only to public addresses is allowed, with them | [F15.9](features.md#f15-site-tracing) |
+| UT-ADR-05 | Unit | resolvePublicAddresses | a name with even one private address is refused, naming it | [F15.9](features.md#f15-site-tracing) |
+| UT-ADR-06 | Unit | resolvePublicAddresses | a name that does not resolve, or resolves to nothing, is refused | [F15.9](features.md#f15-site-tracing) |
+| UT-ADR-07 | Unit | resolvePublicAddresses | an IP literal is checked as itself, without a lookup | [F15.9](features.md#f15-site-tracing) |
+| UT-SYS-01 | Unit | system32Path | a tool is named by its full path under System32, never a bare name | [F15.9](features.md#f15-site-tracing) |
+| UT-SYS-02 | Unit | system32Path | a missing or relative system folder falls back to C:\Windows rather than to a search | [F15.9](features.md#f15-site-tracing) |
+
+### `siteRequestLog.spec.ts`: the hosts a page talked to
+
+| ID | Type | Group | Test | Features |
+| --- | --- | --- | --- | --- |
+| UT-SRL-01 | Unit | SiteRequestLog | groups a page’s requests by host, its own host first | [F15.3](features.md#f15-site-tracing) |
+| UT-SRL-02 | Unit | SiteRequestLog | keeps only the headers that reveal a CDN | [F15.3](features.md#f15-site-tracing), [F15.5](features.md#f15-site-tracing) |
+| UT-SRL-04 | Unit | SiteRequestLog | a new document request starts the page’s log over | [F15.3](features.md#f15-site-tracing) |
+| UT-SRL-05 | Unit | SiteRequestLog | a request served from the cache, with no address, still counts | [F15.3](features.md#f15-site-tracing) |
+| UT-SRL-06 | Unit | SiteRequestLog | stops logging past its cap, and ignores what isn’t a web page’s | [F15.3](features.md#f15-site-tracing) |
+| UT-SRL-07 | Unit | SiteRequestLog | forget drops a closed tab’s log | [F15.3](features.md#f15-site-tracing), [F15.10](features.md#f15-site-tracing) |
+| UT-SRL-08 | Unit | SiteRequestLog | keeps each host’s origin for its link, preferring https, port and all | [F15.3](features.md#f15-site-tracing) |
+| UT-HLK-01 | Unit | openableHostLink | a public https host opens where the page reached it, port and all | [F15.3](features.md#f15-site-tracing) |
+| UT-HLK-02 | Unit | openableHostLink | a host reached only over http opens at https on the default port | [F15.3](features.md#f15-site-tracing) |
+| UT-HLK-03 | Unit | openableHostLink | a device on this computer or the local network is refused, by name, by IP, or by where it answered | [F15.3](features.md#f15-site-tracing) |
+| UT-HLK-04 | Unit | openableHostLink | anything that is not an http(s) origin is refused | [F15.3](features.md#f15-site-tracing) |
+
+### `traceExport.spec.ts`: trace export
+
+| ID | Type | Group | Test | Features |
+| --- | --- | --- | --- | --- |
+| UT-TEX-01 | Unit | trace export | CSV has a row per hop, with lost probes and the estimate wording | [F15.8](features.md#f15-site-tracing) |
+| UT-TEX-02 | Unit | trace export | a cell that would run as a spreadsheet formula is defused and quoted | [F15.8](features.md#f15-site-tracing) |
+| UT-TEX-03 | Unit | trace export | JSON says what it is, and where its locations come from | [F15.8](features.md#f15-site-tracing) |
+| UT-TEX-07 | Unit | trace export | the PDF report has a row per hop, runs nothing, and escapes what the network named | [F15.8](features.md#f15-site-tracing) |
+
+### `traceRunner.spec.ts`: running traces and their limits
+
+| ID | Type | Group | Test | Features |
+| --- | --- | --- | --- | --- |
+| UT-TRR-01 | Unit | TraceRunner | traces the checked IP literal, never the name, and locates each hop | [F15.4](features.md#f15-site-tracing), [F15.9](features.md#f15-site-tracing) |
+| UT-TRR-02 | Unit | TraceRunner | prefers the address the page used, when it is still one of the checked ones | [F15.4](features.md#f15-site-tracing) |
+| UT-TRR-03 | Unit | TraceRunner | refuses a host with a private address, and spawns nothing | [F15.9](features.md#f15-site-tracing) |
+| UT-TRR-04 | Unit | TraceRunner | runs one trace at a time across the app | [F15.9](features.md#f15-site-tracing) |
+| UT-TRR-05 | Unit | TraceRunner | a host traced moments ago waits out its cooldown, then may run again | [F15.9](features.md#f15-site-tracing) |
+| UT-TRR-06 | Unit | TraceRunner | cancel kills the process, only for its own tab | [F15.4](features.md#f15-site-tracing), [F15.9](features.md#f15-site-tracing) |
+| UT-TRR-07 | Unit | TraceRunner | a stuck trace is stopped by the hard timeout | [F15.9](features.md#f15-site-tracing) |
+| UT-TRR-08 | Unit | TraceRunner | a tracer that fails to start reports it | [F15.4](features.md#f15-site-tracing) |
+| UT-TRR-09 | Unit | TraceRunner | an unsupported system refuses at once | [F15.4](features.md#f15-site-tracing) |
+| UT-TRR-10 | Unit | TraceRunner | hops past the limit are dropped | [F15.9](features.md#f15-site-tracing) |
+
+### `tracertParser.spec.ts`: reading tracert output
+
+| ID | Type | Group | Test | Features |
+| --- | --- | --- | --- | --- |
+| UT-TRP-01 | Unit | parseTracertLine | reads every hop of English output and nothing else | [F15.4](features.md#f15-site-tracing) |
+| UT-TRP-02 | Unit | parseTracertLine | reads translated output by its structure (German, with its own words) | [F15.4](features.md#f15-site-tracing) |
+| UT-TRP-03 | Unit | parseTracertLine | reads a unit word with no digits in it, and a unit joined to the number | [F15.4](features.md#f15-site-tracing) |
+| UT-TRP-04 | Unit | parseTracertLine | reads IPv6 hops, and the bracketed address after a name | [F15.4](features.md#f15-site-tracing) |
+| UT-TRP-05 | Unit | parseTracertLine | a hop that reports itself unreachable keeps its address | [F15.4](features.md#f15-site-tracing) |
+| UT-TRP-06 | Unit | parseTracertLine | lines that only look like hops are ignored | [F15.4](features.md#f15-site-tracing) |
+| UT-TRP-07 | Unit | LineSplitter | joins lines split across chunks and keeps the tail for flush | [F15.4](features.md#f15-site-tracing) |
+
 ### `url.spec.ts`: URL handling
 
 | ID | Type | Group | Test | Features |
@@ -268,6 +346,16 @@ fresh, throwaway profile folder, and drives it through Playwright.
 | E2E-MSL-07 | E2E | multi-selecting workspaces | Ctrl+click and Shift+click select workspaces, and Ctrl+Alt+W (Close Workspace) removes them all | [F3.4](features.md#f3-workspaces) |
 | E2E-MSL-08 | E2E | multi-selecting workspaces | a plain click on a workspace switches to it and ends the selection | [F3.4](features.md#f3-workspaces) |
 | E2E-MSL-09 | E2E | keyboard shortcuts with the hidden spare window present | Ctrl+W and Ctrl+Alt+W act on the visible window | [F12.8](features.md#f12-window-and-chrome) |
+
+### `site-tracing.spec.ts`: site tracing
+
+| ID | Type | Group | Test | Features |
+| --- | --- | --- | --- | --- |
+| E2E-TRC-01 | E2E | site tracing | the Trace button sits left of Reload, only on a loaded web page | [F15.1](features.md#f15-site-tracing) |
+| E2E-TRC-02 | E2E | site tracing | traces the page’s host on opening, from a replayed run: table, graph, close | [F15.2](features.md#f15-site-tracing), [F15.3](features.md#f15-site-tracing), [F15.4](features.md#f15-site-tracing), [F15.5](features.md#f15-site-tracing), [F15.10](features.md#f15-site-tracing) |
+| E2E-TRC-03 | E2E | site tracing | a page on this computer is refused, and nothing is probed | [F15.9](features.md#f15-site-tracing) |
+| E2E-TRC-04 | E2E | site tracing | Escape and Ctrl+Alt+T close it; Ctrl+Alt+T opens it from the page | [F15.1](features.md#f15-site-tracing), [F15.2](features.md#f15-site-tracing) |
+| E2E-TRC-05 | E2E | site tracing | navigating the tab closes the view; traces are never written to disk | [F15.2](features.md#f15-site-tracing), [F15.10](features.md#f15-site-tracing) |
 
 ### `tab-limit.spec.ts`: tab and workspace limits
 
@@ -354,6 +442,7 @@ fresh, throwaway profile folder, and drives it through Playwright.
 | F12 Window and chrome | 6 | 6 | 12 |
 | F13 Page export | 0 | 0 | 0 |
 | F14 Security and privacy controls | 5 | 0 | 5 |
+| F15 Site tracing | 44 | 5 | 49 |
 
 A test that covers features in two areas is counted in both, so this table
-adds up to more than 168.
+adds up to more than 217.

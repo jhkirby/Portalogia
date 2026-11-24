@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-17
+// Last Modified: 2026-11-23
 
 /**
  * Writes license/THIRD_PARTY_NOTICES.txt: the license text of every production
@@ -68,6 +68,14 @@ repository listed with each one, and from the npm registry
 
 Electron and Chromium notices are in LICENSE.electron.txt and
 LICENSES.chromium.html, distributed alongside the Portalogia executable.
+
+${rule}
+DB-IP Lite databases (IP to Country Lite, IP to ASN Lite)
+License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+Source: https://db-ip.com/db/lite.php
+
+IP Geolocation by DB-IP (https://db-ip.com). Bundled in resources/geo and used,
+offline, by site tracing to estimate each hop's country and network.
 
 `;
 

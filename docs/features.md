@@ -27,7 +27,8 @@ Those rows are the coverage gaps.
 | F12 Window and chrome | 9 | 5 | 4 |
 | F13 Page export | 2 | 0 | 2 |
 | F14 Security and privacy controls | 6 | 2 | 4 |
-| **Total** | **87** | **52** | **35** |
+| F15 Site tracing | 10 | 10 | 0 |
+| **Total** | **97** | **62** | **35** |
 
 ---
 
@@ -197,3 +198,22 @@ These are features in their own right, not just implementation details.
 | F14.4 | **Untrusted files are validated.** Every settings and data file is checked on read, and a corrupt one is ignored rather than crashing. | UT-ADB-09, UT-WSI-05 |
 | F14.5 | **Private annotations.** Comment and text-box text sits in a closed shadow root that the page's scripts can't read. | No automated test |
 | F14.6 | **No telemetry.** Nothing is sent to the developer. See [privacy.md](privacy.md). | No automated test |
+
+## F15 Site tracing
+
+A Trace button beside Reload lays a trace view over a web page: the path from this computer to one of the hosts the
+page loaded from, and how its document was fetched. See [security.md](security.md) (T17, T18) and
+[privacy.md](privacy.md) for its limits.
+
+| ID | Feature | Tests |
+| --- | --- | --- |
+| F15.1 | **Trace in the Tools sidebar, and shortcut.** Under Home in the Page section, enabled on an http(s) page once it has finished loading (not the home page, a new tab, `file://` or the error page). Tooltip "Trace site (Ctrl+Alt+T)"; Ctrl+Alt+T and View > Trace Site toggle it. The page tools are locked while it's open. Reload stays hidden while a page loads. | E2E-TRC-01, E2E-TRC-04 |
+| F15.2 | **Trace view over the page.** Covers the page area only, follows resizes and split screen, and the ✕ in its top-right corner or Escape goes back to the untouched page. Navigating or closing the tab closes it. | E2E-TRC-02, E2E-TRC-04, E2E-TRC-05 |
+| F15.3 | **Host picker.** Lists the hosts the page loaded from, its own first, with address and request count, in a list that scrolls on its own and is headed with its count. Picking a host traces it; hovering one shows buttons to open its site (always https, never a local-network device) or copy its link. | UT-SRL-01, UT-SRL-02, UT-SRL-04, UT-SRL-05, UT-SRL-06, UT-SRL-07, UT-SRL-08, UT-HLK-01, UT-HLK-02, UT-HLK-03, UT-HLK-04, E2E-TRC-02 |
+| F15.4 | **Traceroute table and network graph.** Hops stream in as Windows' `tracert` reports them: round trips, lost probes, silent hops dashed, private hops labelled. Cancel stops it. | UT-TRP-01, UT-TRP-02, UT-TRP-03, UT-TRP-04, UT-TRP-05, UT-TRP-06, UT-TRP-07, UT-TRR-01, UT-TRR-02, UT-TRR-06, UT-TRR-08, UT-TRR-09, E2E-TRC-02 |
+| F15.5 | **Country and network estimates, offline.** From bundled DB-IP Lite databases (country-level only). | UT-GEO-01, UT-GEO-02, UT-GEO-03, UT-GEO-04, UT-GEO-05, UT-GEO-06, UT-GEO-07, UT-SRL-02, E2E-TRC-02 |
+| F15.6 | *(Removed: the map of the path's countries.)* | — |
+| F15.7 | *(Removed: the HTTP tab, with the document's redirects and timings. The view shows only the network trace.)* | — |
+| F15.8 | **Export.** While the trace view is up, the Tools sidebar's Export lists only the trace's PDF report, Copy CSV and JSON. | UT-TEX-01, UT-TEX-02, UT-TEX-03, UT-TEX-07 |
+| F15.9 | **Probe safety.** Only public addresses are traced, by checked IP; one trace at a time, 30 hops, 30 s cooldown per host, 90 s hard stop. | UT-ADR-01, UT-ADR-02, UT-ADR-03, UT-ADR-04, UT-ADR-05, UT-ADR-06, UT-ADR-07, UT-TRR-01, UT-TRR-03, UT-TRR-04, UT-TRR-05, UT-TRR-06, UT-TRR-07, UT-TRR-10, UT-GEO-02, E2E-TRC-03 |
+| F15.10 | **Nothing saved.** Opening the view is the request to trace (no separate prompt); traces stay in memory and nothing about them is written to disk. | UT-SRL-07, E2E-TRC-02, E2E-TRC-05 |

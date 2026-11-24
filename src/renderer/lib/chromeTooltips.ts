@@ -3,6 +3,7 @@
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
 // Last Modified: 2026-10-29
 
+import type { TooltipSyncPayload } from '@shared/ipc-contract';
 import { computeTooltipOverlayRect } from './tooltipOverlay';
 
 /** How long the pointer rests on an element before its tooltip shows. */
@@ -22,9 +23,15 @@ const TOOLTIP_SELECTOR = '.chrome-tooltip[data-tooltip]';
  * its element, or below where there's no room, and always inside the window.
  *
  * Pressing anywhere, scrolling, a key, or the window losing focus hides it,
- * until the pointer moves onto something else. Call once, at the chrome's start.
+ * until the pointer moves onto something else. Call once, at the page's start.
+ *
+ * The chrome's own page sends each one straight to main. A page in a view of its own (the trace view) passes its own
+ * channel instead, and main moves the tooltip by where that view sits in the window (`TraceOverlay`).
+ * @param sync Sends a tooltip shown or hidden to main; the chrome's own channel by default.
  */
-export function installChromeTooltips(): void {
+export function installChromeTooltips(
+  sync: (payload: TooltipSyncPayload) => void = (payload) => window.portalogia.syncTooltip(payload),
+): void {
   let current: Element | null = null;
   let timer = 0;
   let shown = false;
@@ -34,7 +41,7 @@ export function installChromeTooltips(): void {
     timer = 0;
     if (shown) {
       shown = false;
-      window.portalogia.syncTooltip({ visible: false, text: '', rect: null });
+      sync({ visible: false, text: '', rect: null });
     }
   };
 
@@ -49,7 +56,7 @@ export function installChromeTooltips(): void {
       height: window.innerHeight,
     });
     shown = true;
-    window.portalogia.syncTooltip({ visible: true, text, rect });
+    sync({ visible: true, text, rect });
   };
 
   // The innermost element with a tooltip under the pointer; a move within it changes nothing.

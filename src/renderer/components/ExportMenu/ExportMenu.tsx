@@ -19,6 +19,8 @@ interface ExportMenuOptions {
   readonly canExportDocuments: boolean;
   /** Whether the active tab is a Markdown note, whose menu lists PDF, `.md` and `.txt`. */
   readonly markdown: boolean;
+  /** Whether the site trace view is over the page, whose menu lists only the trace's PDF, CSV and JSON. */
+  readonly trace: boolean;
 }
 
 /**
@@ -30,7 +32,7 @@ interface ExportMenuOptions {
  * — and syncs both down.
  * @returns The ref for the row the menu opens from, whether it's open, and the row's click.
  */
-export function useExportMenu({ canExport, canExportDocuments, markdown }: ExportMenuOptions): {
+export function useExportMenu({ canExport, canExportDocuments, markdown, trace }: ExportMenuOptions): {
   readonly anchorRef: RefObject<HTMLButtonElement | null>;
   readonly isOpen: boolean;
   readonly toggle: () => void;
@@ -40,7 +42,7 @@ export function useExportMenu({ canExport, canExportDocuments, markdown }: Expor
 
   useEffect(() => {
     if (!isOpen) {
-      window.portalogia.syncExportMenu({ kind: 'export', open: false, rect: null, canExportDocuments, markdown });
+      window.portalogia.syncExportMenu({ kind: 'export', open: false, rect: null, canExportDocuments, markdown, trace });
       return undefined;
     }
     const updateSync = (): void => {
@@ -48,7 +50,7 @@ export function useExportMenu({ canExport, canExportDocuments, markdown }: Expor
       if (!rect) {
         return;
       }
-      const height = markdown ? EXPORT_MENU_MARKDOWN_HEIGHT_PX : EXPORT_MENU_HEIGHT_PX;
+      const height = markdown || trace ? EXPORT_MENU_MARKDOWN_HEIGHT_PX : EXPORT_MENU_HEIGHT_PX;
       window.portalogia.syncExportMenu({
         kind: 'export',
         open: true,
@@ -58,12 +60,13 @@ export function useExportMenu({ canExport, canExportDocuments, markdown }: Expor
         },
         canExportDocuments,
         markdown,
+        trace,
       });
     };
     updateSync();
     window.addEventListener('resize', updateSync);
     return () => window.removeEventListener('resize', updateSync);
-  }, [isOpen, canExportDocuments, markdown]);
+  }, [isOpen, canExportDocuments, markdown, trace]);
 
   // Closed on unmount too, so the menu isn't left over the page.
   useEffect(

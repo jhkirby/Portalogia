@@ -1,7 +1,7 @@
 # Project: Portalogia
 # Owner: Joshua H. Kirby
 # Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-# Last Modified: 2026-10-17
+# Last Modified: 2026-11-23
 
 <#
 .SYNOPSIS
@@ -89,6 +89,11 @@ if (-not $SkipChecks) {
     Invoke-Npm $repoRoot @('run', 'typecheck')
 }
 
+# Site tracing's location databases aren't in git: fetch the edition geo-lock.json pins, checked against its hashes
+# (a no-op when they're already here and match). A failed or mismatched download stops the build.
+Write-Step 'Fetching location databases (npm run geo:fetch)'
+Invoke-Npm $repoRoot @('run', 'geo:fetch')
+
 Write-Step 'Regenerating THIRD_PARTY_NOTICES.txt'
 Invoke-Npm $repoRoot @('run', 'notices')
 
@@ -135,6 +140,13 @@ New-Item -ItemType Directory -Path $appDir -Force | Out-Null
 Copy-Item (Join-Path $repoRoot 'out') $appDir -Recurse
 Copy-Item (Join-Path $repoRoot 'package.json') $appDir
 Copy-Item (Join-Path $repoRoot 'package-lock.json') $appDir
+
+# Site tracing's offline location databases (DB-IP Lite, CC BY 4.0), which main
+# reads from resources\geo when packaged (GeoLookup). Only the databases ship,
+# not the lock file or notes. Their attribution is in THIRD_PARTY_NOTICES.txt.
+$geoDir = Join-Path $outputDir 'resources\geo'
+New-Item -ItemType Directory -Path $geoDir -Force | Out-Null
+Copy-Item (Join-Path $repoRoot 'resources\geo\*.mmdb') $geoDir
 
 # The main process loads its dependencies (node-pty, the ad blocker, ...)
 # from node_modules at runtime, so the app needs the production ones. Install

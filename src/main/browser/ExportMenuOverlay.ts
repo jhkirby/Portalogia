@@ -114,7 +114,7 @@ export class ExportMenuOverlay {
       height:
         payload.kind === 'new-tab'
           ? NEW_TAB_MENU_HEIGHT_PX
-          : payload.markdown
+          : payload.markdown || payload.trace
             ? EXPORT_MENU_MARKDOWN_HEIGHT_PX
             : EXPORT_MENU_HEIGHT_PX,
     });

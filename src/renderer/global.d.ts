@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-27
+// Last Modified: 2026-11-23
 
 import type {
   PortalogiaAddressSuggestionsApi,
@@ -17,6 +17,7 @@ import type {
   PortalogiaSecretsApi,
   PortalogiaTerminalApi,
   PortalogiaTooltipApi,
+  PortalogiaTraceApi,
 } from '@shared/ipc-contract';
 
 declare global {
@@ -47,6 +48,8 @@ declare global {
     readonly portalogiaSecretPrompt: PortalogiaSecretPromptApi;
     /** The bridge exposed by the find bar's own preload script (`src/preload/find.ts`). Only present in `find.html`'s page. */
     readonly portalogiaFind: PortalogiaFindApi;
+    /** The bridge exposed by the trace view's own preload script (`src/preload/trace.ts`). Only present in `trace.html`'s page. */
+    readonly portalogiaTrace: PortalogiaTraceApi;
   }
 }
 

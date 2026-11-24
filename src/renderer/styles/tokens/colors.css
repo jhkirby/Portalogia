@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-10-29 */
+   Last Modified: 2026-11-23 */
 
 /* `useTheme` sets `data-theme` on `<html>` before first paint (see its
    `useLayoutEffect`) reflecting either a stored choice or, on first ever
@@ -236,4 +236,33 @@
   --md-syntax-function: #61afef;
   --md-syntax-type: #e5c07b;
   --md-syntax-comment: #7f848e;
+}
+
+/* ── SITE TRACING ─────────────────────────────────────────────────────── */
+/* What the trace view (`trace.html`) draws with, beyond the chrome tokens above: the network owners' colours in the
+   graph (a categorical set, cycled), and the greys for private and silent hops. */
+:root[data-theme='light'] {
+  --trace-series-1: #1a73e8;
+  --trace-series-2: #e37400;
+  --trace-series-3: #188038;
+  --trace-series-4: #a142f4;
+  --trace-series-5: #d01884;
+  --trace-series-6: #007b83;
+  --trace-private: #9aa0a6;
+  --trace-silent: #bdc1c6;
+  --trace-edge: #9aa0a6;
+  --trace-row-highlight: rgba(var(--color-accent-rgb), 0.12);
+}
+
+:root[data-theme='dark'] {
+  --trace-series-1: #8ab4f8;
+  --trace-series-2: #fcad70;
+  --trace-series-3: #81c995;
+  --trace-series-4: #c58af9;
+  --trace-series-5: #ff8bcb;
+  --trace-series-6: #78d9ec;
+  --trace-private: #80868b;
+  --trace-silent: #5f6368;
+  --trace-edge: #80868b;
+  --trace-row-highlight: rgba(var(--color-accent-rgb), 0.22);
 }
