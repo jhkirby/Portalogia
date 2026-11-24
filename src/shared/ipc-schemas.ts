@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-21
+// Last Modified: 2026-11-23
 
 import { z } from 'zod';
 import { HISTORY_UNIT_LIMITS } from './constants';
@@ -33,6 +33,14 @@ export const tabIdRequestSchema = z.object({
   id: z.string().min(1),
 });
 export type TabIdRequest = z.infer<typeof tabIdRequestSchema>;
+
+/**
+ * A trace view naming one of its page's hosts. Only the shape is checked here: `SiteTraceService` also requires it
+ * to be one the page actually talked to, so the view can't name an arbitrary host.
+ */
+export const traceHostRequestSchema = z.object({
+  host: z.string().min(1).max(253),
+});
 
 /** A PDF tab's new display name; must end in `.pdf` (case-insensitive) with something before it. */
 export const pdfRenameRequestSchema = z.object({
@@ -694,6 +702,8 @@ export const exportMenuSyncRequestSchema = z.object({
   canExportDocuments: z.boolean(),
   /** Defaulted so a sync from before Markdown tabs existed still parses. */
   markdown: z.boolean().default(false),
+  /** Defaulted: only the export menu sends it, while the trace view is up. */
+  trace: z.boolean().default(false),
 });
 
 export const exportMenuSelectRequestSchema = z.object({
@@ -702,6 +712,9 @@ export const exportMenuSelectRequestSchema = z.object({
     'documents',
     'markdown',
     'text',
+    'trace-pdf',
+    'trace-csv',
+    'trace-json',
     'new-tab',
     'new-pdf',
     'new-markdown',

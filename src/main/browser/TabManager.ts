@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-21
+// Last Modified: 2026-11-23
 
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -128,6 +128,8 @@ import { editableKindOf, hasEditableFocus } from './editableFocus';
 import { isTextEditingChord, type TextBoxContext } from './textEditingChords';
 import { isToolShortcut, markdownFormatShortcut, pointerModeShortcut, tabJumpIndex } from './toolShortcuts';
 import { FindOverlay } from './FindOverlay';
+import type { SiteTraceService } from './SiteTraceService';
+import { TraceOverlay } from './TraceOverlay';
 import { DEFAULT_FIND_OPTIONS, type FindOptions } from '@shared/find';
 import { ColorPickerOverlay } from './ColorPickerOverlay';
 import { ExportMenuOverlay } from './ExportMenuOverlay';
@@ -477,6 +479,8 @@ export class TabManager {
   private readonly secretPrompt: SecretPromptOverlay;
   private readonly laserPointerOverlay: LaserPointerOverlay;
   private readonly findOverlay: FindOverlay;
+  /** The trace view laid over one browser tab's page (the address bar's Trace button, Ctrl+Alt+T). */
+  private readonly traceOverlay: TraceOverlay;
   /** Unregisters this window from `registry` — call once, when the window closes (see `dispose`). */
   private readonly unregisterFromRegistry: () => void;
 
@@ -525,6 +529,9 @@ export class TabManager {
    *   its own class doc comment.
    * @param adBlocker The app-wide ad blocker; asked whether a page's popup
    *   should be dropped.
+   * @param workspaceImages Saved sets of tabs.
+   * @param traceService Site tracing's app-wide hub, which this window's trace
+   *   view (`TraceOverlay`) binds to. See its own class doc comment.
    */
   public constructor(
     private readonly window: BrowserWindow,
@@ -542,6 +549,7 @@ export class TabManager {
     private readonly secretsController: SecretsController,
     private readonly adBlocker: AdBlocker,
     private readonly workspaceImages: WorkspaceImageStore,
+    private readonly traceService: SiteTraceService,
   ) {
     this.views = registry.views;
     this.states = registry.states;
@@ -631,6 +639,22 @@ export class TabManager {
       onClose: () => void this.closeFind(),
     });
     ipcMain.on(IpcChannel.FindResult, this.onFindResult);
+    this.traceOverlay = new TraceOverlay(this.window, traceService, {
+      openUrl: (url) => {
+        if (isNavigableUrl(url)) {
+          this.createTab(url);
+        }
+      },
+      syncTooltip: (payload) => this.tooltipOverlay.sync(payload),
+      onClosed: (tabId) => {
+        this.patchState(tabId, { isTraceOpen: false });
+        // Back to the page, with the keyboard, the way it was before the view went up.
+        const contents = this.views.get(tabId)?.webContents;
+        if (tabId === this.activeTabId && contents && !contents.isDestroyed() && !this.window.isDestroyed()) {
+          contents.focus();
+        }
+      },
+    });
     this.laserPointerOverlay = new LaserPointerOverlay(
       this.window,
       () => this.exitPointerTools(),
@@ -874,6 +898,8 @@ export class TabManager {
       canGoForward: false,
       favicon: null,
       pointerMode: 'select',
+      canTrace: false,
+      isTraceOpen: false,
       workspaceId,
     });
 
@@ -3294,6 +3320,19 @@ export class TabManager {
     if (!id) {
       return;
     }
+    // The trace view's own exports, of the trace it shows: only while it's up, over this tab.
+    if (action === 'trace-pdf' || action === 'trace-csv' || action === 'trace-json') {
+      if (this.traceOverlay.tabId === id) {
+        if (action === 'trace-pdf') {
+          this.traceService.savePdf(id);
+        } else if (action === 'trace-csv') {
+          this.traceService.copyCsv(id);
+        } else {
+          this.traceService.saveJson(id);
+        }
+      }
+      return;
+    }
     const run =
       action === 'pdf'
         ? this.exportToPdf(id)
@@ -3328,6 +3367,7 @@ export class TabManager {
     this.laserPointerOverlay.dispose();
     nativeTheme.removeListener('updated', this.keepPagesSeeThrough);
     this.findOverlay.dispose();
+    this.traceOverlay.dispose();
     ipcMain.removeListener(IpcChannel.FindResult, this.onFindResult);
     this.unregisterFromRegistry();
   }
@@ -4288,6 +4328,59 @@ export class TabManager {
       this.views.get(id)?.webContents.stop();
     }
     return this.getState();
+  }
+
+  /**
+   * Opens the trace view over a web page, or closes it (the Tools sidebar's Trace, Ctrl+Alt+T). Only a browser tab
+   * whose page has finished loading can be traced (`BrowserTabState.canTrace`, and not `isLoading`, so not while the
+   * address bar still shows a percentage); for anything else this does nothing. The
+   * window has one trace view, so opening it over one tab closes it over any other.
+   * @param id The tab.
+   * @returns The full browser state after the change.
+   */
+  public toggleTrace(id: string): BrowserState {
+    const state = this.states.get(id);
+    const view = this.views.get(id);
+    if (this.traceOverlay.tabId === id) {
+      this.traceOverlay.close();
+      return this.getState();
+    }
+    if (state?.kind !== 'browser' || !state.canTrace || state.isLoading || !view) {
+      return this.getState();
+    }
+    this.traceOverlay.open(id, view.webContents);
+    this.patchState(id, { isTraceOpen: true });
+    // The page's tools act on the page, which the trace view covers: they're off and locked while it's up.
+    this.releaseUnavailableTools();
+    this.syncTraceOverlay();
+    this.traceOverlay.focus();
+    return this.getState();
+  }
+
+  /**
+   * Lays the trace view over its tab's view while that tab is on screen in this window, and takes it off while it
+   * isn't. A tab moved to another window takes its trace with it: the view here closes.
+   */
+  private syncTraceOverlay(): void {
+    const tabId = this.traceOverlay.tabId;
+    if (tabId === null) {
+      return;
+    }
+    const owner = this.registry.mountOwners.get(tabId);
+    if (!this.states.has(tabId) || (owner !== undefined && owner !== this)) {
+      this.traceOverlay.close();
+      return;
+    }
+    const view = this.views.get(tabId);
+    // On screen means the active tab, or the other side of a split: a tab just left stays mounted a moment while the
+    // next fades in over it (`fadeInTab`), and the trace mustn't linger over the new tab meanwhile.
+    const onScreen = tabId === this.activeTabId || tabId === this.splitOtherTabId();
+    const shown =
+      view !== undefined &&
+      onScreen &&
+      this.window.contentView.children.includes(view) &&
+      (this.htmlFullScreenTabId === null || this.htmlFullScreenTabId === tabId);
+    this.traceOverlay.layout(shown ? view.getBounds() : null);
   }
 
   /**
@@ -5936,7 +6029,8 @@ export class TabManager {
    */
   private canEnableTool(tool: 'laser' | 'highlighter' | 'pen' | 'comment' | 'text' | 'crop'): boolean {
     const active = this.activeTabId ? this.states.get(this.activeTabId) : undefined;
-    if (!active) {
+    // The trace view covers the page: nothing on it to point at or mark until it closes.
+    if (!active || (active.kind === 'browser' && active.isTraceOpen)) {
       return false;
     }
     if (tool === 'laser') {
@@ -7185,14 +7279,19 @@ export class TabManager {
     if (input.type !== 'keyDown' || input.isAutoRepeat || !(input.control || input.meta) || !input.alt || input.shift) {
       return false;
     }
-    if (input.code !== 'KeyM' && input.code !== 'Enter' && input.code !== 'KeyS') {
+    if (input.code !== 'KeyM' && input.code !== 'Enter' && input.code !== 'KeyS' && input.code !== 'KeyT') {
       return false;
     }
     event.preventDefault();
     if (this.window.isDestroyed()) {
       return true;
     }
-    if (input.code === 'KeyS') {
+    if (input.code === 'KeyT') {
+      // Site tracing over the active web page (a no-op on any other tab: see `toggleTrace`).
+      if (this.activeTabId) {
+        this.toggleTrace(this.activeTabId);
+      }
+    } else if (input.code === 'KeyS') {
       // Split screen: the two selected tabs side by side, or back to one.
       this.toggleSplitScreen();
     } else if (input.code === 'KeyM') {
@@ -7967,6 +8066,13 @@ export class TabManager {
    * @param top Vertical inset to clear, in CSS pixels.
    */
   private applyBounds(left: number, top: number): void {
+    this.applyTabBounds(left, top);
+    // After the tabs' views have their bounds, the trace view takes its tab's.
+    this.syncTraceOverlay();
+  }
+
+  /** `applyBounds`'s work on the tabs' own views and the overlays that follow the page area. */
+  private applyTabBounds(left: number, top: number): void {
     if (this.htmlFullScreenTabId !== null && this.htmlFullScreenTabId === this.activeTabId) {
       this.findOverlay.hide(true);
       const [width = 0, height = 0] = this.window.getContentSize();
@@ -8014,6 +8120,7 @@ export class TabManager {
    */
   private emitState(): void {
     this.prunePairs();
+    this.syncTraceOverlay();
     this.registry.notifyAll();
   }
 
@@ -8176,6 +8283,11 @@ export class TabManager {
       }
     });
     wc.on('did-navigate', (_event, url) => {
+      // A new document: the trace view and its traces were the old page's.
+      if (this.traceOverlay.tabId === id) {
+        this.traceOverlay.close();
+      }
+      this.traceService.tabNavigated(id);
       this.patchState(id, { url, ...historyFlags() });
       if (id === this.activeTabId) {
         // Navigating to the home page leaves nothing to mark, so any tool left on turns off.
@@ -8192,6 +8304,15 @@ export class TabManager {
     // actually is (a no-op if it was never zoomed) so it survives clicking
     // a link or typing a new address, not just page reloads.
     wc.on('did-finish-load', () => this.applyZoom(id));
+    // Tracing is offered once a web page's document has loaded (`BrowserTabState.canTrace`); the error page, home
+    // page and anything not http(s) never qualify. Between loads it keeps its last value, so it follows Reload.
+    wc.on('did-finish-load', () => this.patchState(id, { canTrace: /^https?:/i.test(wc.getURL()) }));
+    wc.once('destroyed', () => {
+      if (this.traceOverlay.tabId === id) {
+        this.traceOverlay.close();
+      }
+      this.traceService.tabClosed(id, contentsId);
+    });
 
     // A page's own fullscreen (a video's fullscreen button) only fills this
     // tab's view, which is inset below the chrome — so the window goes
@@ -8207,6 +8328,7 @@ export class TabManager {
       if (!isMainFrame || errorCode === -3) {
         return;
       }
+      this.patchState(id, { canTrace: false });
       void wc.loadURL(this.buildErrorPageUrl(errorDescription, validatedURL));
     });
 

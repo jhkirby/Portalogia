@@ -82,6 +82,8 @@ interface ToolsBarProps {
   readonly canExportDocuments: boolean;
   /** Whether the active tab is a note, whose export menu lists PDF, `.md` and `.txt`. */
   readonly exportMarkdown: boolean;
+  /** Whether the site trace view is up: Export then offers only the trace's PDF, CSV and JSON. */
+  readonly exportTrace: boolean;
   /**
    * A PDF's or note's own file actions (New, Open, Close, Delete; a PDF's Export too), in a section of their own after
    * the tools — Export's menu, where shown, right after them. Empty for any other tab.
@@ -118,6 +120,7 @@ const HOP_BY_ID: Readonly<Record<string, string>> = {
   revert: 'rewind',
   'page-open': 'open',
   'page-home': 'bounce',
+  'page-trace': 'pulse',
   'file-new': 'pop',
   'file-open': 'open',
   'file-close': 'shake',
@@ -193,6 +196,7 @@ export function ToolsBar(props: ToolsBarProps) {
     canExport: props.canExport,
     canExportDocuments: props.canExportDocuments,
     markdown: props.exportMarkdown,
+    trace: props.exportTrace,
   });
 
   /** The ripples drawn under one row, its own id's. */

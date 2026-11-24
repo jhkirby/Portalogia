@@ -1,0 +1,512 @@
+/* Project: Portalogia
+   Owner: Joshua H. Kirby
+   Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
+   Last Modified: 2026-11-23 */
+
+/* ── TRACE VIEWER ─────────────────────────────────────────────────────── */
+/* `trace.html`'s whole page: the trace view `TraceOverlay` lays over a browser tab's page, inside the content frame
+   the chrome draws around it. Unlike the History page it isn't see-through: it covers the page it's about, with the
+   panel colour, until its ✕ takes it away. None of the chrome's stylesheets reach it. */
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+
+  /* Separate document; doesn't inherit `app.css`'s font — keep in sync. */
+  font-family:
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  font-size: var(--size-font-md);
+  background: var(--color-panel-bg);
+  color: var(--color-tab-text-active);
+}
+
+#root {
+  height: 100%;
+}
+
+.trace {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+}
+
+/* ── Header: title and address, ✕ ── */
+
+.trace__header {
+  display: flex;
+  align-items: center;
+  gap: var(--size-spacing-md);
+  padding: var(--size-spacing-sm) var(--size-spacing-md);
+  border-bottom: 1px solid var(--color-panel-border);
+}
+
+.trace__title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--size-spacing-sm);
+  flex: 1;
+  min-width: 0;
+}
+
+.trace__title h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.trace__url {
+  font-style: italic;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-tab-text);
+}
+
+/* Top-right, where the spec puts it: back to the page. */
+.trace__close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--color-tab-text);
+  cursor: pointer;
+}
+
+.trace__close:hover {
+  background: var(--color-close-hover-bg);
+  color: var(--color-tab-text-active);
+}
+
+.trace__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--size-spacing-md);
+}
+
+/* ── Shared bits: buttons, headings, badges, messages ── */
+
+.trace-button {
+  padding: 5px 12px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: var(--size-radius-sm);
+  background: var(--color-address-bg);
+  color: var(--color-tab-text-active);
+  font: inherit;
+  cursor: pointer;
+}
+
+.trace-button:hover:not(:disabled) {
+  background: var(--color-button-hover-bg);
+}
+
+.trace-button:disabled {
+  color: var(--color-button-disabled-text);
+  cursor: default;
+}
+
+.trace-button--primary:not(:disabled) {
+  border-color: rgb(var(--color-accent-rgb));
+  background: rgb(var(--color-accent-rgb));
+  color: #ffffff;
+}
+
+.trace-button--primary:hover:not(:disabled) {
+  background: rgba(var(--color-accent-rgb), 0.85);
+}
+
+.trace-button:focus-visible,
+.trace__close:focus-visible {
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: 1px;
+}
+
+.trace-heading {
+  margin: 0 0 var(--size-spacing-sm);
+  font-size: var(--size-font-md);
+  font-weight: 600;
+}
+
+.trace-muted {
+  color: var(--color-tab-text);
+}
+
+.trace-message {
+  margin: 0 0 var(--size-spacing-md);
+  padding: var(--size-spacing-sm) var(--size-spacing-md);
+  border-radius: var(--size-radius-sm);
+  background: var(--color-selection-bg);
+}
+
+.trace-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: var(--size-radius-pill);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--color-tab-text);
+  white-space: nowrap;
+}
+
+/* ── Network tab: hosts on the left, the path on the right ── */
+
+/* The panel fills the view and never scrolls as a whole: the host list and the hop table each scroll in a box of their
+   own (`.trace-network__scroll`), so the header, the actions and the graph stay put. */
+.trace__body {
+  display: flex;
+  overflow: hidden;
+}
+
+/* Two columns, two rows: the Hosts heading beside the trace's status on top, then the host list beside the graph and
+   table. Sharing the top row keeps the host list's top and the graph's level, whatever the status line holds. */
+.trace-network {
+  display: grid;
+  flex: 1;
+  grid-template-areas:
+    'hosts-heading head'
+    'hosts main';
+  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--size-spacing-sm) var(--size-spacing-md);
+  min-height: 0;
+}
+
+/* A narrow page (a split-screen side) stacks them, the hosts taking the top third. */
+@media (max-width: 720px) {
+  .trace-network {
+    grid-template-areas:
+      'hosts-heading'
+      'hosts'
+      'head'
+      'main';
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto minmax(0, 2fr);
+  }
+}
+
+.trace-network__hosts-heading {
+  grid-area: hosts-heading;
+  align-self: end;
+  margin: 0;
+}
+
+.trace-network__hosts {
+  grid-area: hosts;
+}
+
+.trace-network__main {
+  grid-area: main;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The box that scrolls, framed: the host list's whole height, and the hop table's below the graph. */
+.trace-network__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--color-panel-border);
+  border-radius: var(--size-radius-sm);
+  /* Scrolled with the wheel (or keys, or a drag on a touchpad): no bar takes room beside the rows. */
+  scrollbar-width: none;
+}
+
+.trace-network__scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* The table's own frame and sideways scroll give way to the box it scrolls in. */
+.trace-network__table .trace-table__wrap {
+  margin: 0;
+  overflow: visible;
+  border: none;
+  border-radius: 0;
+}
+
+/* Its column headings stay at the top of the box as the hops scroll under them. */
+.trace-network__table .trace-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-panel-bg);
+}
+
+.trace-network__head {
+  grid-area: head;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-spacing-sm);
+  min-width: 0;
+}
+
+.trace-network__head .trace-status {
+  margin: 0;
+}
+
+.trace-hosts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trace-hosts li + li {
+  border-top: 1px solid var(--color-panel-border);
+}
+
+/* A row: the button that picks the host, filling it, with its Open and Copy buttons at its right end. */
+.trace-hosts__item {
+  display: flex;
+  align-items: center;
+}
+
+.trace-hosts__item:hover {
+  background: var(--color-button-hover-bg);
+}
+
+.trace-hosts__item--selected,
+.trace-hosts__item--selected:hover {
+  box-shadow: inset 3px 0 0 rgb(var(--color-accent-rgb));
+  background: var(--trace-row-highlight);
+}
+
+.trace-hosts__actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding-right: var(--size-spacing-xs);
+}
+
+/* Hidden until the pointer is over the row (or the button is focused with the keyboard), as the History page's are. */
+.trace-hosts__action {
+  --hover-grow-bg: var(--color-close-hover-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--size-radius-sm);
+  background: transparent;
+  color: var(--color-tab-text);
+  opacity: 0;
+  cursor: pointer;
+}
+
+.trace-hosts__item:hover .trace-hosts__action,
+.trace-hosts__action:focus-visible {
+  opacity: 1;
+}
+
+.trace-hosts__action:hover:not(:disabled) {
+  color: var(--color-tab-text-active);
+}
+
+/* Holds Open's tooltip, which a disabled button can't show itself. */
+.trace-hosts__action-slot {
+  display: flex;
+}
+
+.trace-hosts__action:disabled {
+  color: var(--color-button-disabled-text);
+  cursor: default;
+}
+
+.trace-hosts__action:focus-visible {
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: 1px;
+}
+
+/* Shown after a copy lands, and kept up for as long as the check is, even if the pointer moves off the row. */
+.trace-hosts__action--done {
+  opacity: 1;
+  color: var(--color-accent-text);
+}
+
+.trace-hosts__row {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px var(--size-spacing-sm);
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.trace-hosts__name {
+  overflow-wrap: anywhere;
+}
+
+.trace-hosts__meta {
+  font-size: var(--size-font-sm);
+  color: var(--color-tab-text);
+  overflow-wrap: anywhere;
+}
+
+.trace-hosts__empty {
+  margin: 0;
+  color: var(--color-tab-text);
+}
+
+/* ── Status line (a trace that stopped short) ── */
+
+.trace-status {
+  display: flex;
+  align-items: center;
+  gap: var(--size-spacing-sm);
+  margin: 0 0 var(--size-spacing-md);
+}
+
+.trace-status--refused,
+.trace-status--failed {
+  color: var(--color-danger-text);
+}
+
+/* ── Network graph ── */
+
+.trace-graph {
+  flex: none;
+  margin-bottom: var(--size-spacing-md);
+  overflow-x: auto;
+  border: 1px solid var(--color-panel-border);
+  border-radius: var(--size-radius-sm);
+}
+
+.trace-graph svg {
+  display: block;
+}
+
+.trace-graph text {
+  fill: var(--color-tab-text);
+  font-size: 11px;
+}
+
+.trace-graph__edge {
+  stroke: var(--trace-edge);
+  stroke-width: 2;
+}
+
+.trace-graph__edge--silent {
+  stroke-dasharray: 4 4;
+}
+
+.trace-graph__node circle {
+  /* Hit across the whole disc, painted or not: a silent hop's ring has no fill, and would otherwise only answer the
+     pointer on its dashed outline. */
+  pointer-events: all;
+  stroke: var(--color-panel-bg);
+  stroke-width: 2;
+  transition: r 120ms ease-out;
+}
+
+/* The labels above and below a node (its round trip, number and country) don't count as the node: only its disc
+   highlights it and shows its tooltip. */
+.trace-graph__node text {
+  pointer-events: none;
+}
+
+.trace-graph__node:focus {
+  outline: none;
+}
+
+.trace-graph__node--you circle {
+  fill: var(--color-tab-text-active);
+}
+
+.trace-graph__node--silent circle,
+.trace-graph__node--target circle {
+  fill: none;
+  stroke-width: 2;
+  stroke-dasharray: 3 3;
+}
+
+.trace-graph__node--target circle {
+  stroke: var(--trace-edge);
+}
+
+.trace-graph__node--highlighted circle {
+  r: 12px;
+  stroke: var(--color-accent-text);
+}
+
+.trace-graph__rtt {
+  font-variant-numeric: tabular-nums;
+}
+
+.trace-graph__country {
+  font-weight: 600;
+}
+
+/* ── Hop table ── */
+
+.trace-table__wrap {
+  margin-bottom: var(--size-spacing-sm);
+  overflow-x: auto;
+  border: 1px solid var(--color-panel-border);
+  border-radius: var(--size-radius-sm);
+}
+
+.trace-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.trace-table th,
+.trace-table td {
+  padding: 5px var(--size-spacing-sm);
+  border-bottom: 1px solid var(--color-panel-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.trace-table th {
+  font-weight: 600;
+  font-size: var(--size-font-sm);
+  color: var(--color-tab-text);
+}
+
+.trace-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.trace-table tbody tr:focus {
+  outline: none;
+}
+
+.trace-table__row--highlighted td {
+  background: var(--trace-row-highlight);
+}
+
+.trace-table__swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: baseline;
+}
+
+.trace-table__lost {
+  color: var(--color-danger-text);
+}

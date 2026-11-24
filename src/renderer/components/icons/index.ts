@@ -18,6 +18,7 @@ export { OpenInNewWindowIcon } from './OpenInNewWindowIcon';
 export { PenIcon } from './PenIcon';
 export { PencilIcon } from './PencilIcon';
 export { ReloadIcon } from './ReloadIcon';
+export { TraceIcon } from './TraceIcon';
 export { RevertIcon } from './RevertIcon';
 export { SearchIcon } from './SearchIcon';
 export { StopIcon } from './StopIcon';

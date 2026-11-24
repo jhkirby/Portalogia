@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-21
+// Last Modified: 2026-11-23
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HistoryClearRange, MarkdownFormatAction, PageStats } from '@shared/ipc-contract';
@@ -22,6 +22,7 @@ import {
   FileNewIcon,
   FileOpenIcon,
   HomeIcon,
+  TraceIcon,
   FormattedIcon,
   ItalicIcon,
   LatexIcon,
@@ -142,6 +143,7 @@ export function App() {
     goBack,
     goForward,
     reload,
+    toggleTrace,
     stop,
     openPdfFile,
     setPointerMode,
@@ -388,6 +390,9 @@ export function App() {
   // A terminal or a table tab is an app page, not a document: none of the page-marking tools apply to it.
   const isAppPage = activeTab?.kind === 'terminal' || isTablePage;
   const isHome = browserTab?.url === HOME_URL;
+  // The trace view covers the page, so the tools that point at or mark it are locked while it's up (main turns any
+  // that were on off: `TabManager.canEnableTool`). Pan and Select, which only set how the pointer acts, stay.
+  const traceOpen = browserTab?.isTraceOpen ?? false;
   // The tab kinds with the Pan and Select pointer modes.
   const pointerModeTab =
     activeTab?.kind === 'pdf' || activeTab?.kind === 'markdown' || activeTab?.kind === 'browser' ? activeTab : null;
@@ -597,6 +602,7 @@ export function App() {
           onToggleBookmark={() => handleToggleBookmark(tab)}
           canReload={pageTab !== null}
           onReloadOrStop={() => handleReloadOrStop(tab)}
+          onStop={() => pageTab && stop(pageTab.id)}
         />
       </>
     );
@@ -673,11 +679,15 @@ export function App() {
   }
 
   // A note's or PDF's own file actions, in the Tools sidebar: a note's New, Open, Close and Delete (its Export menu
-  // follows them); a PDF's Open, Close, Delete and Export; a web page's Open and Home (its Export menu follows).
+  // follows them); a PDF's Open, Close, Delete and Export; a web page's Open, Home and Trace (its Export menu follows).
   const fileActions = ((): readonly ToolsBarAction[] => {
-    // A web tab's: open a page saved on the computer, and go home — both just above its Export menu.
+    // A web tab's: open a page saved on the computer, go home, and trace the site — all just above its Export menu.
     if (activeTab?.kind === 'browser') {
       const { id } = activeTab;
+      // Only once the page has finished loading (main checks the same: `TabManager.toggleTrace`); once open, it's
+      // always there to close the view again.
+      const canToggleTrace = activeTab.isTraceOpen || (activeTab.canTrace && !activeTab.isLoading);
+      const traceLabel = activeTab.isTraceOpen ? 'Close site trace' : 'Trace site';
       return [
         {
           id: 'page-open',
@@ -694,6 +704,15 @@ export function App() {
           disabled: isHome,
           tooltip: `Home (${formatShortcut('H')})`,
           onClick: () => navigate(id, HOME_URL),
+        },
+        {
+          id: 'page-trace',
+          name: 'Trace',
+          label: traceLabel,
+          icon: <TraceIcon />,
+          disabled: !canToggleTrace,
+          tooltip: `${traceLabel} (${formatShortcut('Alt+T')})`,
+          onClick: () => toggleTrace(id),
         },
       ];
     }
@@ -1341,13 +1360,15 @@ export function App() {
           // Something to point at: a web page other than home, a PDF or note with its file open, or a terminal (its
           // shell is always there). Same rule as main's `canEnableTool`.
           canPoint={
-            activeTab?.kind === 'terminal' ||
+            !traceOpen &&
+            (activeTab?.kind === 'terminal' ||
             (browserTab !== null && !isHome) ||
-            ((activeTab?.kind === 'pdf' || activeTab?.kind === 'markdown') && activeTab.fileName !== null)
+              ((activeTab?.kind === 'pdf' || activeTab?.kind === 'markdown') && activeTab.fileName !== null))
           }
           // Marks go on the formatted, read-only note, so editing or raw text locks them too.
           annotationToolsLocked={
             isHome ||
+            traceOpen ||
             ((activeTab?.kind === 'pdf' || activeTab?.kind === 'markdown') && activeTab.fileName === null) ||
             (activeTab?.kind === 'markdown' && (activeTab.mode === 'edit' || activeTab.display === 'raw'))
           }
@@ -1391,6 +1412,7 @@ export function App() {
           }
           canExportDocuments={browserTab !== null && !isHome}
           exportMarkdown={activeTab?.kind === 'markdown'}
+          exportTrace={traceOpen}
           fileActions={fileActions}
           actionSections={noteSections}
           fileActionsTitle={activeTab?.kind === 'browser' ? 'Page' : 'File'}

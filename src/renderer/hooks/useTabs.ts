@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-12
+// Last Modified: 2026-11-23
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_WORKSPACE_ID, ZOOM_PERCENT_DEFAULT } from '@shared/constants';
@@ -156,6 +156,9 @@ export function useTabs() {
   }, []);
   const stop = useCallback((id: string) => {
     void window.portalogia.stop(id).then(logIfFailed);
+  }, []);
+  const toggleTrace = useCallback((id: string) => {
+    void window.portalogia.toggleTrace(id).then(logIfFailed);
   }, []);
 
   const exportToPdf = useCallback((id: string) => {
@@ -418,6 +421,7 @@ export function useTabs() {
     goBack,
     goForward,
     reload,
+    toggleTrace,
     stop,
     exportToPdf,
     createTerminalTab,

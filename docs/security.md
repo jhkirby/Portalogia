@@ -88,6 +88,8 @@ that remains. The adversary IDs are from the table above.
 | T14 | The installed app is tampered with | A6 | Persistent compromise | None yet. Builds are unsigned, no Electron fuses are set, and the app is a plain folder, not an ASAR archive (SEC-008). | **High. Open.** |
 | T15 | A dependency is compromised | A7 | Anything | Lockfile with `npm ci`. electron-builder and its vulnerable build tooling removed (SEC-007). License notices generated from the real dependency tree. | Medium |
 | T16 | Developer details exposed in the repository | n/a | Information disclosure | Ad-hoc `_drive_*.mjs` scripts with local paths are still in the repository root (SEC-009) | Low. Open. |
+| T17 | Site tracing is turned into a network probe: a page (or a name that resolves inside the network) gets main to trace a private address, or traces are run in bulk | A1, A2 | Mapping the user's local network, or flooding a host from the user's machine | Only the chrome's Trace (Tools sidebar, Ctrl+Alt+T, from real input only) can open the view, and its requests come in on that view's own `webContents.ipc` (`TraceOverlay`), so no web page can send them. A trace may only name a host the tab's page actually loaded from (`SiteRequestLog`). The host is resolved once and every address checked (`resolvePublicAddresses`, shared with note images); loopback, private, link-local, CGNAT, multicast and reserved ranges (including IPv6 that carries an IPv4 address, SEC-011) are refused, and `tracert` (launched by full path, SEC-010) is given the checked IP literal, not the name, so a DNS answer that changes in between can't redirect it. `TraceRunner` enforces one trace at a time, 30 hops, 1 s per probe, no retries, a 30 s per-host cooldown and a 90 s hard stop, and kills the process tree on cancel. | Low |
+| T18 | The trace view leaks what it shows | A1 | Hosts and addresses sent elsewhere | The view's CSP (`buildTracePageCsp`) allows no network at all; locations come from bundled databases. Exports are built in main from its own record, with CSV cells guarded against spreadsheet formulas. Traces are never written to disk. | Low |
 
 ## Security controls in the code
 
@@ -102,6 +104,7 @@ that remains. The adversary IDs are from the table above.
 | Markdown sanitizing | `src/renderer/lib/markdown/renderNote.ts` (`renderNote`, and `sanitizeNoteHtml` for the formatted editor's raw HTML blocks), `enhance.ts` |
 | Picked-picture allowlist | `PickedImageStore.ts`, `readImageDataUrl` in `MarkdownVault.ts`, `TabManager.pickMarkdownImage` |
 | Remote image fetch | `fetchRemoteImageDataUrl` in `MarkdownVault.ts` |
+| Site tracing | `src/main/net/publicAddress.ts`, `TraceRunner.ts`, `src/main/browser/TraceOverlay.ts`, `SiteTraceService.ts` |
 | Code-run consent | `TabManager.ts` (`markdownTrustedBlocks`), `MarkdownCodeRunner.ts` |
 | Permission handler | `src/main/index.ts` (`setPermissionRequestHandler`) |
 | Private annotation UI | `src/preload/tabComments.ts`, `tabTextBoxes.ts` (closed shadow roots) |
@@ -123,6 +126,9 @@ checked against the current code:
 | SEC-007 | Low | Vulnerable build tooling | **Fixed.** electron-builder removed. |
 | SEC-008 | Low | Unsigned builds, no fuses | **Open.** |
 | SEC-009 | Low | Scratch scripts committed with local paths | **Open.** |
+| SEC-010 | Low–Medium | `tracert` and `taskkill` launched by bare name, so Windows searched the working directory first (untrusted search path) | **Fixed.** Launched by full path (`system32Path`), in site tracing and `MarkdownCodeRunner`. |
+| SEC-011 | Low | The public-address check missed IPv6 ranges that carry an IPv4 address (6to4, Teredo, local NAT64), old site-local IPv6, and the documentation ranges | **Fixed.** Added to `publicAddress.ts`, which note images share. |
+| SEC-012 | Low | Unused trace-view IPC channels (start, copy CSV, save JSON, attribution) still listened | **Fixed.** Removed. |
 
 ## Best practices for contributors
 

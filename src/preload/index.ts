@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-12
+// Last Modified: 2026-11-23
 
 import { contextBridge, ipcRenderer } from 'electron';
 import {
@@ -45,6 +45,7 @@ const api: PortalogiaApi = {
   goForward: (id) => invoke(IpcChannel.TabsGoForward, { id }),
   reload: (id) => invoke(IpcChannel.TabsReload, { id }),
   stop: (id) => invoke(IpcChannel.TabsStop, { id }),
+  toggleTrace: (id) => invoke(IpcChannel.TraceToggle, { id }),
   getState: () => invoke(IpcChannel.TabsGetState),
   onStateChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, state: BrowserState): void => {

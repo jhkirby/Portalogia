@@ -1,12 +1,20 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-12
+// Last Modified: 2026-11-23
 
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { BrowserWindow, clipboard, ipcMain, type Session, type WebContents } from 'electron';
+import {
+  BrowserWindow,
+  clipboard,
+  ipcMain,
+  type OnBeforeRedirectListenerDetails,
+  type OnCompletedListenerDetails,
+  type Session,
+  type WebContents,
+} from 'electron';
 import {
   IpcChannel,
   type HistoryBookmarkIndex,
@@ -97,18 +105,22 @@ export class HistoryController {
    * `onBeforeRedirect` on it — which is why anything else that needs to
    * know a request finished hears it through `onRequestCompleted`.
    * @param ses The session browser tabs load their pages in.
-   * @param onRequestCompleted Told of every finished request, by its page and its own id (the load progress estimate).
+   * @param onRequestCompleted Told of every finished request, with Electron's details (the load progress estimate, and
+   *   site tracing's request log).
+   * @param onRedirect Told of every redirect, with Electron's details (site tracing's request log).
    */
   public attachTo(
     ses: Session,
-    onRequestCompleted: (webContentsId: number | undefined, requestId: number) => void = () => {},
+    onRequestCompleted: (details: OnCompletedListenerDetails) => void = () => {},
+    onRedirect: (details: OnBeforeRedirectListenerDetails) => void = () => {},
   ): void {
     const filter = { urls: RECORDED_URLS };
     ses.webRequest.onCompleted(filter, (details) => {
-      onRequestCompleted(details.webContentsId, details.id);
+      onRequestCompleted(details);
       this.record(details.resourceType, details.webContentsId, details.url, details.method, details.statusCode, details.timestamp);
     });
     ses.webRequest.onBeforeRedirect(filter, (details) => {
+      onRedirect(details);
       this.record(details.resourceType, details.webContentsId, details.url, details.method, details.statusCode, details.timestamp);
     });
   }

@@ -1,8 +1,9 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-12
+// Last Modified: 2026-11-23
 
+import { rm } from 'node:fs/promises';
 import { existsSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain, protocol, safeStorage, session } from 'electron';
@@ -30,6 +31,8 @@ import { SecretsController } from './browser/SecretsController';
 import { SecretStore } from './browser/SecretStore';
 import { SessionStore } from './browser/SessionStore';
 import { SharedTabRegistry } from './browser/SharedTabRegistry';
+import { SiteRequestLog } from './browser/SiteRequestLog';
+import { SiteTraceService } from './browser/SiteTraceService';
 import { TabManager } from './browser/TabManager';
 import { registerAdBlockIpc } from './ipc/registerAdBlockIpc';
 import { registerAccentColorIpc } from './ipc/registerAccentColorIpc';
@@ -41,6 +44,8 @@ import { registerStatusIpc } from './ipc/registerStatusIpc';
 import { registerWindowIpc } from './ipc/registerWindowIpc';
 import { chromeWindowOf } from './ipc/senderGuards';
 import { buildMenu } from './menu/buildMenu';
+import { GeoLookup } from './net/GeoLookup';
+import { replayTraceFile, spawnTracert, TraceRunner } from './net/TraceRunner';
 import { buildHomePageHtml } from './protocol/homePage';
 import { TerminalManager } from './terminal/TerminalManager';
 import { createMainWindow } from './windows/MainWindow';
@@ -152,6 +157,29 @@ app.on('before-quit', () => historyController.flush());
 // Bookmarks Tabs move between windows too: one controller serves them all.
 const bookmarksController = new BookmarksController(sharedRegistry, bookmarkStore);
 
+// Site tracing. The location databases ship in the app's resources (`resources/geo` in the repo). Traces are kept in
+// memory only, and nothing about them is written: the first-use notice's flag an older build saved is removed. An unpackaged build can replay a recorded trace instead of
+// probing (`PORTALOGIA_TEST_TRACE_FIXTURE`, for end-to-end tests), and map every host name to one address
+// (`PORTALOGIA_TEST_TRACE_RESOLVE`); a packaged build ignores both.
+const siteRequestLog = new SiteRequestLog();
+const traceFixture = app.isPackaged ? undefined : process.env['PORTALOGIA_TEST_TRACE_FIXTURE'];
+const traceResolveTo = app.isPackaged ? undefined : process.env['PORTALOGIA_TEST_TRACE_RESOLVE'];
+const geoLookup = new GeoLookup(
+  // Unpackaged, main runs from `out/main` (under the dev server or launched directly), two levels below the repo.
+  app.isPackaged ? join(process.resourcesPath, 'geo') : join(__dirname, '../../resources/geo'),
+);
+const siteTraceService = new SiteTraceService(
+  siteRequestLog,
+  new TraceRunner({
+    spawnTrace: traceFixture ? replayTraceFile(traceFixture) : spawnTracert,
+    ...(traceResolveTo ? { resolveHost: async () => [traceResolveTo] } : {}),
+    locate: (ip) => geoLookup.lookup(ip),
+    supported: process.platform === 'win32' || traceFixture !== undefined,
+  }),
+  geoLookup,
+);
+void rm(join(app.getPath('userData'), 'trace-consent.json'), { force: true }).catch(() => undefined);
+
 // Secrets, likewise one for every window — but made once the app is ready, since `safeStorage` (which keeps the file
 // encrypted, on Windows with the user's own DPAPI key) can't encrypt before then.
 let secretsController: SecretsController | null = null;
@@ -239,8 +267,13 @@ void app.whenReady().then(() => {
   void adBlocker.start(session.defaultSession);
   // The load progress estimate counts each page's requests: sent, then completed (through the history's own listener,
   // the session allowing one per event) or failed; and its bytes, by each response's size as it starts.
-  historyController.attachTo(session.defaultSession, (webContentsId, requestId) =>
-    requestFinished(webContentsId, requestId),
+  historyController.attachTo(
+    session.defaultSession,
+    (details) => {
+      requestFinished(details.webContentsId, details.id);
+      siteRequestLog.recordCompleted(details);
+    },
+    (details) => siteRequestLog.recordRedirect(details),
   );
   session.defaultSession.webRequest.onSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (details) =>
     requestStarted(details.webContentsId),
@@ -435,6 +468,7 @@ function launchWindow(
     getSecretsController(),
     adBlocker,
     workspaceImageStore,
+    siteTraceService,
   );
 
   tabManagersByWindowId.set(window.id, tabManager);

@@ -145,4 +145,10 @@ use it commercially. Copyright (c) 2026 Joshua H. Kirby.
   licenses of the open-source components bundled into the app. Regenerate it
   with `npm run notices`. `build.ps1` does this automatically.
 
+Site tracing's location data: [IP Geolocation by DB-IP](https://db-ip.com),
+licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The
+databases aren't kept in git: `npm run geo:fetch` downloads the edition pinned in
+`resources/geo/geo-lock.json` (checked against its hashes), and `build.ps1` runs it. A fresh clone traces
+without countries and networks until it's run once (see `resources/geo/SOURCE.md`).
+
 All three files are copied next to `Portalogia.exe` in Windows builds.

@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-21
+// Last Modified: 2026-11-23
 
 import { BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron';
 import type { AdBlocker } from '../adblock/AdBlocker';
@@ -321,6 +321,19 @@ export function buildMenu(
             const id = getActiveTabId();
             if (id) {
               getTabManager()?.reload(id);
+            }
+          },
+        },
+        {
+          label: 'Trace Site',
+          accelerator: 'CmdOrCtrl+Alt+T',
+          // Display only: `TabManager.handleWindowShortcut` takes the key from the chrome and every page alike (and
+          // the trace view's own page), matched by physical key since Ctrl+Alt is AltGr on some layouts.
+          registerAccelerator: false,
+          click: () => {
+            const id = getActiveTabId();
+            if (id) {
+              getTabManager()?.toggleTrace(id);
             }
           },
         },

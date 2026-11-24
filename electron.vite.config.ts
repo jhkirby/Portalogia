@@ -1,12 +1,12 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-06
+// Last Modified: 2026-11-23
 
 import { resolve } from 'node:path';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 import react from '@vitejs/plugin-react';
-import { buildAppPageCsp } from './src/shared/csp';
+import { buildAppPageCsp, buildTracePageCsp } from './src/shared/csp';
 import { buildMarkdownCsp } from './src/shared/markdown/csp';
 
 // Shared alias so main, preload, and renderer all import the IPC contract
@@ -55,6 +55,7 @@ export default defineConfig({
           find: resolve(__dirname, 'src/preload/find.ts'),
           tabZoom: resolve(__dirname, 'src/preload/tabZoom.ts'),
           laserPointer: resolve(__dirname, 'src/preload/laserPointer.ts'),
+          trace: resolve(__dirname, 'src/preload/trace.ts'),
         },
         // Sandboxed preload scripts are loaded through a synchronous
         // CommonJS loader and can't use `import` — with the package set to
@@ -77,7 +78,11 @@ export default defineConfig({
         name: 'page-csp',
         apply: 'build',
         transformIndexHtml(html, context) {
-          const csp = context.filename.endsWith('markdown.html') ? buildMarkdownCsp(false) : buildAppPageCsp(false);
+          const csp = context.filename.endsWith('markdown.html')
+            ? buildMarkdownCsp(false)
+            : context.filename.endsWith('trace.html')
+              ? buildTracePageCsp(false)
+              : buildAppPageCsp(false);
           return html.replace('<head>', `<head>
     <meta http-equiv="Content-Security-Policy" content="${csp}" />`);
         },
@@ -107,6 +112,7 @@ export default defineConfig({
           secretPrompt: resolve(__dirname, 'src/renderer/secret-prompt.html'),
           find: resolve(__dirname, 'src/renderer/find.html'),
           laserPointer: resolve(__dirname, 'src/renderer/laser-pointer.html'),
+          trace: resolve(__dirname, 'src/renderer/trace.html'),
         },
       },
     },

@@ -1,14 +1,13 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-21
+// Last Modified: 2026-11-23
 
-import { lookup } from 'node:dns/promises';
 import { readdir, stat } from 'node:fs/promises';
-import { BlockList, isIP } from 'node:net';
 import { basename, dirname, extname, isAbsolute, join, parse as parsePath, relative, resolve, sep } from 'node:path';
 import type { MarkdownBacklink } from '@shared/ipc-contract';
 import { splitWikiTarget } from '@shared/markdown/parser';
+import { resolvePublicAddresses, resolveWithDns, type HostResolver } from '../net/publicAddress';
 import { readFileCapped } from '../platform/readFileCapped';
 
 /** The files a note can be: `.md` and `.markdown`. */
@@ -471,87 +470,13 @@ const REMOTE_IMAGE_TIMEOUT_MS = 15_000;
 const MAX_IMAGE_REDIRECTS = 5;
 
 /**
- * Addresses a note's picture may not be fetched from: this computer, the local network, link-local (including cloud
- * metadata at 169.254.169.254) and other non-public ranges. Fetched from main, a picture would otherwise let a note
- * probe services only reachable from where the user sits.
- */
-const NON_PUBLIC_ADDRESSES = (() => {
-  const list = new BlockList();
-  for (const [network, prefix] of [
-    ['0.0.0.0', 8],
-    ['10.0.0.0', 8],
-    ['100.64.0.0', 10],
-    ['127.0.0.0', 8],
-    ['169.254.0.0', 16],
-    ['172.16.0.0', 12],
-    ['192.0.0.0', 24],
-    ['192.168.0.0', 16],
-    ['198.18.0.0', 15],
-    ['224.0.0.0', 3],
-  ] as const) {
-    list.addSubnet(network, prefix, 'ipv4');
-  }
-  for (const [network, prefix] of [
-    // No `::ffff:0:0/96` rule: `BlockList` checks IPv4 addresses against IPv4-mapped rules too, so it would block
-    // every IPv4 address. Mapped addresses are unwrapped to IPv4 instead (see `unmapIpv4`).
-    ['::', 127],
-    ['64:ff9b::', 96],
-    ['fc00::', 7],
-    ['fe80::', 10],
-    ['ff00::', 8],
-  ] as const) {
-    list.addSubnet(network, prefix, 'ipv6');
-  }
-  return list;
-})();
-
-/** Finds every address a host name stands for; injectable so tests needn't use real DNS. */
-export type HostResolver = (host: string) => Promise<readonly string[]>;
-
-/** Every address the system resolves a host to. */
-const resolveWithDns: HostResolver = async (host) => (await lookup(host, { all: true })).map((entry) => entry.address);
-
-/**
- * Whether a URL's host is somewhere public: every address it resolves to is outside `NON_PUBLIC_ADDRESSES`
- * (IPv4-mapped IPv6 is judged as the IPv4 address it carries). A name that can't be resolved counts as not public.
+ * Whether a URL's host is somewhere public: every address it resolves to is outside the non-public ranges
+ * (`publicAddress.ts`, shared with site tracing). A name that can't be resolved counts as not public.
  * @param url The address about to be fetched.
  * @param resolveHost Resolves its host name.
  */
 async function isPublicHost(url: URL, resolveHost: HostResolver): Promise<boolean> {
-  const host = url.hostname.replace(/^\[|\]$/g, '');
-  let addresses: readonly string[];
-  try {
-    addresses = isIP(host) ? [host] : await resolveHost(host);
-  } catch {
-    return false;
-  }
-  return (
-    addresses.length > 0 &&
-    addresses.every((address) => {
-      const ipv4 = isIP(address) === 4 ? address : unmapIpv4(address);
-      return ipv4 !== null ? !NON_PUBLIC_ADDRESSES.check(ipv4, 'ipv4') : !NON_PUBLIC_ADDRESSES.check(address, 'ipv6');
-    })
-  );
-}
-
-/**
- * The IPv4 address inside an IPv4-mapped IPv6 one, in either spelling: `::ffff:127.0.0.1`, or `::ffff:7f00:1` as the
- * `URL` parser normalizes it.
- * @param address An IPv6 address.
- * @returns The IPv4 address, or `null` if it isn't a mapped one.
- */
-function unmapIpv4(address: string): string | null {
-  const dotted = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1];
-  if (dotted) {
-    return dotted;
-  }
-  const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(address);
-  if (!hex) {
-    return null;
-  }
-  const high = Number.parseInt(hex[1]!, 16);
-  const low = Number.parseInt(hex[2]!, 16);
-  return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
+  return (await resolvePublicAddresses(url.hostname, resolveHost)).ok;
 }
 
 /**

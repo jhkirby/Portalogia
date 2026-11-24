@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-12
+// Last Modified: 2026-11-23
 
 /** A page loaded in a `WebContentsView`, same as every tab before terminal tabs existed. */
 /** A load's bytes: received so far, over the bytes it's known to be loading (see `BrowserTabState.loadBytes`). */
@@ -32,6 +32,13 @@ export interface BrowserTabState {
   readonly favicon: string | null;
   /** What a drag on the page does — see `PointerMode`. `'select'` (the page's own behavior) by default. */
   readonly pointerMode: PointerMode;
+  /**
+   * Whether the address bar's Trace button shows: an `http:`/`https:` page whose last document load succeeded (not
+   * the home page, a new tab, `file://` or the error page). Kept while a new load runs, so it follows Reload.
+   */
+  readonly canTrace: boolean;
+  /** Whether the trace view is laid over this tab's page (`TraceOverlay`). */
+  readonly isTraceOpen: boolean;
   /** The workspace this tab belongs to; only its own workspace's tab row shows it. */
   readonly workspaceId: string;
 }

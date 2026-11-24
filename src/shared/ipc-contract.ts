@@ -1,9 +1,10 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-21
+// Last Modified: 2026-11-23
 
 import type { RGB } from '@shared/color';
+import type { TracePageState } from '@shared/trace';
 import type { FindOptions } from '@shared/find';
 import type { MarkdownAnnotations, PdfAnnotations } from '@shared/ipc-schemas';
 import type { BookmarkState, BrowserState, MarkdownDisplay, PointerMode } from '@shared/tab-state';
@@ -399,6 +400,22 @@ export const IpcChannel = {
   StatusWeatherChanged: 'status:weather-changed',
   /** Chrome → main: the outside temperature now. */
   StatusWeatherGet: 'status:weather-get',
+  // Site tracing. `TraceToggle` is the chrome's (the address bar's Trace button); the rest cross between main and
+  // the trace page's own view (`src/preload/trace.ts`, which inlines the same strings — see `registerTraceIpc`).
+  /** Chrome → main (invoke): open or close a browser tab's trace view. */
+  TraceToggle: 'trace:toggle',
+  /** Main → trace page: everything it shows (`TracePageState`). */
+  TraceState: 'trace:state',
+  /** Trace page → main: show another host's last trace. */
+  TraceSelect: 'trace:select',
+  /** Trace page → main: close the view (its ✕, or Escape). */
+  TraceClose: 'trace:close',
+  /** Trace page → main: copy a listed host's link. */
+  TraceCopyHost: 'trace:copy-host',
+  /** Trace page → main: open a listed host's link in a new tab. */
+  TraceOpenHost: 'trace:open-host',
+  /** Trace page → main: a tooltip shown or hidden, placed within the trace view (`installChromeTooltips`). */
+  TraceTooltip: 'trace:tooltip',
 } as const;
 
 // Request validation schemas live in `@shared/ipc-schemas` (zod-based,
@@ -588,7 +605,7 @@ export interface ColorPickerSyncPayload {
 }
 
 /** What a row in the export dropdown does: save the page as a PDF, save its HTML/CSS/JS files, or (Markdown tabs) save the note as `.md` or `.txt`. */
-export type ExportMenuAction = 'pdf' | 'documents' | 'markdown' | 'text';
+export type ExportMenuAction = 'pdf' | 'documents' | 'markdown' | 'text' | 'trace-pdf' | 'trace-csv' | 'trace-json';
 
 /** A row of the tab row's "+" menu (`NewTabMenu`): which kind of tab it opens. */
 export type NewTabMenuAction =
@@ -618,6 +635,8 @@ export interface ExportMenuSyncPayload {
   readonly canExportDocuments: boolean;
   /** True on a Markdown tab: the menu then lists PDF, `.md` and `.txt` instead of PDF and HTML/CSS/JS. */
   readonly markdown: boolean;
+  /** True while the site trace view is over the page: the menu then lists only the trace's PDF, CSV and JSON. */
+  readonly trace?: boolean;
 }
 
 /**
@@ -679,6 +698,8 @@ export interface PortalogiaApi {
   goForward(id: string): Promise<IpcResult<BrowserState>>;
   reload(id: string): Promise<IpcResult<BrowserState>>;
   stop(id: string): Promise<IpcResult<BrowserState>>;
+  /** Opens or closes a browser tab's trace view (the address bar's Trace button, Ctrl+Alt+T). A no-op unless the tab's `canTrace`. */
+  toggleTrace(id: string): Promise<IpcResult<BrowserState>>;
   getState(): Promise<IpcResult<BrowserState>>;
   /** Subscribes to main-process-pushed state updates; returns an unsubscribe function. */
   onStateChanged(listener: (state: BrowserState) => void): () => void;
@@ -1516,6 +1537,26 @@ export interface PortalogiaHistoryApi {
   onQuery(listener: (query: string) => void): () => void;
   /** Subscribes to the time range the table shows (the toolbar's number and unit); called immediately with the latest if one already arrived. */
   onRange(listener: (range: HistoryClearRange) => void): () => void;
+}
+
+/**
+ * The narrower API surface exposed to the trace view's own `WebContentsView` (`src/preload/trace.ts`, `trace.html`),
+ * laid over a browser tab's page. See `TraceOverlay` and `SiteTraceService`. Every request names hosts only from the
+ * list main sent, and main checks it again.
+ */
+export interface PortalogiaTraceApi {
+  /** Subscribes to everything the view shows; called immediately with the latest if one already arrived. */
+  onState(listener: (state: TracePageState) => void): () => void;
+  /** Shows another host's last trace (none yet shows the empty table). */
+  select(host: string): void;
+  /** Closes the view, back to the page. */
+  close(): void;
+  /** Copies a listed host's link (as the page reached it) to the clipboard. */
+  copyHost(host: string): void;
+  /** Opens a listed host's link in a new tab. */
+  openHost(host: string): void;
+  /** Shows or hides a tooltip, placed within the view; main moves it to where the view sits in the window. */
+  syncTooltip(payload: TooltipSyncPayload): void;
 }
 
 /** Which of a bookmark's editable fields an update is refused over. */

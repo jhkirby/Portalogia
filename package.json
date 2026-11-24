@@ -18,7 +18,9 @@
     "lint": "eslint .",
     "test": "playwright test",
     "test:unit": "playwright test tests/unit",
-    "test:e2e": "playwright test tests/e2e"
+    "test:e2e": "playwright test tests/e2e",
+    "geo:update": "node scripts/update-geo-databases.mjs",
+    "geo:fetch": "node scripts/update-geo-databases.mjs --fetch"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.3",
@@ -40,6 +42,7 @@
     "highlight.js": "^11.12.0",
     "katex": "^0.19.0",
     "marked": "^18.1.0",
+    "mmdb-lib": "3.0.4",
     "node-pty": "^1.1.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.3.289",

@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-06
+// Last Modified: 2026-11-23
 
 /**
  * The content-security-policy of the app's own pages — the chrome window and
@@ -33,4 +33,14 @@ export function buildAppPageCsp(isDev: boolean): string {
     "base-uri 'none'",
     "form-action 'none'",
   ].join('; ');
+}
+
+/**
+ * The trace view's policy (`trace.html`): the app-page one with no web images either. Everything the view shows
+ * comes over IPC, so it loads nothing from the network at all — a trace must never send the hosts or addresses it
+ * shows anywhere.
+ * @param isDev Whether the page is served by the Vite dev server.
+ */
+export function buildTracePageCsp(isDev: boolean): string {
+  return buildAppPageCsp(isDev).replace("img-src 'self' data: blob: https:", "img-src 'self' data:");
 }

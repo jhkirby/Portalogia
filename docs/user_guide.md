@@ -124,6 +124,49 @@ pictures, links and elements (the building blocks the page is made of), and
 shows which element the pointer is over. Select some text and its words and
 characters appear too.
 
+### Tracing a site
+
+Site tracing shows the route your computer's traffic takes to reach a
+website. It works on Windows.
+
+1. Open the page and let it finish loading (the percentage in the address
+   bar goes away). Then click **Trace** under *Page* in the Tools sidebar,
+   or press **Ctrl+Alt+T**. While the trace view is open, the page tools
+   (Pen, Highlighter and the rest) are switched off.
+2. The trace view covers the page and straight away traces the page's own
+   site: it sends small network probes to it and to each router on the way.
+3. On the left are the **hosts** the page loaded from, the page's own first.
+   Click one to trace it. Click it again later to trace it again. Point at a
+   host to show its buttons: **Open** opens the site in a new tab, always over
+   https (a site without https just won't load), and is off for a device on
+   your own network; **Copy** copies its link as the page used it.
+4. Each **hop** (a router on the way) appears as it answers, in a graph and a
+   table: how long each of its three replies took, how many got lost, which
+   network runs it, and which country it's probably in. A dashed hop didn't
+   reply, which is normal for many routers.
+5. Click the **✕** in the top-right corner, or press **Escape**, to go back to
+   the page, untouched.
+
+A few things to know:
+
+- **Only the way there is shown.** The route back from the website can be
+  different, and can't be seen from your computer.
+- **Locations are estimates**, by country only, from a database that comes
+  with Portalogia. A router can be somewhere else entirely. Location data:
+  IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0. Point at the
+  *Network* or *Estimated Country* heading to see this credit in the view.
+- **Sites behind a CDN** (such as Cloudflare) end at the CDN's nearest
+  server, not at the site's own computers.
+- **One trace at a time**, and the same site can be traced again after 30
+  seconds. Addresses on your own computer or local network are never traced.
+- **Check your network's rules.** Some workplaces and internet providers
+  don't allow network diagnostic tools; don't trace from a network that
+  doesn't.
+- **Export** in the Tools sidebar keeps a copy while the trace view is open:
+  **PDF** saves a report, **Copy CSV** copies the table, and **JSON** saves
+  the whole trace. Otherwise traces aren't saved: they're gone when the tab
+  goes to another page or closes.
+
 ## 4. Working with tabs
 
 | To... | Do this |
@@ -453,6 +496,8 @@ terminal, you can ignore this feature.
   computer**.
 - Websites can't use your camera, microphone or location. Portalogia turns
   all those requests down.
+- **Site tracing** sends network probes only when you pick a host to trace, looks up
+  locations on your computer, and never saves the results.
 
 The full details are in the [privacy policy](privacy.md).
 
@@ -493,6 +538,7 @@ On a Mac, use **Cmd** in place of **Ctrl**.
 | Go to the address bar | Ctrl+/ |
 | Back / forward | Alt+← / Alt+→ |
 | Reload | Ctrl+R |
+| Trace the site | Ctrl+Alt+T |
 | Home | Ctrl+H |
 | Find on page | Ctrl+F |
 | Bookmark page | Ctrl+B |

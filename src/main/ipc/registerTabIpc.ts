@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-12
+// Last Modified: 2026-11-23
 
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import type { ZodType } from 'zod';
@@ -166,6 +166,9 @@ export function registerTabIpc(
   );
   handle(IpcChannel.TabsStop, tabIdRequestSchema, (request, event) =>
     resolveTabManager(event).stop(request.id),
+  );
+  handle(IpcChannel.TraceToggle, tabIdRequestSchema, (request, event) =>
+    resolveTabManager(event).toggleTrace(request.id),
   );
 
   handle(IpcChannel.WorkspacesCreate, createWorkspaceRequestSchema, (request, event) =>

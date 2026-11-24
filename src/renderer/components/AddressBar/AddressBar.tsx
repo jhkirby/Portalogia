@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-12
+// Last Modified: 2026-11-23
 
 import { SEARCH_SUGGESTIONS_LIMIT } from '@shared/constants';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
@@ -15,7 +15,7 @@ import { useHistorySuggestions } from '../../hooks/useHistorySuggestions';
 import { pageLabel } from '../../lib/pageLabel';
 import { rankSuggestions } from '../../lib/suggestionRanking';
 import { formatShortcut } from '../../lib/shortcuts';
-import { BookmarkStarIcon, ReloadIcon, StopIcon } from '../icons';
+import { BookmarkStarIcon, ReloadIcon } from '../icons';
 
 interface AddressBarProps {
   /** The active tab's current URL; used to keep the field in sync with navigation. */
@@ -41,6 +41,8 @@ interface AddressBarProps {
   readonly canReload: boolean;
   /** Reloads the page, or stops it while it loads. */
   readonly onReloadOrStop: () => void;
+  /** Stops the page's load: a click anywhere on the bar (but its buttons) while it loads. */
+  readonly onStop: () => void;
 }
 
 /** Every match, up to a generous limit: the dropdown scrolls through them. */
@@ -87,6 +89,7 @@ export function AddressBar({
   onToggleBookmark,
   canReload,
   onReloadOrStop,
+  onStop,
 }: AddressBarProps) {
   const [draft, setDraft] = useState(url);
 
@@ -267,6 +270,13 @@ export function AddressBar({
       ref={containerRef}
       className={`address-bar${ringOnBar ? ' address-bar--loading' : ''}`}
       onSubmit={handleSubmit}
+      // A press on the bar while the page loads stops the load (there's no Stop button); the press still goes on to
+      // focus the field for typing. Its own buttons (the bookmark star) keep their own job.
+      onMouseDown={(event) => {
+        if (isLoading && event.button === 0 && !(event.target as Element).closest('button')) {
+          onStop();
+        }
+      }}
       role="search"
       aria-busy={isLoading}
     >
@@ -355,19 +365,19 @@ export function AddressBar({
           {shownProgress.value}%
         </span>
       )}
-      {/* Reload (Stop while the page loads), in the percentage's place at the bar's right end: shown only while the
-          pointer is over the bar and nothing is being typed in it (address-bar.css). */}
-      {canReload && (
+      {/* Reload, at the bar's right end: shown only once the page has loaded and its percentage has gone, and then only
+          while the pointer is over the bar and nothing is being typed in it (address-bar.css). */}
+      {canReload && !isLoading && !shownProgress && (
         <button
           type="button"
           className="address-bar__reload hover-glow chrome-tooltip"
           // Taken by the press, not left with the button: focusing it would count as editing the bar, and hide it.
           onMouseDown={(event) => event.preventDefault()}
           onClick={onReloadOrStop}
-          aria-label={isLoading ? 'Stop' : 'Reload'}
-          data-tooltip={isLoading ? 'Stop' : `Reload (${formatShortcut('R')})`}
+          aria-label="Reload"
+          data-tooltip={`Reload (${formatShortcut('R')})`}
         >
-          {isLoading ? <StopIcon size={14} /> : <ReloadIcon size={14} />}
+          <ReloadIcon size={14} />
         </button>
       )}
     </form>
