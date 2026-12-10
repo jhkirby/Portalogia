@@ -1,11 +1,12 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-09
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_WORKSPACE_ID, ZOOM_PERCENT_DEFAULT } from '@shared/constants';
 import type { IpcResult, MarkdownFormatAction } from '@shared/ipc-contract';
+import type { SearchEngine } from '@shared/search';
 import type { BrowserState, MarkdownDisplay, PointerMode } from '@shared/tab-state';
 
 const EMPTY_STATE: BrowserState = {
@@ -27,6 +28,8 @@ const EMPTY_STATE: BrowserState = {
   selectedTabIds: [],
   tabSelectionOrder: [],
   focusedTabId: null,
+  searchEngine: 'portalogia',
+  searchQuota: { limit: null, remaining: null, resetsAt: null, exhausted: false },
   selectedWorkspaceIds: [],
   zoomPercent: ZOOM_PERCENT_DEFAULT,
   splitZoomPercent: ZOOM_PERCENT_DEFAULT,
@@ -159,6 +162,12 @@ export function useTabs() {
   }, []);
   const toggleTrace = useCallback((id: string) => {
     void window.portalogia.toggleTrace(id).then(logIfFailed);
+  }, []);
+  const toggleAddressMode = useCallback((id: string) => {
+    void window.portalogia.toggleAddressMode(id).then(logIfFailed);
+  }, []);
+  const setSearchEngine = useCallback((engine: SearchEngine) => {
+    void window.portalogia.setSearchEngine(engine).then(logIfFailed);
   }, []);
 
   const exportToPdf = useCallback((id: string) => {
@@ -406,6 +415,8 @@ export function useTabs() {
     tabSelectionOrder: state.tabSelectionOrder,
     focusedTabId: state.focusedTabId,
     selectedWorkspaceIds: state.selectedWorkspaceIds,
+    searchEngine: state.searchEngine,
+    searchQuota: state.searchQuota,
 
     createTab,
     closeTab,
@@ -422,6 +433,8 @@ export function useTabs() {
     goForward,
     reload,
     toggleTrace,
+    toggleAddressMode,
+    setSearchEngine,
     stop,
     exportToPdf,
     createTerminalTab,

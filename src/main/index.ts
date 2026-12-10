@@ -1,12 +1,12 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-09
 
 import { rm } from 'node:fs/promises';
 import { existsSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, protocol, safeStorage, session } from 'electron';
+import { app, BrowserWindow, ipcMain, net, protocol, safeStorage, session } from 'electron';
 import { PORTALOGIA_SCHEME } from '@shared/constants';
 import { IpcChannel } from '@shared/ipc-contract';
 import { AdBlocker } from './adblock/AdBlocker';
@@ -37,6 +37,7 @@ import { TabManager } from './browser/TabManager';
 import { registerAdBlockIpc } from './ipc/registerAdBlockIpc';
 import { registerAccentColorIpc } from './ipc/registerAccentColorIpc';
 import { registerMarkdownIpc } from './ipc/registerMarkdownIpc';
+import { registerSearchIpc } from './ipc/registerSearchIpc';
 import { registerTabIpc } from './ipc/registerTabIpc';
 import { registerThemeIpc } from './ipc/registerThemeIpc';
 import { requestFinished, requestStarted, responseStarted } from './browser/loadProgress';
@@ -47,6 +48,14 @@ import { buildMenu } from './menu/buildMenu';
 import { GeoLookup } from './net/GeoLookup';
 import { replayTraceFile, spawnTracert, TraceRunner } from './net/TraceRunner';
 import { buildHomePageHtml } from './protocol/homePage';
+import { serveSearchPage } from './protocol/searchPage';
+import { BraveSearchProvider } from './search/BraveSearchProvider';
+import { fixtureFetch } from './search/fixtureFetch';
+import { SearchKeyStore } from './search/SearchKeyStore';
+import { SearchQuotaStore } from './search/SearchQuotaStore';
+import { SearchService } from './search/SearchService';
+import { RecentSearchStore } from './search/RecentSearchStore';
+import { SearchSettingsStore } from './search/SearchSettingsStore';
 import { TerminalManager } from './terminal/TerminalManager';
 import { createMainWindow } from './windows/MainWindow';
 import { watchTitlebarHover } from './windows/titlebarHover';
@@ -153,6 +162,9 @@ app.on('before-quit', () => textBoxController.flush());
 const historyStore = new HistoryStore(join(app.getPath('userData'), 'history.json'));
 const historyController = new HistoryController(sharedRegistry, historyStore, () => bookmarkStore.list());
 app.on('before-quit', () => historyController.flush());
+// The address bar's recent searches (Search mode's dropdown): only the words typed, cleared with the history.
+const recentSearchStore = new RecentSearchStore(join(app.getPath('userData'), 'recent-searches.json'));
+app.on('before-quit', () => recentSearchStore.flush());
 
 // Bookmarks Tabs move between windows too: one controller serves them all.
 const bookmarksController = new BookmarksController(sharedRegistry, bookmarkStore);
@@ -193,6 +205,47 @@ function getSecretsController(): SecretsController {
     }),
   );
   return secretsController;
+}
+
+// Search results (`portalogia://search`), one service for every window. Made once the app is ready, since its key is
+// kept encrypted with `safeStorage`. In an unpackaged build the key may come from the repo's `.env`
+// (`BRAVE_SEARCH_API_KEY`), read here when the app runs — never through electron-vite's `import.meta.env`, which would
+// copy it into the built bundle — and end-to-end tests answer from hand-written responses instead of the network
+// (`PORTALOGIA_TEST_SEARCH_FIXTURE`). A packaged build ignores both.
+let searchService: SearchService | null = null;
+function getSearchService(): SearchService {
+  if (searchService) {
+    return searchService;
+  }
+  const searchFixture = app.isPackaged ? undefined : process.env['PORTALOGIA_TEST_SEARCH_FIXTURE'];
+  let envKey: string | null = null;
+  // Under test the real key is never even read, so no test can spend a real search.
+  if (!app.isPackaged && !searchFixture) {
+    try {
+      // Unpackaged, main runs from `out/main`, two levels below the repo.
+      process.loadEnvFile(join(__dirname, '../../.env'));
+    } catch {
+      // No `.env` is fine: the results page's Connect form asks for a key instead.
+    }
+    envKey = process.env['BRAVE_SEARCH_API_KEY'] ?? null;
+  }
+  const userData = app.getPath('userData');
+  searchService = new SearchService(
+    new BraveSearchProvider(searchFixture ? fixtureFetch(searchFixture) : (url, init) => net.fetch(url, init)),
+    new SearchQuotaStore(join(userData, 'search-quota.json')),
+    new SearchKeyStore(
+      join(userData, 'search-key.json'),
+      {
+        isAvailable: () => safeStorage.isEncryptionAvailable(),
+        encrypt: (plainText) => safeStorage.encryptString(plainText),
+        decrypt: (data) => safeStorage.decryptString(data),
+      },
+      searchFixture ? 'test-fixture-key' : envKey,
+    ),
+    new SearchSettingsStore(join(userData, 'search-settings.json')),
+  );
+  app.on('before-quit', () => searchService?.dispose());
+  return searchService;
 }
 
 // Pen strokes aren't scoped to a window either — same reasoning as
@@ -296,6 +349,18 @@ void app.whenReady().then(() => {
 
   protocol.handle(PORTALOGIA_SCHEME, (request) => {
     const url = new URL(request.url);
+    if (url.hostname === 'search') {
+      const devServerUrl = app.isPackaged ? null : (process.env['ELECTRON_RENDERER_URL'] ?? null);
+      return serveSearchPage(
+        url,
+        {
+          devServerUrl,
+          rendererDir: join(__dirname, '../renderer'),
+          fetchDev: (address, headers) => net.fetch(address, { headers }),
+        },
+        request.headers,
+      );
+    }
     if (url.hostname !== 'home') {
       return new Response('Not found', { status: 404 });
     }
@@ -313,6 +378,7 @@ void app.whenReady().then(() => {
   trackEditableFocus();
   getSecretsController();
   registerTabIpc(resolveTabManagerForEvent, resolveTabManagerForTab, resolveTabForContents);
+  registerSearchIpc(getSearchService(), resolveTabForContents);
   registerMarkdownIpc(resolveTabManagerForEvent, resolveTabManagerForTab);
   registerWindowIpc();
   registerStatusIpc();
@@ -469,6 +535,8 @@ function launchWindow(
     adBlocker,
     workspaceImageStore,
     siteTraceService,
+    getSearchService(),
+    recentSearchStore,
   );
 
   tabManagersByWindowId.set(window.id, tabManager);

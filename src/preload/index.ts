@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-09
 
 import { contextBridge, ipcRenderer } from 'electron';
 import {
@@ -46,6 +46,8 @@ const api: PortalogiaApi = {
   reload: (id) => invoke(IpcChannel.TabsReload, { id }),
   stop: (id) => invoke(IpcChannel.TabsStop, { id }),
   toggleTrace: (id) => invoke(IpcChannel.TraceToggle, { id }),
+  toggleAddressMode: (id) => invoke(IpcChannel.TabsToggleAddressMode, { id }),
+  setSearchEngine: (engine) => invoke(IpcChannel.SearchSetEngine, { engine }),
   getState: () => invoke(IpcChannel.TabsGetState),
   onStateChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, state: BrowserState): void => {
@@ -78,6 +80,7 @@ const api: PortalogiaApi = {
     return () => ipcRenderer.removeListener(IpcChannel.HistoryChanged, handler);
   },
   searchHistory: (type, query) => invoke(IpcChannel.HistorySearch, { type, query }),
+  recentSearches: (query) => invoke(IpcChannel.RecentSearches, { query }),
   openPdfPath: (id, path) => ipcRenderer.send(IpcChannel.PdfOpenPath, { id, path }),
   openPdfFile: (id) => invoke(IpcChannel.PdfOpenFile, { id }),
   renamePdfFile: (id, name) => invoke(IpcChannel.PdfRename, { id, name }),
@@ -209,6 +212,16 @@ const api: PortalogiaApi = {
     return () => ipcRenderer.removeListener(IpcChannel.UiOpenTabSearch, handler);
   },
 
+  onOpenBookmarkPopup: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: unknown): void => {
+      const request = payload as { tabId?: unknown; title?: unknown; url?: unknown } | null;
+      if (request && typeof request.tabId === 'string' && typeof request.title === 'string' && typeof request.url === 'string') {
+        listener({ tabId: request.tabId, title: request.title, url: request.url });
+      }
+    };
+    ipcRenderer.on(IpcChannel.UiOpenBookmarkPopup, handler);
+    return () => ipcRenderer.removeListener(IpcChannel.UiOpenBookmarkPopup, handler);
+  },
   onFocusAddressBar: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, payload?: { clear?: boolean }): void => listener(payload?.clear === true);
     ipcRenderer.on(IpcChannel.UiFocusAddressBar, handler);

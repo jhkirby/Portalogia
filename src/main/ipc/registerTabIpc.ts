@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-09
 
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import type { ZodType } from 'zod';
@@ -12,6 +12,7 @@ import {
   findSetRequestSchema,
   historyClearRequestSchema,
   historySearchRequestSchema,
+  recentSearchesRequestSchema,
   pdfOpenPathRequestSchema,
   historyQueryRequestSchema,
   historySetRangeRequestSchema,
@@ -32,6 +33,7 @@ import {
   moveTabRequestSchema,
   moveTabToWorkspaceRequestSchema,
   navigateRequestSchema,
+  searchSetEngineRequestSchema,
   penRequestSchema,
   renameWorkspaceRequestSchema,
   moveWorkspaceRequestSchema,
@@ -169,6 +171,12 @@ export function registerTabIpc(
   );
   handle(IpcChannel.TraceToggle, tabIdRequestSchema, (request, event) =>
     resolveTabManager(event).toggleTrace(request.id),
+  );
+  handle(IpcChannel.TabsToggleAddressMode, tabIdRequestSchema, (request, event) =>
+    resolveTabManager(event).toggleAddressMode(request.id),
+  );
+  handle(IpcChannel.SearchSetEngine, searchSetEngineRequestSchema, (request, event) =>
+    resolveTabManager(event).setSearchEngine(request.engine),
   );
 
   handle(IpcChannel.WorkspacesCreate, createWorkspaceRequestSchema, (request, event) =>
@@ -503,6 +511,19 @@ export function registerTabIpc(
       }
     },
   );
+
+  // Search mode's dropdown: the recent searches. Answered only to a chrome window, like the history's search.
+  ipcMain.handle(IpcChannel.RecentSearches, (event, rawRequest: unknown): IpcResult<readonly string[]> => {
+    const parsed = recentSearchesRequestSchema.safeParse(rawRequest);
+    if (!parsed.success) {
+      return { ok: false, code: 'invalid-request', message: parsed.error.message };
+    }
+    try {
+      return { ok: true, data: resolveTabManager(event).recentSearches(parsed.data.query) };
+    } catch (error) {
+      return toErrorResult(error);
+    }
+  });
 
   ipcMain.on(IpcChannel.PdfOpenPath, (event, rawRequest: unknown) => {
     const parsed = pdfOpenPathRequestSchema.safeParse(rawRequest);

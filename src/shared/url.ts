@@ -1,9 +1,10 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-09-12
+// Last Modified: 2026-12-09
 
 import { PORTALOGIA_SCHEME, SEARCH_URL_TEMPLATE } from '@shared/constants';
+import { MAX_SEARCH_QUERY_LENGTH, searchPageUrl, type AddressMode, type SearchEngine } from '@shared/search';
 
 /** Schemes a tab is ever allowed to navigate to. Everything else is refused. */
 const ALLOWED_NAVIGATION_SCHEMES = new Set(['http:', 'https:', 'about:', `${PORTALOGIA_SCHEME}:`]);
@@ -63,6 +64,38 @@ export function normalizeUrlOrSearch(input: string): string {
   }
 
   return `${SEARCH_URL_TEMPLATE}${encodeURIComponent(trimmed)}`;
+}
+
+/** What the address bar's text resolves to (`resolveAddressInput`). */
+export type AddressResolution =
+  | { readonly kind: 'url'; readonly url: string }
+  | { readonly kind: 'search'; readonly url: string }
+  | { readonly kind: 'reject' };
+
+/**
+ * Decides what pressing Enter in the address bar does, given its URL/Search mode and where searches go. Anything
+ * that looks like an address opens it, in either mode. Other text is refused in URL mode (the bar shows a hint), and
+ * in Search mode becomes a search: Portalogia's results page, or Google when the toolbar's Google button is on (or
+ * the month's searches have run out, which main resolves as Search mode with Google).
+ * @param input Raw text typed into the address bar.
+ * @param mode The bar's mode for this tab.
+ * @param engine Where Search mode's text goes.
+ */
+export function resolveAddressInput(input: string, mode: AddressMode, engine: SearchEngine): AddressResolution {
+  const trimmed = input.trim();
+  if (!trimmed) {
+    return { kind: 'reject' };
+  }
+  if (looksLikeUrl(trimmed)) {
+    return { kind: 'url', url: new URL(buildCandidateUrl(trimmed)).toString() };
+  }
+  if (mode === 'url') {
+    return { kind: 'reject' };
+  }
+  if (engine === 'google') {
+    return { kind: 'search', url: `${SEARCH_URL_TEMPLATE}${encodeURIComponent(trimmed)}` };
+  }
+  return { kind: 'search', url: searchPageUrl(trimmed.slice(0, MAX_SEARCH_QUERY_LENGTH)) };
 }
 
 /**

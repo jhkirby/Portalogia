@@ -125,6 +125,8 @@ loads its own page with its own preload:
 | `src/main/ipc/` | One `register*Ipc` module per area. `senderGuards.ts` checks who sent a message. |
 | `src/main/menu/buildMenu.ts` | The application menu and every keyboard shortcut. |
 | `src/main/protocol/homePage.ts` | The `portalogia://home` page. |
+| `src/main/search/` | Search results. `BraveSearchProvider` calls the Brave Search API (safe search always strict) behind the `SearchProvider` interface, so another source can replace it. `SearchService` holds each tab's last results in RAM only, answers Back and Reload from them, and drops them when the tab's history no longer has the page. `SearchQuotaStore`, `SearchKeyStore` (key encrypted with `safeStorage`) and `SearchSettingsStore` persist the rest. `imageDownload` saves a viewer image. `fixtureFetch` answers from hand-written responses in e2e tests. |
+| `src/main/protocol/searchPage.ts`, `src/main/ipc/registerSearchIpc.ts`, `src/main/ipc/searchSender.ts` | The `portalogia://search` page (served from the build, or proxied to the dev server) and its channels, answered only for the top frame of a tab showing it. |
 
 ## Shared code
 
@@ -226,6 +228,7 @@ on Windows):
 | `pdf-annotations.json` | `PdfAnnotationStore`: marks on PDFs, keyed by document |
 | `markdown-annotations.json` | `MarkdownAnnotationStore` |
 | `adblock.json`, `adblock-engine.bin` | Ad-blocker settings and cached filter engine |
+| `search-key.json`, `search-quota.json`, `search-settings.json` | `SearchKeyStore` (encrypted Brave key), `SearchQuotaStore` (numbers only), `SearchSettingsStore` (Search with Google). Search results are never written to disk. |
 
 Stores follow three rules:
 

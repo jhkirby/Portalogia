@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-12
+// Last Modified: 2026-12-10
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import { MAX_TABS_PER_WORKSPACE } from '@shared/constants';
@@ -14,6 +14,7 @@ import {
   MoveToWorkspaceIcon,
   OpenInNewWindowIcon,
   SearchIcon,
+  GoogleIcon,
   SplitScreenIcon,
   SwapSidesIcon,
 } from '../icons';
@@ -27,6 +28,10 @@ interface PageActionsProps {
   readonly onToggleSplit: () => void;
   /** While split, the two sides trade places. */
   readonly onSwapSplit: () => void;
+  /** Whether Search mode's text goes to Google rather than the results page (the Google button's state). */
+  readonly searchWithGoogle: boolean;
+  /** Turns searching with Google on or off. */
+  readonly onToggleSearchWithGoogle: () => void;
   /** Whether there's a tab to duplicate and room for its copy (a workspace holds at most `MAX_TABS_PER_WORKSPACE`). */
   readonly canDuplicate: boolean;
   /** Opens a copy of the active tab right after it. */
@@ -36,10 +41,10 @@ interface PageActionsProps {
   /** Opens the popup that moves the active tab to another workspace. */
   readonly onMoveTab: () => void;
   /**
-   * The active tab's own tools (`TabActions`: the ad blocker, zoom), after Find — or `null` in split screen, where
-   * each half of the toolbar has its side's instead.
+   * Draws the active tab's own tools (`TabActions`: the ad blocker, zoom) after Find, with the window buttons it's
+   * given placed just after the ad blocker — or `null` in split screen, where each half of the toolbar has its side's.
    */
-  readonly tabActions: ReactNode;
+  readonly tabActions: ((windowButtons: ReactNode) => ReactNode) | null;
   readonly focusMode: boolean;
   readonly theme: Theme;
   readonly onOpenTabSearch: () => void;
@@ -54,11 +59,9 @@ interface PageActionsProps {
 }
 
 /**
- * The toolbar's right-hand button strip, in four groups split by dividers —
- * nearest the address bar first: page tools (export, tab search, find, the ad
- * blocker);
- * zoom; window actions (new window, Focus Mode); appearance (accent color,
- * theme). The page-editing tools (Pan, Select, the laser pointer, pen and the
+ * The toolbar's right-hand button strip, in three groups split by dividers —
+ * nearest the address bar first: page and window tools (tab search, find, the
+ * ad blocker, new window, Focus Mode); zoom; appearance (accent color, theme). The page-editing tools (Pan, Select, the laser pointer, pen and the
  * rest) are in the Tools sidebar on the right (`ToolsBar`), and the other kinds
  * of tab (PDF, note, terminal, bookmarks, secrets, history) open from the tab
  * row's "+" menu (`NewTabMenu`).
@@ -71,6 +74,8 @@ export function PageActions({
   canSplit,
   onToggleSplit,
   onSwapSplit,
+  searchWithGoogle,
+  onToggleSearchWithGoogle,
   canDuplicate,
   onDuplicateTab,
   canMoveTab,
@@ -106,6 +111,32 @@ export function PageActions({
     return () => strip.removeEventListener('wheel', scrollSideways);
   }, []);
 
+  const windowButtons = (
+    <>
+        <button
+          type="button"
+          className="page-actions__button hover-glow icon-hop chrome-tooltip"
+          data-hop="pop-out"
+          onClick={onOpenWorkspaceInNewWindow}
+          aria-label="Open tab in new window"
+          data-tooltip={`Open tab in new window (${formatShortcut('Shift+O')})`}
+        >
+          <OpenInNewWindowIcon />
+        </button>
+        <button
+          type="button"
+          className="page-actions__button hover-glow icon-hop chrome-tooltip"
+          data-hop="expand"
+          onClick={onToggleFocusMode}
+          aria-pressed={focusMode}
+          aria-label={focusMode ? 'Exit Focus Mode' : 'Enter Focus Mode'}
+          data-tooltip={`${focusMode ? 'Exit Focus Mode' : 'Enter Focus Mode'} (${formatShortcut('Shift+F')})`}
+        >
+          <span className="icon-hop__glyph">⛶</span>
+        </button>
+    </>
+  );
+
   return (
     <div ref={stripRef} className="page-actions">
       {/* While split: the two sides trade places. */}
@@ -121,6 +152,17 @@ export function PageActions({
           <SwapSidesIcon />
         </button>
       )}
+      {/* Search with Google: while on, Search mode's text goes to google.com instead of the results page. */}
+      <button
+        type="button"
+        className="page-actions__button hover-glow icon-hop chrome-tooltip"
+        onClick={onToggleSearchWithGoogle}
+        aria-pressed={searchWithGoogle}
+        aria-label="Search with Google"
+        data-tooltip={searchWithGoogle ? 'Search with Google: on' : 'Search with Google: off'}
+      >
+        <GoogleIcon />
+      </button>
       {/* Split screen: the two selected tabs side by side (the first selected on the left), or back to one. */}
       <button
         type="button"
@@ -192,29 +234,16 @@ export function PageActions({
       >
         <FindIcon />
       </button>
-      {tabActions ?? <span className="page-actions__divider" role="separator" aria-hidden="true" />}
-      <button
-        type="button"
-        className="page-actions__button hover-glow icon-hop chrome-tooltip"
-        data-hop="pop-out"
-        onClick={onOpenWorkspaceInNewWindow}
-        aria-label="Open tab in new window"
-        data-tooltip={`Open tab in new window (${formatShortcut('Shift+O')})`}
-      >
-        <OpenInNewWindowIcon />
-      </button>
-      <button
-        type="button"
-        className="page-actions__button hover-glow icon-hop chrome-tooltip"
-        data-hop="expand"
-        onClick={onToggleFocusMode}
-        aria-pressed={focusMode}
-        aria-label={focusMode ? 'Exit Focus Mode' : 'Enter Focus Mode'}
-        data-tooltip={`${focusMode ? 'Exit Focus Mode' : 'Enter Focus Mode'} (${formatShortcut('Shift+F')})`}
-      >
-        <span className="icon-hop__glyph">⛶</span>
-      </button>
-      <span className="page-actions__divider" role="separator" aria-hidden="true" />
+      {/* New window and Focus Mode sit right after the ad blocker (`TabActions` places them), in the first group.
+          In split screen each half has its own ad blocker, so here they just follow Find. */}
+      {tabActions ? (
+        tabActions(windowButtons)
+      ) : (
+        <>
+          {windowButtons}
+          <span className="page-actions__divider" role="separator" aria-hidden="true" />
+        </>
+      )}
       <ColorPicker />
       <button
         type="button"

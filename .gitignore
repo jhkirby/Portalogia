@@ -11,3 +11,5 @@ blob-report/
 # Site tracing's location databases: downloaded at build time (`npm run geo:fetch`), pinned by
 # resources/geo/geo-lock.json.
 resources/geo/*.mmdb
+.env
+out-e2e/

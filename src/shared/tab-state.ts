@@ -1,7 +1,9 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-09
+
+import type { AddressMode, SearchEngine, SearchQuota } from './search';
 
 /** A page loaded in a `WebContentsView`, same as every tab before terminal tabs existed. */
 /** A load's bytes: received so far, over the bytes it's known to be loading (see `BrowserTabState.loadBytes`). */
@@ -39,6 +41,11 @@ export interface BrowserTabState {
   readonly canTrace: boolean;
   /** Whether the trace view is laid over this tab's page (`TraceOverlay`). */
   readonly isTraceOpen: boolean;
+  /**
+   * What the address bar takes typed text as, for this tab: only addresses (`'url'`, every new tab and every launch),
+   * or searches too (`'search'`, until switched back with the bar's toggle or Ctrl+Shift+L).
+   */
+  readonly addressMode: AddressMode;
   /** The workspace this tab belongs to; only its own workspace's tab row shows it. */
   readonly workspaceId: string;
 }
@@ -298,6 +305,13 @@ export interface BrowserState {
   readonly tabSelectionOrder: readonly string[];
   /** The tab whose page has the keyboard — the active one, or in split screen whichever side has it — or `null`. */
   readonly focusedTabId: string | null;
+  /** Where Search mode's text goes: the results page, or Google (the toolbar's Google button). */
+  readonly searchEngine: SearchEngine;
+  /**
+   * The month's search allowance. While `exhausted`, the address bar's URL/Search toggle is off and typed text goes to
+   * Google, until `resetsAt`.
+   */
+  readonly searchQuota: SearchQuota;
   /** The workspaces multi-selected with Ctrl/Shift+click, active one included — empty unless two or more are selected. Ctrl+Alt+W removes them all. */
   readonly selectedWorkspaceIds: readonly string[];
   /** The active tab's own zoom, as a whole percent (25–200, 100 = native size) — never the chrome's, which is never zoomed. */

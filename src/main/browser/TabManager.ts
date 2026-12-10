@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-09
 
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -74,7 +74,9 @@ import {
   type PageStats,
   type SecretPromptOffer,
 } from '@shared/ipc-contract';
-import { isNavigableUrl, normalizeUrlOrSearch } from '@shared/url';
+import { isNavigableUrl, normalizeUrlOrSearch, resolveAddressInput } from '@shared/url';
+import { isSearchPageUrl, parseSearchPageUrl, type SearchBookmark, type SearchEngine } from '@shared/search';
+import type { SearchService } from '../search/SearchService';
 import { LOCAL_PAGE_EXTENSIONS, localPageUrl } from './localPage';
 import type {
   BrowserState,
@@ -122,7 +124,8 @@ import type { SecretsController } from './SecretsController';
 import { SecretPromptOverlay } from './SecretPromptOverlay';
 import type { CommentController } from './CommentController';
 import type { TextBoxController } from './TextBoxController';
-import type { HistoryController } from './HistoryController';
+import { HistoryController } from './HistoryController';
+import type { RecentSearchStore } from '../search/RecentSearchStore';
 import type { AdBlocker } from '../adblock/AdBlocker';
 import { editableKindOf, hasEditableFocus } from './editableFocus';
 import { isTextEditingChord, type TextBoxContext } from './textEditingChords';
@@ -237,10 +240,18 @@ const pdfBacklinkPaths = new Map<string, readonly string[]>();
 /** The notes open in Markdown tabs, by tab id. Module-level for the same reason as `pdfFilePaths`: a tab can move between windows' managers. */
 const markdownDocuments = new MarkdownDocuments();
 
-/** How long Ctrl must be held on its own before it swaps the pointer (`handleQuickPointerKey`): longer than a shortcut takes. */
+/** F1, F2 or F3 alone, pressed: on the search results page, its three categories (see `wireSharedInputHandling`). */
+function isSearchCategoryKey(input: Electron.Input): boolean {
+  return input.type === 'keyDown' && tabJumpIndex(input) !== null && ['F1', 'F2', 'F3'].includes(input.code);
+}
+
+/** How many recent searches Search mode's dropdown offers. */
+const RECENT_SEARCH_SUGGESTIONS = 10;
+
+/** How long Alt must be held on its own before it swaps the pointer (`handleQuickPointerKey`): longer than a shortcut takes. */
 const QUICK_SWITCH_DELAY_MS = 150;
 
-/** A marking tool that a held Ctrl can set aside and bring back. */
+/** A marking tool that a held Alt can set aside and bring back. */
 type QuickSwitchTool = 'laser' | 'pen' | 'highlighter' | 'comment' | 'text' | 'crop';
 
 /** The pictures the user picked in a note's image dialog (see `PickedImageStore`), made on first use — `app` must be ready. */
@@ -424,14 +435,14 @@ export class TabManager {
   /** Workspaces multi-selected (Ctrl/Shift+click), active one included. Read through `currentWorkspaceSelection`. */
   private selectedWorkspaceIds = new Set<string>();
   /**
-   * A held Ctrl's swap (`handleQuickPointerKey`): the tab it was made on, and what to put back when Ctrl is let go —
+   * A held Alt's swap (`handleQuickPointerKey`): the tab it was made on, and what to put back when Alt is let go —
    * the pointer mode it swapped from, or the marking tool it set aside.
    */
   private quickSwitch: {
     readonly tabId: string;
     readonly restore: { readonly kind: 'mode'; readonly mode: PointerMode } | { readonly kind: 'tool'; readonly tool: QuickSwitchTool };
   } | null = null;
-  /** Counting down to a held Ctrl's swap — cleared if another key makes it a shortcut first. */
+  /** Counting down to a held Alt's swap — cleared if another key makes it a shortcut first. */
   private quickSwitchTimer: ReturnType<typeof setTimeout> | null = null;
   private highlighterActive = false;
   private commentToolActive = false;
@@ -533,6 +544,9 @@ export class TabManager {
    * @param traceService Site tracing's app-wide hub, which this window's trace
    *   view (`TraceOverlay`) binds to. See its own class doc comment.
    */
+  /** Stops listening to the search service's changes (`dispose`). */
+  private readonly unsubscribeSearch: () => void;
+
   public constructor(
     private readonly window: BrowserWindow,
     private readonly onStateChange: (state: BrowserState) => void,
@@ -550,8 +564,12 @@ export class TabManager {
     private readonly adBlocker: AdBlocker,
     private readonly workspaceImages: WorkspaceImageStore,
     private readonly traceService: SiteTraceService,
+    private readonly searchService: SearchService,
+    private readonly recentSearchStore: RecentSearchStore,
   ) {
     this.views = registry.views;
+    // The quota (the address bar's toggle) and the Google button's setting are drawn by every window.
+    this.unsubscribeSearch = searchService.onChange(() => this.emitState());
     this.states = registry.states;
     this.workspaces = registry.workspaces;
     this.terminals = terminals;
@@ -716,10 +734,10 @@ export class TabManager {
       }
     }, 100);
     this.window.once('closed', () => clearInterval(contentPointerTimer));
-    // Ctrl let go in another app never reaches this one: leaving the window ends a held Ctrl's swap.
+    // Alt let go in another app never reaches this one: leaving the window ends a held Alt's swap.
     this.window.on('blur', () => this.endQuickSwitch());
     this.window.webContents.on('before-input-event', (event, input) => {
-      // Ctrl held alone swaps the pointer for quick access; it takes no key, so everything below still sees them.
+      // Alt held alone swaps the pointer for quick access; it takes no key, so everything below still sees them.
       this.handleQuickPointerKey(input);
       if (this.handleReorderGestureInput(event, input, true) || this.handleWindowShortcut(event, input)) {
         return;
@@ -900,6 +918,7 @@ export class TabManager {
       pointerMode: 'select',
       canTrace: false,
       isTraceOpen: false,
+      addressMode: 'url',
       workspaceId,
     });
 
@@ -2184,6 +2203,14 @@ export class TabManager {
   }
 
   /**
+   * The recent searches made from the address bar that contain the typed text, newest first: Search mode's dropdown.
+   * @param query What's typed so far.
+   */
+  public recentSearches(query: string): readonly string[] {
+    return this.recentSearchStore.matching(query, RECENT_SEARCH_SUGGESTIONS);
+  }
+
+  /**
    * Opens, in a PDF tab, a PDF the history has seen — picked from the PDF
    * search's dropdown. Only paths the history already holds are accepted, so
    * this can't be turned into a way to open an arbitrary file.
@@ -2240,6 +2267,8 @@ export class TabManager {
 
   public clearHistory(range: HistoryClearRange): BrowserState {
     this.historyController.clear(range);
+    // The address bar's recent searches go with the visits from the same span.
+    this.recentSearchStore.removeSince(HistoryController.cutoffFor(range, Date.now()));
     return this.getState();
   }
 
@@ -2418,6 +2447,16 @@ export class TabManager {
   private bookmarksChanged(): void {
     this.historyController.pushBookmarksToAll();
     this.bookmarksController.pushToAll();
+    // Every open results page, in any window: its stars and saved names follow.
+    const pages = this.bookmarkedPages();
+    for (const [tabId, state] of this.registry.states) {
+      if (state.kind === 'browser' && isSearchPageUrl(state.url)) {
+        const contents = this.registry.views.get(tabId)?.webContents;
+        if (contents && !contents.isDestroyed()) {
+          contents.send(IpcChannel.SearchBookmarksChanged, pages);
+        }
+      }
+    }
   }
 
   /**
@@ -2906,16 +2945,17 @@ export class TabManager {
   }
 
   /**
-   * Ctrl held on its own, for quick access: Pan and Select trade places while it's down, or — with a marking tool on
+   * Alt held on its own, for quick access: Pan and Select trade places while it's down, or — with a marking tool on
    * (laser pointer, pen, highlighter, comments, text box, crop) — the tool steps aside for the pointer mode under it.
-   * Letting go puts things back as they were. Only after Ctrl has been held alone for `QUICK_SWITCH_DELAY_MS`, so a
-   * shortcut (Ctrl+C, Ctrl+click…) never flickers the pointer; another key meanwhile is a chord, and calls it off.
+   * Letting go puts things back as they were. Only after Alt has been held alone for `QUICK_SWITCH_DELAY_MS`, so a
+   * shortcut (Alt+1, Alt+←…) never flickers the pointer; another key meanwhile is a chord, and calls it off. AltGr
+   * arrives as Ctrl+Alt, so it never swaps.
    * Fed every key, from the chrome and from every tab's page (`before-input-event`); takes none of them.
    * @param input Electron's parsed key info.
    */
   public handleQuickPointerKey(input: Electron.Input): void {
-    const isCtrl = input.key === 'Control';
-    if (input.type === 'keyDown' && isCtrl && !input.alt && !input.shift && !input.meta) {
+    const isAlt = input.key === 'Alt';
+    if (input.type === 'keyDown' && isAlt && !input.control && !input.shift && !input.meta) {
       if (!input.isAutoRepeat && this.quickSwitchTimer === null && this.quickSwitch === null) {
         this.quickSwitchTimer = setTimeout(() => {
           this.quickSwitchTimer = null;
@@ -2924,13 +2964,13 @@ export class TabManager {
       }
       return;
     }
-    // Any other key while Ctrl is down makes it a shortcut, and letting go of Ctrl ends the hold: either way, back.
-    if ((input.type === 'keyDown' && !isCtrl) || (input.type === 'keyUp' && isCtrl)) {
+    // Any other key while Alt is down makes it a shortcut, and letting go of Alt ends the hold: either way, back.
+    if ((input.type === 'keyDown' && !isAlt) || (input.type === 'keyUp' && isAlt)) {
       this.endQuickSwitch();
     }
   }
 
-  /** Swaps the pointer for as long as Ctrl stays down — see `handleQuickPointerKey`. */
+  /** Swaps the pointer for as long as Alt stays down — see `handleQuickPointerKey`. */
   private engageQuickSwitch(): void {
     const tabId = this.activeTabId;
     const state = tabId ? this.states.get(tabId) : undefined;
@@ -2952,7 +2992,7 @@ export class TabManager {
     this.setPointerMode(tabId, state.pointerMode === 'pan' ? 'select' : 'pan');
   }
 
-  /** Puts the pointer back as it was before Ctrl was held, if a hold had swapped it. */
+  /** Puts the pointer back as it was before Alt was held, if a hold had swapped it. */
   private endQuickSwitch(): void {
     if (this.quickSwitchTimer !== null) {
       clearTimeout(this.quickSwitchTimer);
@@ -3356,6 +3396,7 @@ export class TabManager {
    * `main/index.ts`'s `window-all-closed` handler).
    */
   public dispose(): void {
+    this.unsubscribeSearch();
     this.suggestionsOverlay.dispose();
     this.tooltipOverlay.dispose();
     this.colorPickerOverlay.dispose();
@@ -4155,9 +4196,26 @@ export class TabManager {
       return this.getState();
     }
 
-    const target = normalizeUrlOrSearch(url);
+    // The address bar's text: an address opens in either mode; other text is refused in URL mode, and in Search mode
+    // goes to the results page or Google. With the month's searches used up the bar is a plain browser bar, and
+    // text goes to Google whichever mode the tab was in.
+    const tabState = this.states.get(id);
+    const exhausted = this.searchService.getQuota().exhausted;
+    const resolution = resolveAddressInput(
+      url,
+      exhausted ? 'search' : tabState?.kind === 'browser' ? tabState.addressMode : 'url',
+      exhausted ? 'google' : this.searchService.getEngine(),
+    );
+    if (resolution.kind === 'reject') {
+      return this.getState();
+    }
+    const target = resolution.url;
     if (!isNavigableUrl(target)) {
       throw new Error(`Refusing to navigate to disallowed URL: ${target}`);
+    }
+    if (resolution.kind === 'search') {
+      // Offered again by Search mode's dropdown (`recentSearches`).
+      this.recentSearchStore.add(url);
     }
 
     // Going home from a page: the page fades away (into the home page's colour) first.
@@ -4168,6 +4226,59 @@ export class TabManager {
     }
     void view.webContents.loadURL(target).catch(() => {});
     return this.getState();
+  }
+
+  /**
+   * Switches a browser tab's address bar between URL mode and Search mode (its toggle, Ctrl+Shift+L). Refused while
+   * the month's searches are used up: the toggle is off then, and typed text goes to Google.
+   * @param id The tab. A no-op for any other kind.
+   */
+  public toggleAddressMode(id: string): BrowserState {
+    const state = this.states.get(id);
+    if (state?.kind !== 'browser' || this.searchService.getQuota().exhausted) {
+      return this.getState();
+    }
+    this.patchState(id, { addressMode: state.addressMode === 'url' ? 'search' : 'url' });
+    return this.getState();
+  }
+
+  /**
+   * Sends Search mode's text to Google or to the results page (the toolbar's Google button). Every window redraws
+   * through the search service's change listener.
+   * @param engine Where searches go.
+   */
+  public setSearchEngine(engine: SearchEngine): BrowserState {
+    this.searchService.setEngine(engine);
+    return this.getState();
+  }
+
+  /** Every saved page bookmark (address and name), for the results page's stars and bookmark names. */
+  public bookmarkedPages(): readonly SearchBookmark[] {
+    return this.bookmarkStore
+      .list()
+      .filter((bookmark) => bookmark.kind === 'page')
+      .map((bookmark) => ({ url: bookmark.url, title: bookmark.title }));
+  }
+
+  /**
+   * A results page's star, which works as the address bar's does: a bookmarked result's bookmark goes at once; any
+   * other opens the chrome's bookmark popup over the tab, to name it before it's saved. What the popup saves reaches
+   * the page through `bookmarksChanged`.
+   * @param tabId The results page's tab.
+   * @param title The result's title, the popup's starting name.
+   * @param url Its address (an http(s) address, checked by the caller).
+   * @returns Every page bookmark now (before the popup saves anything).
+   */
+  public toggleBookmarkUrl(tabId: string, title: string, url: string): readonly SearchBookmark[] {
+    const existing = this.bookmarkStore.list().find((bookmark) => bookmark.kind === 'page' && bookmark.url === url);
+    if (existing) {
+      this.bookmarkStore.toggle(title, url);
+      this.bookmarksChanged();
+      this.emitState();
+    } else if (!this.window.webContents.isDestroyed()) {
+      this.window.webContents.send(IpcChannel.UiOpenBookmarkPopup, { tabId, title, url });
+    }
+    return this.bookmarkedPages();
   }
 
   /** The active tab just closed (`closeSingleTab`), still mounted, for the tab shown in its place to fade in under. */
@@ -7276,6 +7387,25 @@ export class TabManager {
       }
       return true;
     }
+    // Ctrl+Shift+L: the address bar's URL/Search toggle, for a web tab. Any other tab passes it on (in a note it's
+    // LaTeX, `handleMarkdownFormatShortcut`). Matched by physical key.
+    if (
+      input.type === 'keyDown' &&
+      (input.control || input.meta) &&
+      input.shift &&
+      !input.alt &&
+      input.code === 'KeyL'
+    ) {
+      const target = this.focusedPageTabId() ?? this.activeTabId;
+      if (!target || this.states.get(target)?.kind !== 'browser') {
+        return false;
+      }
+      event.preventDefault();
+      if (!input.isAutoRepeat) {
+        this.toggleAddressMode(target);
+      }
+      return true;
+    }
     if (input.type !== 'keyDown' || input.isAutoRepeat || !(input.control || input.meta) || !input.alt || input.shift) {
       return false;
     }
@@ -7805,6 +7935,8 @@ export class TabManager {
       selectedTabIds: this.currentTabSelection(),
       tabSelectionOrder: this.tabSelectionInOrder(),
       focusedTabId: this.focusedPageTabId(),
+      searchEngine: this.searchService.getEngine(),
+      searchQuota: this.searchService.getQuota(),
       selectedWorkspaceIds: this.currentWorkspaceSelection(),
       zoomPercent: this.activeTabId
         ? (this.registry.zoomPercentByTabId.get(this.activeTabId) ?? ZOOM_PERCENT_DEFAULT)
@@ -8288,6 +8420,10 @@ export class TabManager {
         this.traceOverlay.close();
       }
       this.traceService.tabNavigated(id);
+      // A tab's last results are kept (in RAM only) while its results page is still in its Back/Forward history.
+      this.searchService.keepOnly(id, (query) =>
+        wc.navigationHistory.getAllEntries().some((entry) => parseSearchPageUrl(entry.url)?.query === query),
+      );
       this.patchState(id, { url, ...historyFlags() });
       if (id === this.activeTabId) {
         // Navigating to the home page leaves nothing to mark, so any tool left on turns off.
@@ -8312,6 +8448,7 @@ export class TabManager {
         this.traceOverlay.close();
       }
       this.traceService.tabClosed(id, contentsId);
+      this.searchService.forgetTab(id);
     });
 
     // A page's own fullscreen (a video's fullscreen button) only fills this
@@ -8340,6 +8477,10 @@ export class TabManager {
       if (this.adBlocker.shouldBlockPopup(url, wc.getURL(), contentsId)) {
         return { action: 'deny' };
       }
+      // Only the chrome opens results pages: a page can't, or a site could spend the month's searches.
+      if (isSearchPageUrl(url)) {
+        return { action: 'deny' };
+      }
       if (isNavigableUrl(url)) {
         this.createTab(url);
       }
@@ -8350,7 +8491,14 @@ export class TabManager {
     // disallowed scheme (e.g. `file:`); refuse it here as well as at the
     // IPC boundary, since this path doesn't go through IPC at all.
     wc.on('will-navigate', (event, url) => {
-      if (!isNavigableUrl(url)) {
+      // A page asking for a results page (a link, `location`, a form) is refused for the same reason as above:
+      // `will-navigate` fires only for navigations a page starts, never for the chrome's own `loadURL`.
+      if (!isNavigableUrl(url) || isSearchPageUrl(url)) {
+        event.preventDefault();
+      }
+    });
+    wc.on('will-redirect', (event, url) => {
+      if (isSearchPageUrl(url)) {
         event.preventDefault();
       }
     });
@@ -8445,8 +8593,14 @@ export class TabManager {
 
     wc.on('before-input-event', (event, input) => {
       const owner = owningManager();
-      // Ctrl held alone swaps the pointer for quick access (see `handleQuickPointerKey`); it takes no key.
+      // Alt held alone swaps the pointer for quick access (see `handleQuickPointerKey`); it takes no key.
       owner.handleQuickPointerKey(input);
+
+      // On the search results page F1–F3 pick Websites, Images and Videos (the page's own keys), in place of the
+      // tab jumps they are everywhere else.
+      if (isSearchPageUrl(wc.getURL()) && isSearchCategoryKey(input)) {
+        return;
+      }
 
       // Window shortcuts (Ctrl+Alt+M, Ctrl+Alt+Enter), ahead of everything else: a terminal returns early
       // on any Alt chord below, and a page could swallow them, so the Window menu's accelerators alone

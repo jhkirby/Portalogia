@@ -95,6 +95,11 @@
   outline: none;
 }
 
+/* Typing in URL mode: bold once the text is an address the bar will open, so a typo shows before Enter. */
+.address-bar__input--valid-url {
+  font-weight: 600;
+}
+
 /* While the bookmark bubble covers the field, the URL stays in the input
    (so one click still focuses it) but is invisible. */
 .address-bar__input--hidden {
@@ -283,3 +288,54 @@
    its own dedicated `WebContentsView` (`suggestions.html`), not this
    chrome's DOM. See `SuggestionsOverlay` and `AddressBar`'s own doc
    comment for why. */
+
+/* ── URL/Search toggle ──
+   At the bar's very end on a web tab, always shown (Reload, laid over the bar's end, moves left of it). Accent-filled
+   while the tab is in Search mode; dimmed and inert while the month's searches are used up. */
+.address-bar--with-mode .address-bar__reload {
+  right: calc(var(--size-spacing-sm) + 28px);
+}
+
+.address-bar__mode {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+
+  background: transparent;
+  border: none;
+  border-radius: 50%;
+
+  color: var(--color-address-placeholder);
+  cursor: pointer;
+  transition: color 120ms ease-out, background-color 120ms ease-out;
+}
+
+.address-bar__mode:hover {
+  color: var(--color-tab-text);
+}
+
+.address-bar__mode--search {
+  background: rgba(var(--color-accent-rgb), 0.18);
+  color: rgb(var(--color-accent-rgb));
+}
+
+.address-bar__mode:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* The "Not a URL" hint: inside the bar at its right end (anything below the bar would sit under the page's view). */
+.address-bar__hint {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+
+  font-size: var(--size-font-sm);
+  color: var(--color-address-placeholder);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

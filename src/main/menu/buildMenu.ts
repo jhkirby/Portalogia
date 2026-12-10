@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-09
 
 import { BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron';
 import type { AdBlocker } from '../adblock/AdBlocker';
@@ -321,6 +321,18 @@ export function buildMenu(
             const id = getActiveTabId();
             if (id) {
               getTabManager()?.reload(id);
+            }
+          },
+        },
+        {
+          label: 'Toggle URL / Search',
+          accelerator: 'CmdOrCtrl+Shift+L',
+          // Display only: `TabManager.handleWindowShortcut` takes the key for a web tab (in a note it stays LaTeX).
+          registerAccelerator: false,
+          click: () => {
+            const id = getActiveTabId();
+            if (id) {
+              getTabManager()?.toggleAddressMode(id);
             }
           },
         },

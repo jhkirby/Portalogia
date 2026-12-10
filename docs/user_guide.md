@@ -91,11 +91,41 @@ anyway**.
    for (like `banana bread recipe`).
 3. Press **Enter**.
 
-Portalogia works out whether you typed an address or a search. Searches go to
-Google.
+The address bar has two modes, switched with the button at its right end or
+**Ctrl+Shift+L**:
 
-As you type, Portalogia suggests pages from your bookmarks and history. Click
-one, or use the arrow keys and press **Enter**.
+- **URL mode** (the link icon) is how every tab starts. It only opens web
+  addresses; if you type something else, it tells you how to search instead.
+- **Search mode** (the magnifier) searches for anything that isn't an
+  address and shows the results on Portalogia's own results page.
+
+The results page has **Websites**, **Images** and **Videos** (or press **F1**,
+**F2** and **F3** there). Each list shows a first batch; press **Load more** at
+the bottom for the next one. Type in **Filter search results** to narrow what's
+shown (press **/** to get there, **Escape** to leave). On Websites and Videos,
+pick a time to search again for recent results only. Click the star beside a
+website to bookmark it; a page you've already bookmarked shows its bookmark's
+name at the right. The star button left of the filter cycles between all
+results, bookmarked only, and not bookmarked only. On Images, pick a size or
+type, and click a picture to see it large, where you can visit its page or
+download it (press **Escape** to close it). Safe search is always on.
+
+You can also use the keyboard: **↑** and **↓** move through the results (and
+the arrow keys move around the videos), **Enter** opens the highlighted one.
+On a website, **←** moves onto its star, where **Enter** bookmarks it, and
+**→** moves back.
+
+The first time you search, the page asks for a Brave Search API key. Get one
+free from Brave (they ask for a card, and give a monthly credit that covers
+about 1,000 searches), paste it in, and press **Save**. If this month's
+searches run out, Portalogia searches with Google until they reset. To always
+use Google, turn on the **G** button beside the split-screen button.
+
+As you type, Portalogia suggests pages from your bookmarks and history (and,
+in Search mode, your recent searches first). Click one, or use the arrow keys
+and press **Enter**. In URL mode, what you type turns bold once it's a web
+address the bar can open. Clear History also clears recent searches from the
+same time span.
 
 | To... | Click | Or press |
 | --- | --- | --- |
@@ -419,7 +449,9 @@ page. **Websites can't see your comments or text boxes.**
 buttons at the left of the tools choose how the mouse works. In **Pan**
 mode (**Alt+1**) you drag to move the page around, and clicks don't follow
 links. In **Select** mode (**Alt+2**) you select text and click links as
-usual. Web pages and notes start in Select mode; PDFs start in Pan mode.
+usual. Web pages and notes start in Select mode; PDFs start in Pan mode. Hold
+**Alt** on its own to swap to the other mode (or set a drawing tool aside)
+for as long as you hold it.
 
 **Edit mode.** Some websites, such as Google Docs, use the same keys as the
 tools (Ctrl+I for italic, Ctrl+E to center text). On a web page, click the
@@ -539,6 +571,7 @@ On a Mac, use **Cmd** in place of **Ctrl**.
 | Back / forward | Alt+← / Alt+→ |
 | Reload | Ctrl+R |
 | Trace the site | Ctrl+Alt+T |
+| Switch URL / Search mode | Ctrl+Shift+L |
 | Home | Ctrl+H |
 | Find on page | Ctrl+F |
 | Bookmark page | Ctrl+B |
@@ -570,6 +603,7 @@ On a Mac, use **Cmd** in place of **Ctrl**.
 | Remove all marks | Ctrl+Shift+R |
 | Undo / redo | Ctrl+Z / Ctrl+Y |
 | Pan / Select | Alt+1 / Alt+2 |
+| Swap Pan and Select while held | Hold Alt |
 | Go to the 1st–8th tab | Ctrl+1 – Ctrl+8 |
 | Edit mode (web pages) | Ctrl+Alt+Shift+E |
 

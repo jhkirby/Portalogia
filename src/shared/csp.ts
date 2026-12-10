@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-09
 
 /**
  * The content-security-policy of the app's own pages — the chrome window and
@@ -43,4 +43,28 @@ export function buildAppPageCsp(isDev: boolean): string {
  */
 export function buildTracePageCsp(isDev: boolean): string {
   return buildAppPageCsp(isDev).replace("img-src 'self' data: blob: https:", "img-src 'self' data:");
+}
+
+/**
+ * The search results page's policy (`portalogia://search`, served by main with this as a header). Its data all comes
+ * over IPC, so it may connect nowhere (the dev server's hot reload aside); it may only show images, because result
+ * thumbnails come from Brave's image proxy and the viewer's full-size image from its own site. No page may frame it.
+ * @param isDev Whether the page's files come from the Vite dev server.
+ */
+export function buildSearchPageCsp(isDev: boolean): string {
+  const scriptSrc = isDev ? "script-src 'self' 'unsafe-inline'" : "script-src 'self'";
+  const connectSrc = isDev ? 'connect-src ws://localhost:* http://localhost:*' : "connect-src 'none'";
+  return [
+    "default-src 'self'",
+    scriptSrc,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: https:",
+    "font-src 'self' data:",
+    connectSrc,
+    "object-src 'none'",
+    "frame-src 'none'",
+    "frame-ancestors 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join('; ');
 }

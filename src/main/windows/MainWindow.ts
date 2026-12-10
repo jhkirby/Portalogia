@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-22
+// Last Modified: 2026-12-10
 
 import { join } from 'node:path';
 import { app, BrowserWindow } from 'electron';
@@ -17,7 +17,12 @@ import type { AdBlocker } from '../adblock/AdBlocker';
  * @returns The created window.
  */
 export function createMainWindow(adBlocker: AdBlocker, options: { showWhenReady?: boolean } = {}): BrowserWindow {
+  // End-to-end tests (`PORTALOGIA_TEST_OFFSCREEN`, ignored by a packaged build) open every window far off-screen,
+  // with no taskbar button, and without taking focus, so a test run doesn't cover or steal from the desktop.
+  // Playwright drives the page through Chromium, which doesn't need the window on screen.
+  const offscreen = !app.isPackaged && process.env['PORTALOGIA_TEST_OFFSCREEN'] === '1';
   const window = new BrowserWindow({
+    ...(offscreen ? { x: -20000, y: -20000, skipTaskbar: true } : {}),
     width: 1280,
     height: 800,
     // No smaller than it opens: below this the toolbar's buttons and the tab row no longer fit.
@@ -68,7 +73,7 @@ export function createMainWindow(adBlocker: AdBlocker, options: { showWhenReady?
   // A spare window (see `main/index.ts`'s `prepareSpareWindow`) loads hidden and
   // is shown later, when a tab needs a window instantly.
   if (options.showWhenReady ?? true) {
-    window.once('ready-to-show', () => window.show());
+    window.once('ready-to-show', () => (offscreen ? window.showInactive() : window.show()));
   }
 
   return window;
