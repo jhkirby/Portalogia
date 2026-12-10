@@ -1,10 +1,11 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-09
 
 import { z } from 'zod';
 import { HISTORY_UNIT_LIMITS } from './constants';
+import { MAX_SEARCH_QUERY_LENGTH, SEARCH_CATEGORIES, SEARCH_TIMES } from './search';
 import {
   MAX_SECRET_ELEMENT_CHARS,
   MAX_SECRET_NAME_CHARS,
@@ -276,6 +277,10 @@ export const secretPromptAnswerSchema = z.discriminatedUnion('accept', [
 
 export const historySearchRequestSchema = z.object({
   type: z.enum(['url', 'pdf', 'markdown']),
+  query: z.string().max(500),
+});
+
+export const recentSearchesRequestSchema = z.object({
   query: z.string().max(500),
 });
 
@@ -640,7 +645,7 @@ export const addressSuggestionsSyncRequestSchema = z.object({
       id: z.string(),
       title: z.string(),
       url: z.string(),
-      kind: z.enum(['bookmark', 'history']).optional(),
+      kind: z.enum(['bookmark', 'history', 'search']).optional(),
     }),
   ),
   // -1 when no row is highlighted (a search bar's list before Down is pressed).
@@ -740,3 +745,37 @@ export type AdBlockSetSiteAllowedRequest = z.infer<typeof adBlockSetSiteAllowedR
 
 /** The chrome's word that a sidebar-slide snapshot is on screen (`ContentSnapshotShown`). */
 export const contentSnapshotShownRequestSchema = z.object({ id: z.number().int().positive() });
+
+// ── Search ──────────────────────────────────────────────────────────────
+
+/** The toolbar's Google button. */
+export const searchSetEngineRequestSchema = z.object({ engine: z.enum(['portalogia', 'google']) });
+
+/** A results page asking for a category's results. */
+export const searchFetchRequestSchema = z.object({
+  category: z.enum(SEARCH_CATEGORIES),
+  query: z.string().trim().min(1).max(MAX_SEARCH_QUERY_LENGTH),
+  time: z.enum(SEARCH_TIMES),
+  more: z.boolean(),
+});
+
+/** The Connect form's key (checked again, more strictly, by `SearchKeyStore`). */
+export const searchSetKeyRequestSchema = z.object({ key: z.string().max(200) });
+
+/** An http(s) address a results page names. */
+const searchPageWebUrl = z
+  .string()
+  .max(4096)
+  .refine((value) => /^https?:\/\//i.test(value) && URL.canParse(value));
+
+/** A results page bookmarking a result. */
+export const searchToggleBookmarkRequestSchema = z.object({
+  title: z.string().max(500),
+  url: searchPageWebUrl,
+});
+
+/** A results page saving an image. */
+export const searchDownloadImageRequestSchema = z.object({
+  imageUrl: searchPageWebUrl,
+  title: z.string().max(500),
+});

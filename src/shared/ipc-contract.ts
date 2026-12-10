@@ -1,10 +1,19 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-09
 
 import type { RGB } from '@shared/color';
 import type { TracePageState } from '@shared/trace';
+import type {
+  SearchBookmark,
+  SearchCategory,
+  SearchEngine,
+  SearchFetchResult,
+  SearchQuota,
+  SearchResultByCategory,
+  SearchTime,
+} from '@shared/search';
 import type { FindOptions } from '@shared/find';
 import type { MarkdownAnnotations, PdfAnnotations } from '@shared/ipc-schemas';
 import type { BookmarkState, BrowserState, MarkdownDisplay, PointerMode } from '@shared/tab-state';
@@ -61,6 +70,8 @@ export const IpcChannel = {
   HistoryDelete: 'history:delete',
   /** Chrome → main: the most recent distinct pages (or PDFs) from the history matching a search, for the search bars' dropdowns. */
   HistorySearch: 'history:search',
+  /** Chrome → main: the recent address-bar searches that match what's typed in Search mode. */
+  RecentSearches: 'history:recent-searches',
   /** Chrome → main: how many visits a range covers (Clear History's confirmation). */
   HistoryCount: 'history:count',
   /** Main → chrome: the history changed (a visit recorded or deleted), so a count of it may be stale. */
@@ -416,6 +427,28 @@ export const IpcChannel = {
   TraceOpenHost: 'trace:open-host',
   /** Trace page → main: a tooltip shown or hidden, placed within the trace view (`installChromeTooltips`). */
   TraceTooltip: 'trace:tooltip',
+  // Search. The first two are the chrome's; the rest cross between main and a browser tab's page, and are answered
+  // only for a top frame showing `portalogia://search` (`registerSearchIpc`; `src/preload/tabSearch.ts` inlines them).
+  /** Chrome → main (invoke): switch a browser tab's address bar between URL mode and Search mode. */
+  TabsToggleAddressMode: 'tabs:toggle-address-mode',
+  /** Chrome → main (invoke): send Search mode's text to Google, or to the results page (the Google button). */
+  SearchSetEngine: 'search:set-engine',
+  /** Results page → main (invoke): a category's results, held or fetched (`SearchFetchResult`). */
+  SearchFetch: 'search:fetch',
+  /** Results page → main (invoke): whether a key is set, and the month's quota. */
+  SearchStatus: 'search:status',
+  /** Results page → main (invoke): save the key typed into the Connect form. */
+  SearchSetKey: 'search:set-key',
+  /** Results page → main (invoke): the addresses of every saved page bookmark. */
+  SearchBookmarks: 'search:bookmarks',
+  /** Results page → main (invoke): bookmark a result, or remove its bookmark. */
+  SearchToggleBookmark: 'search:toggle-bookmark',
+  /** Main → results pages: the page bookmarks changed (added, renamed or removed anywhere). */
+  SearchBookmarksChanged: 'search:bookmarks-changed',
+  /** Main → chrome: open the bookmark popup for a search result. */
+  UiOpenBookmarkPopup: 'ui:open-bookmark-popup',
+  /** Results page → main (invoke): save an image, asking where. */
+  SearchDownloadImage: 'search:download-image',
 } as const;
 
 // Request validation schemas live in `@shared/ipc-schemas` (zod-based,
@@ -547,8 +580,8 @@ export interface AddressSuggestionItem {
   readonly id: string;
   readonly title: string;
   readonly url: string;
-  /** What the row is, which picks its icon: a bookmark (the default), or a recent visit from the history. */
-  readonly kind?: 'bookmark' | 'history' | undefined;
+  /** What the row is, which picks its icon: a bookmark (the default), a recent visit, or a recent search. */
+  readonly kind?: 'bookmark' | 'history' | 'search' | undefined;
 }
 
 /**
@@ -700,6 +733,10 @@ export interface PortalogiaApi {
   stop(id: string): Promise<IpcResult<BrowserState>>;
   /** Opens or closes a browser tab's trace view (the address bar's Trace button, Ctrl+Alt+T). A no-op unless the tab's `canTrace`. */
   toggleTrace(id: string): Promise<IpcResult<BrowserState>>;
+  /** Switches a browser tab's address bar between URL mode and Search mode (Ctrl+Shift+L). Refused while searches have run out. */
+  toggleAddressMode(id: string): Promise<IpcResult<BrowserState>>;
+  /** Sends Search mode's text to Google (`'google'`) or the results page (`'portalogia'`): the toolbar's Google button. */
+  setSearchEngine(engine: SearchEngine): Promise<IpcResult<BrowserState>>;
   getState(): Promise<IpcResult<BrowserState>>;
   /** Subscribes to main-process-pushed state updates; returns an unsubscribe function. */
   onStateChanged(listener: (state: BrowserState) => void): () => void;
@@ -747,6 +784,8 @@ export interface PortalogiaApi {
    * whose file still exists.
    */
   searchHistory(type: HistoryEntry['type'], query: string): Promise<IpcResult<readonly HistorySuggestion[]>>;
+  /** The recent searches made from the address bar that contain the typed text, newest first (Search mode's dropdown). */
+  recentSearches(query: string): Promise<IpcResult<readonly string[]>>;
   /** Opens a PDF the history has seen in a PDF tab. Fire-and-forget. */
   openPdfPath(id: string, path: string): void;
   /** Shows the open dialog for a PDF tab; the chosen file is delivered to that tab's page by main. */
@@ -1051,6 +1090,8 @@ export interface PortalogiaApi {
 
   /** Subscribes to the menu/accelerator-driven request (Ctrl+/) to focus the address bar. */
   onFocusAddressBar(listener: (clear: boolean) => void): () => void;
+  /** A results page's star asked to bookmark a result: the bookmark popup opens over its tab with this name and address. */
+  onOpenBookmarkPopup(listener: (request: { readonly tabId: string; readonly title: string; readonly url: string }) => void): () => void;
   /** Pushed as the pointer comes onto or leaves the tab row (main watches it: the row's empty space is the OS drag region). */
   onTitlebarPointer(listener: (inside: boolean) => void): () => void;
   /** Pushed as the pointer comes onto or leaves a shown tab's page (main watches it: a page is a native view): the tab's id, or `null`. */
@@ -1557,6 +1598,44 @@ export interface PortalogiaTraceApi {
   openHost(host: string): void;
   /** Shows or hides a tooltip, placed within the view; main moves it to where the view sits in the window. */
   syncTooltip(payload: TooltipSyncPayload): void;
+}
+
+/** What the results page learns about searching: never the key itself, only whether there is one. */
+export interface SearchStatus {
+  readonly hasKey: boolean;
+  readonly quota: SearchQuota;
+}
+
+/** What became of an image download. `cancelled` is the save dialog closed, not a failure. */
+export type SearchDownloadResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+
+/**
+ * The API a browser tab's preload gives the search results page (`window.portalogiaSearch`), and only that page: it
+ * isn't defined on any other page, and main answers its channels only for a top frame showing `portalogia://search`.
+ */
+export interface PortalogiaSearchApi {
+  fetch<C extends SearchCategory>(
+    category: C,
+    query: string,
+    time: SearchTime,
+    more: boolean,
+  ): Promise<SearchFetchResult<SearchResultByCategory[C]>>;
+  status(): Promise<SearchStatus>;
+  /** Saves a key typed into the Connect form; resolves to whether it was accepted as one. */
+  setKey(key: string): Promise<boolean>;
+  /** Every saved page bookmark: its address and the name it's saved under. */
+  bookmarks(): Promise<readonly SearchBookmark[]>;
+  /**
+   * A result's star: removes its bookmark at once if it has one, else opens the chrome's bookmark popup for it (as the
+   * address bar's star does); resolves to every page bookmark after. A bookmark the popup saves arrives later, through
+   * `onBookmarksChanged`.
+   */
+  toggleBookmark(title: string, url: string): Promise<readonly SearchBookmark[]>;
+  /** Calls back with every page bookmark whenever they change, wherever; returns the unsubscribe. */
+  onBookmarksChanged(listener: (bookmarks: readonly SearchBookmark[]) => void): () => void;
+  downloadImage(imageUrl: string, title: string): Promise<SearchDownloadResult>;
+  /** The app's accent colour (0–255 channels), or `null` if main can't say: the page's highlights follow it. */
+  accent(): { readonly r: number; readonly g: number; readonly b: number } | null;
 }
 
 /** Which of a bookmark's editable fields an update is refused over. */

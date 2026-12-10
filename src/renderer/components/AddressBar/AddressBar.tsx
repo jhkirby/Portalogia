@@ -1,21 +1,23 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-09
 
 import { SEARCH_SUGGESTIONS_LIMIT } from '@shared/constants';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import type { AddressSuggestionItem } from '@shared/ipc-contract';
+import type { AddressMode } from '@shared/search';
 import type { BookmarkState, LoadBytes } from '@shared/tab-state';
 import { looksLikeUrl } from '@shared/url';
 import { useAnimatedPlaceholder } from '../../hooks/useAnimatedPlaceholder';
 import { useFadingProgress, useFadingValue } from '../../hooks/useFadingProgress';
 import { formatByteCount } from '../../lib/formatBytes';
 import { useHistorySuggestions } from '../../hooks/useHistorySuggestions';
+import { useRecentSearches } from '../../hooks/useRecentSearches';
 import { pageLabel } from '../../lib/pageLabel';
 import { rankSuggestions } from '../../lib/suggestionRanking';
 import { formatShortcut } from '../../lib/shortcuts';
-import { BookmarkStarIcon, ReloadIcon } from '../icons';
+import { AddressModeIcon, BookmarkStarIcon, ReloadIcon } from '../icons';
 
 interface AddressBarProps {
   /** The active tab's current URL; used to keep the field in sync with navigation. */
@@ -43,6 +45,30 @@ interface AddressBarProps {
   readonly onReloadOrStop: () => void;
   /** Stops the page's load: a click anywhere on the bar (but its buttons) while it loads. */
   readonly onStop: () => void;
+  /** Whether the URL/Search toggle shows: a web tab's bar. */
+  readonly showModeToggle: boolean;
+  /** What typed text is taken as for this tab: only addresses, or searches too. */
+  readonly addressMode: AddressMode;
+  /**
+   * Whether the month's searches are used up: the toggle is off then, and the bar acts as a plain browser bar (an
+   * address opens, other text searches Google) whatever the mode.
+   */
+  readonly searchesExhausted: boolean;
+  /** When searching comes back (ms since the epoch), for the disabled toggle's tooltip; `null` if not known. */
+  readonly searchesResetAt: number | null;
+  /** Switches URL mode and Search mode (also Ctrl+Shift+L). */
+  readonly onToggleAddressMode: () => void;
+}
+
+/** How long the "Not a URL" hint stays, unless the next keystroke clears it first. */
+const NOT_A_URL_HINT_MS = 3000;
+
+/**
+ * A short date for the disabled toggle's tooltip ("Jan 1").
+ * @param at The moment (ms since the epoch).
+ */
+function shortDate(at: number): string {
+  return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 /** Every match, up to a generous limit: the dropdown scrolls through them. */
@@ -90,8 +116,25 @@ export function AddressBar({
   canReload,
   onReloadOrStop,
   onStop,
+  showModeToggle,
+  addressMode,
+  searchesExhausted,
+  searchesResetAt,
+  onToggleAddressMode,
 }: AddressBarProps) {
   const [draft, setDraft] = useState(url);
+  // The "Not a URL" hint, after Enter on text that isn't an address in URL mode; `shakeKey` restarts the shake.
+  const [showNotUrlHint, setShowNotUrlHint] = useState(false);
+  const [shakeKey, setShakeKey] = useState(0);
+  useEffect(() => {
+    if (!showNotUrlHint) {
+      return undefined;
+    }
+    const timer = setTimeout(() => setShowNotUrlHint(false), NOT_A_URL_HINT_MS);
+    return () => clearTimeout(timer);
+  }, [showNotUrlHint, shakeKey]);
+  // URL mode refuses plain text, unless searches have run out (the bar is a plain browser bar then).
+  const refusesText = showModeToggle && addressMode === 'url' && !searchesExhausted;
 
   // When the load's progress goes (a second after 100%), it fades out rather than vanishing.
   const shownProgress = useFadingProgress(loadProgress);
@@ -125,6 +168,9 @@ export function AddressBar({
   );
 
   const query = draft.trim().toLowerCase();
+  // Search mode (or any bar once searches have run out, when text goes to Google): recent searches come first.
+  const inSearchMode = showModeToggle && (addressMode === 'search' || searchesExhausted);
+  const recentSearches = useRecentSearches(draft, isFocused && inSearchMode);
   const recentPages = useHistorySuggestions('url', draft, isFocused);
   // The bookmarks whose name matches come first, then those matching only by URL, then the pages most recently
   // reached the same way (`rankSuggestions`) — all capped at `MAX_SUGGESTIONS`.
@@ -132,13 +178,16 @@ export function AddressBar({
     if (!query) {
       return [];
     }
-    return rankSuggestions(
+    // A recent search's row carries the words themselves, which picking it searches for again.
+    const searches = recentSearches.map((words) => ({ id: `search:${words}`, title: words, url: words, kind: 'search' as const }));
+    const pages = rankSuggestions(
       [...bookmarks].reverse().map((bookmark) => ({ id: bookmark.id, title: bookmark.title, url: bookmark.url })),
       recentPages.map((page) => ({ id: `history:${page.url}`, title: page.title, url: page.url })),
       query,
       MAX_SUGGESTIONS,
     );
-  }, [bookmarks, query, recentPages]);
+    return [...searches, ...pages].slice(0, MAX_SUGGESTIONS);
+  }, [bookmarks, query, recentPages, recentSearches]);
 
   const isDropdownOpen = isFocused && suggestions.length > 0;
   const clampedIndex = Math.min(selectedIndex, suggestions.length - 1);
@@ -223,6 +272,25 @@ export function AddressBar({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
+    // URL mode: text that isn't an address goes nowhere. It stays in the field, and the bar says how to search it.
+    if (refusesText && draft.trim() && !looksLikeUrl(draft)) {
+      setShowNotUrlHint(true);
+      setShakeKey((key) => key + 1);
+      // A short side-to-side shake, played on the element itself so the field keeps its text, caret and focus.
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        containerRef.current?.animate(
+          [
+            { transform: 'translateX(0)' },
+            { transform: 'translateX(-5px)' },
+            { transform: 'translateX(5px)' },
+            { transform: 'translateX(-3px)' },
+            { transform: 'translateX(0)' },
+          ],
+          { duration: 280, easing: 'ease-out' },
+        );
+      }
+      return;
+    }
     onNavigate(draft);
     inputRef.current?.blur();
   };
@@ -254,11 +322,18 @@ export function AddressBar({
   };
 
   const isUrl = draft.trim().length > 0 && looksLikeUrl(draft);
+  // Typing in URL mode: the text turns bold once it's an address the bar will open.
+  const showsValidUrl = isFocused && !inSearchMode && isUrl;
   // The idle bubble: a bookmarked page's saved name, else the site's domain.
   const bubbleText = pageLabel(url, bookmarks);
   const savedName = bookmarkName?.trim() ? bookmarkName : null;
   // Types itself in once, then its trailing dots loop; the accessible name stays static.
-  const placeholder = useAnimatedPlaceholder(draft === '');
+  const placeholder = useAnimatedPlaceholder(draft === '', refusesText ? 'Type a URL' : 'Search the internet');
+  const modeTooltip = searchesExhausted
+    ? `Search quota used up.${searchesResetAt ? ` Resets ${shortDate(searchesResetAt)}.` : ''} Searches go to Google until then.`
+    : addressMode === 'search'
+      ? `Search mode (${formatShortcut('Shift+L')} for URLs only)`
+      : `URL mode: type an address (${formatShortcut('Shift+L')} to search)`;
   const showBubble = !isFocused && bubbleText !== null;
   // While a page loads, a line runs around the domain chip; with no chip showing (typing, or an app page), around the
   // whole bar instead. Nothing is added beside the chip, so it never shifts sideways.
@@ -268,7 +343,7 @@ export function AddressBar({
   return (
     <form
       ref={containerRef}
-      className={`address-bar${ringOnBar ? ' address-bar--loading' : ''}`}
+      className={`address-bar${ringOnBar ? ' address-bar--loading' : ''}${showModeToggle ? ' address-bar--with-mode' : ''}`}
       onSubmit={handleSubmit}
       // A press on the bar while the page loads stops the load (there's no Stop button); the press still goes on to
       // focus the field for typing. Its own buttons (the bookmark star) keep their own job.
@@ -301,13 +376,16 @@ export function AddressBar({
       <span className="address-bar__field">
         <input
           ref={inputRef}
-          className={`address-bar__input${showBubble ? ' address-bar__input--hidden' : ''}`}
+          className={`address-bar__input${showBubble ? ' address-bar__input--hidden' : ''}${
+            showsValidUrl ? ' address-bar__input--valid-url' : ''
+          }`}
           type="text"
           inputMode="url"
           value={draft}
           onChange={(event) => {
             setDraft(event.target.value);
             setSelectedIndex(-1);
+            setShowNotUrlHint(false);
           }}
           // Deliberately no select-all on focus: the URL stays unhighlighted
           // when the bar is clicked into (it's only ever selected by the user).
@@ -378,6 +456,31 @@ export function AddressBar({
           data-tooltip={`Reload (${formatShortcut('R')})`}
         >
           <ReloadIcon size={14} />
+        </button>
+      )}
+      {/* After Enter on text that isn't an address in URL mode: how to search it instead. */}
+      {showNotUrlHint && (
+        <span className="address-bar__hint" role="status">
+          Not a URL. Press {formatShortcut('Shift+L')} to search
+        </span>
+      )}
+      {/* The URL/Search toggle, at the bar's very end and always shown on a web tab (unlike Reload). */}
+      {showModeToggle && (
+        <button
+          type="button"
+          className={`address-bar__mode hover-glow icon-hop chrome-tooltip${addressMode === 'search' && !searchesExhausted ? ' address-bar__mode--search' : ''}`}
+          // Taken by the press, as Reload's is, so the field keeps its text and focus.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            setShowNotUrlHint(false);
+            onToggleAddressMode();
+          }}
+          disabled={searchesExhausted}
+          aria-pressed={addressMode === 'search' && !searchesExhausted}
+          aria-label={addressMode === 'search' ? 'Search mode' : 'URL mode'}
+          data-tooltip={modeTooltip}
+        >
+          <AddressModeIcon mode={searchesExhausted ? 'url' : addressMode} size={14} />
         </button>
       )}
     </form>

@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-09
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HistoryClearRange, MarkdownFormatAction, PageStats } from '@shared/ipc-contract';
@@ -144,6 +144,10 @@ export function App() {
     goForward,
     reload,
     toggleTrace,
+    toggleAddressMode,
+    setSearchEngine,
+    searchEngine,
+    searchQuota,
     stop,
     openPdfFile,
     setPointerMode,
@@ -433,6 +437,18 @@ export function App() {
     });
   };
 
+  // A results page's star on a result not yet bookmarked: the same popup as the address bar's star, for the result's
+  // own name and address rather than the tab's (main removes an existing bookmark itself, with no popup).
+  useEffect(
+    () =>
+      window.portalogia.onOpenBookmarkPopup(({ tabId, title, url }) => {
+        void beginTabPreview(tabId).then((previewImage) => {
+          setBookmarkPopup({ tabId, variant: 'page', url, title, previewImage });
+        });
+      }),
+    [beginTabPreview],
+  );
+
   // The same shape as the page star: an already-bookmarked PDF un-bookmarks instantly; otherwise the
   // popup asks for the name first, with the file's path where a page shows its URL.
   const handleTogglePdfBookmark = (tab: TabState): void => {
@@ -603,6 +619,11 @@ export function App() {
           canReload={pageTab !== null}
           onReloadOrStop={() => handleReloadOrStop(tab)}
           onStop={() => pageTab && stop(pageTab.id)}
+          showModeToggle={pageTab !== null}
+          addressMode={pageTab?.addressMode ?? 'url'}
+          searchesExhausted={searchQuota.exhausted}
+          searchesResetAt={searchQuota.resetsAt}
+          onToggleAddressMode={() => pageTab && toggleAddressMode(pageTab.id)}
         />
       </>
     );
@@ -618,6 +639,7 @@ export function App() {
     tab: TabState | null | undefined,
     zoom: { readonly percent: number; readonly zoomIn: () => void; readonly zoomOut: () => void; readonly set: (percent: number) => void },
     inStrip: boolean,
+    afterAdBlock?: ReactNode,
   ): ReactNode => {
     const pageTab = tab?.kind === 'browser' ? tab : null;
     const site = hostOfUrl(pageTab?.url);
@@ -648,6 +670,7 @@ export function App() {
             : null
         }
         inStrip={inStrip}
+        afterAdBlock={afterAdBlock}
       />
     );
   };
@@ -1124,7 +1147,7 @@ export function App() {
               tabToolsFor(activeTab)
             )}
             <PageActions
-              tabActions={splitLeftTab && splitRightTab ? null : tabActionsFor(activeTab, activeZoom, true)}
+              tabActions={splitLeftTab && splitRightTab ? null : (windowButtons) => tabActionsFor(activeTab, activeZoom, true, windowButtons)}
               focusMode={focusMode}
               theme={theme}
               splitActive={splitView !== null}
@@ -1140,6 +1163,8 @@ export function App() {
                 }
               }}
               onSwapSplit={swapSplitSides}
+              searchWithGoogle={searchEngine === 'google'}
+              onToggleSearchWithGoogle={() => setSearchEngine(searchEngine === 'google' ? 'portalogia' : 'google')}
               onOpenTabSearch={openTabSearch}
               findOpen={findOpen}
               canFind={canFind}

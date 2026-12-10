@@ -1,8 +1,9 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-10
 
+import type { ReactNode } from 'react';
 import { formatShortcut } from '../../lib/shortcuts';
 import { ShieldIcon } from '../icons';
 import { NoteWidthControl } from '../NoteWidthControl';
@@ -41,6 +42,8 @@ interface TabActionsProps {
    * from what comes next — rather than at the end of one half of a split's toolbar, with nothing after them.
    */
   readonly inStrip: boolean;
+  /** Buttons that share the ad blocker's group, just after it (the strip's new window and Focus Mode). */
+  readonly afterAdBlock?: ReactNode;
 }
 
 /**
@@ -62,6 +65,7 @@ export function TabActions({
   onSetZoom,
   noteWidth,
   inStrip,
+  afterAdBlock,
 }: TabActionsProps) {
   return (
     <>
@@ -86,6 +90,7 @@ export function TabActions({
           <ShieldIcon off={!adBlockActive} />
         </button>
       )}
+      {afterAdBlock}
       {(inStrip || (showAdBlock && showZoom)) && <span className="page-actions__divider" role="separator" aria-hidden="true" />}
       {showZoom && (
         <>

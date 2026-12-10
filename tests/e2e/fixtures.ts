@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-12
+// Last Modified: 2026-12-10
 
 import { createServer, type Server } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -13,6 +13,9 @@ import { test as base, expect } from '@playwright/test';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
 
 const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+
+/** The app's main script as `tests/global-setup.ts` builds it for e2e: its own folder, apart from `npm run dev`'s. */
+export const E2E_MAIN = 'out-e2e/main/index.js';
 
 /**
  * Static pages for navigation tests, served locally so they never depend on
@@ -213,6 +216,29 @@ export async function openNote(app: ElectronApplication, window: Page, path: str
   return findTabPage(app, 'markdown.html');
 }
 
+/**
+ * The environment every e2e launch must use. It opens the app's windows off-screen, and points search at an empty folder of fake responses
+ * (`PORTALOGIA_TEST_SEARCH_FIXTURE`), so main never reads the developer's `.env` key and never calls Brave: no test
+ * can spend a real search. It also drops any `BRAVE_SEARCH_API_KEY` from the shell. Pass `searchFixture` to answer
+ * from a folder of hand-written responses instead.
+ * @param extra More variables for this launch.
+ */
+export function e2eEnv(extra: Record<string, string> = {}): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(process.env)) {
+    if (value !== undefined && name !== 'BRAVE_SEARCH_API_KEY') {
+      env[name] = value;
+    }
+  }
+  env['PORTALOGIA_TEST_SEARCH_FIXTURE'] = mkdtempSync(join(tmpdir(), 'portalogia-no-search-'));
+  // Windows open off-screen and without focus, so a run doesn't pop up over the desktop. Set
+  // PORTALOGIA_E2E_SHOW=1 to watch the tests instead.
+  if (process.env['PORTALOGIA_E2E_SHOW'] !== '1') {
+    env['PORTALOGIA_TEST_OFFSCREEN'] = '1';
+  }
+  return { ...env, ...extra };
+}
+
 interface TestFixtures {
   /** A local HTTP server hosting `PAGES`, torn down after the test. */
   server: { url: (path: string) => string };
@@ -253,8 +279,9 @@ export const test = base.extend<TestFixtures>({
   electronApp: async ({}, use) => {
     const userDataDir = mkdtempSync(join(tmpdir(), 'portalogia-e2e-'));
     const app = await electron.launch({
-      args: [join(ROOT_DIR, 'out/main/index.js'), `--user-data-dir=${userDataDir}`],
+      args: [join(ROOT_DIR, E2E_MAIN), `--user-data-dir=${userDataDir}`],
       cwd: ROOT_DIR,
+      env: e2eEnv(),
     });
 
     await use(app);

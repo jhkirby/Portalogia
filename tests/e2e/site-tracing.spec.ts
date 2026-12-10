@@ -1,14 +1,14 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-10
 
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
-import { test as base, expect, findTabPage, openInActiveTab, pressInTab } from './fixtures';
+import { test as base, E2E_MAIN, e2eEnv, expect, findTabPage, openInActiveTab, pressInTab } from './fixtures';
 
 const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -26,13 +26,12 @@ const test = base.extend<{ userDataDir: string }>({
   },
   electronApp: async ({ userDataDir }, use) => {
     const app = await electron.launch({
-      args: [join(ROOT_DIR, 'out/main/index.js'), `--user-data-dir=${userDataDir}`],
+      args: [join(ROOT_DIR, E2E_MAIN), `--user-data-dir=${userDataDir}`],
       cwd: ROOT_DIR,
-      env: {
-        ...process.env,
+      env: e2eEnv({
         PORTALOGIA_TEST_TRACE_FIXTURE: join(ROOT_DIR, 'tests/e2e/data/tracert-sample.txt'),
         PORTALOGIA_TEST_TRACE_RESOLVE: '93.184.215.14',
-      },
+      }),
     });
     await use(app);
     await app.close();

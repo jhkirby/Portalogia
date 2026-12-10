@@ -1,12 +1,12 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-09
 
 import { resolve } from 'node:path';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 import react from '@vitejs/plugin-react';
-import { buildAppPageCsp, buildTracePageCsp } from './src/shared/csp';
+import { buildAppPageCsp, buildSearchPageCsp, buildTracePageCsp } from './src/shared/csp';
 import { buildMarkdownCsp } from './src/shared/markdown/csp';
 
 // Shared alias so main, preload, and renderer all import the IPC contract
@@ -82,7 +82,10 @@ export default defineConfig({
             ? buildMarkdownCsp(false)
             : context.filename.endsWith('trace.html')
               ? buildTracePageCsp(false)
-              : buildAppPageCsp(false);
+              : context.filename.endsWith('search.html')
+                ? // `frame-ancestors` only works as a header (main sends the full policy); a meta tag ignores it.
+                  buildSearchPageCsp(false).replace("; frame-ancestors 'none'", '')
+                : buildAppPageCsp(false);
           return html.replace('<head>', `<head>
     <meta http-equiv="Content-Security-Policy" content="${csp}" />`);
         },
@@ -113,6 +116,7 @@ export default defineConfig({
           find: resolve(__dirname, 'src/renderer/find.html'),
           laserPointer: resolve(__dirname, 'src/renderer/laser-pointer.html'),
           trace: resolve(__dirname, 'src/renderer/trace.html'),
+          search: resolve(__dirname, 'src/renderer/search.html'),
         },
       },
     },
