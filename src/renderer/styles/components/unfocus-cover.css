@@ -1,0 +1,61 @@
+/* Project: Portalogia
+   Owner: Joshua H. Kirby
+   Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
+   Last Modified: 2026-12-10 */
+
+/* ── UNFOCUSED PAGE ───────────────────────────────────────────────────── */
+/* The still an unfocused tab is shown as (`UnfocusCover`), pinned by insets
+   to `.tab-content` where its page sat; the live page is hidden under it.
+   Over the frame and the sidebar slide's snapshot, under the popups
+   (`z-index: 100`). It takes the pointer, so a press on it can't reach
+   anything, and is how a click picks the tab's next state. */
+
+.unfocus-cover {
+  position: absolute;
+  z-index: 2;
+  overflow: hidden;
+
+  cursor: pointer;
+}
+
+/* A note, PDF or terminal draws its own frame, which is hidden with the page:
+   the cover draws its border instead, as the frame looks while the page
+   doesn't have the keyboard. */
+.unfocus-cover--bordered {
+  box-sizing: border-box;
+  border: 1px solid var(--color-panel-border);
+}
+
+.unfocus-cover[hidden] {
+  display: none;
+}
+
+/* Stretched to the cover: if the page area changes size while it's up (a
+   resize), the still follows it rather than leaving a gap. */
+.unfocus-cover__picture {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The blurred picture, over the sharp one. Blurred in its canvas, solid to
+   its edges (`blurPicture`), not with a CSS filter, whose blur would fade the
+   edges and let the app's background show through around the frame. Fades in
+   and out with the same timing as a page loading behind its blur
+   (load-blur.css). */
+.unfocus-cover__picture--blurred {
+  opacity: 0;
+  transition: opacity 300ms ease-out;
+}
+
+.unfocus-cover--blurred .unfocus-cover__picture--blurred {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .unfocus-cover__picture--blurred {
+    transition: none;
+  }
+}

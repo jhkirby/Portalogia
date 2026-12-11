@@ -42,6 +42,7 @@ import {
 } from './components/icons';
 import { formatShortcut } from './lib/shortcuts';
 import { ContentSnapshot } from './components/ContentSnapshot';
+import { UnfocusCover } from './components/UnfocusCover';
 import { NavControls } from './components/NavControls';
 import { PageActions, TabActions } from './components/PageActions';
 import { HistoryToolbar } from './components/HistoryToolbar';
@@ -58,7 +59,6 @@ import { WorkspaceEditPopup } from './components/WorkspaceEditPopup';
 import { WindowControls } from './components/WindowControls';
 import { WorkspaceBar } from './components/WorkspaceBar';
 import { ItemsStatusBar, WebStatusBar } from './components/WebStatusBar';
-import { PAGE_UNFOCUS_KEYS, TERMINAL_UNFOCUS_KEYS } from './components/FocusHint';
 import { WorkspaceImagesPopup } from './components/WorkspaceImagesPopup';
 import { MoveTabPopup, type MoveTabDestination } from './components/MoveTabPopup';
 import { hostOfUrl, useAdBlock } from './hooks/useAdBlock';
@@ -67,7 +67,7 @@ import { useTheme } from './hooks/useTheme';
 import { usePointerGlow } from './hooks/usePointerGlow';
 
 /** The popups that cover the page, each closed with an animation (see `PopupTransition`). */
-type PopupName = 'bookmark' | 'tabSearch' | 'images' | 'workspaceEdit' | 'clearHistory' | 'deleteNote' | 'revert' | 'moveTab';
+type PopupName = 'bookmark' | 'tabSearch' | 'focusSearch' | 'images' | 'workspaceEdit' | 'clearHistory' | 'deleteNote' | 'revert' | 'moveTab';
 
 /** The longest a popup's closing motion may take before it closes anyway (it can't end while the window is hidden). */
 const POPUP_EXIT_FALLBACK_MS = 500;
@@ -123,6 +123,8 @@ export function App() {
     swapSplitSides,
     focusMode,
     contentFocused,
+    contentState,
+    contentHasStates,
     sidebarVisible,
     toolsSidebarVisible,
     toggleToolsSidebar,
@@ -218,8 +220,6 @@ export function App() {
   const [pointerOnTitlebar, setPointerOnTitlebar] = useState(false);
   useEffect(() => window.portalogia.onTitlebarPointer(setPointerOnTitlebar), []);
   /** The shown tab whose page the pointer is over (main watches it), for the hover glow on a web page's frame. */
-  const [hoveredContentTabId, setHoveredContentTabId] = useState<string | null>(null);
-  useEffect(() => window.portalogia.onContentPointer(setHoveredContentTabId), []);
 
   // While a tab is grabbed for keyboard reordering (Ctrl+Space, then the arrows), the gesture's keys come here and are
   // swallowed: main lets them through rather than preventing them, since a key-down it prevents makes Chromium drop the
@@ -280,7 +280,13 @@ export function App() {
     setClosingPopups((current) => new Set([...current, name]));
     window.setTimeout(() => finishPopupClose(name), POPUP_EXIT_FALLBACK_MS);
   };
-  /** The workspace images popup while open: the still of the tab standing in behind it. */
+  /**
+   * The centered address bar while open (Ctrl+/ in Focus Mode, where the toolbar's is out of sight): the tab it
+   * navigates, and the still of it standing in, blurred, behind the bar.
+   */
+  const [focusSearch, setFocusSearch] = useState<{ readonly tabId: string; readonly previewImage: string | null } | null>(
+    null,
+  );
   /** The move-tab popup while open: the tab being moved, and the still of it standing in behind the popup. */
   const [movePopup, setMovePopup] = useState<{ readonly tabId: string; readonly previewImage: string | null } | null>(null);
   const [imagesPopup, setImagesPopup] = useState<{ readonly tabId: string | null; readonly previewImage: string | null } | null>(null);
@@ -438,6 +444,20 @@ export function App() {
     });
   };
 
+  // Ctrl+Shift+B (main passes it on, from the menu or a page): the active tab's star, as if clicked — the popup asks
+  // for the name. Read through a ref, so the listener always presses the star the tab shows now.
+  const pressActiveStarRef = useRef<() => void>(() => {});
+  pressActiveStarRef.current = () => {
+    if (activeTab?.kind === 'pdf') {
+      handleTogglePdfBookmark(activeTab);
+    } else if (activeTab?.kind === 'markdown') {
+      handleToggleMarkdownBookmark(activeTab);
+    } else {
+      handleToggleBookmark(activeTab);
+    }
+  };
+  useEffect(() => window.portalogia.onBookmarkShortcut(() => pressActiveStarRef.current()), []);
+
   // A results page's star on a result not yet bookmarked: the same popup as the address bar's star, for the result's
   // own name and address rather than the tab's (main removes an existing bookmark itself, with no popup).
   useEffect(
@@ -545,6 +565,63 @@ export function App() {
   };
 
   /**
+   * The address bar for a tab: the toolbar's, or the one centered over the page in Focus Mode (`FocusSearch`).
+   * @param tab The tab (a web page's; any other, or none, gets an empty bar with nothing to bookmark or reload).
+   * @param options How this one differs: whether Ctrl+/ comes to it, whether it takes the caret at once, what Escape
+   *   and a submit do after their usual work.
+   */
+  const addressBarFor = (
+    tab: TabState | null | undefined,
+    options: {
+      readonly takesFocusShortcut?: boolean;
+      readonly autoFocus?: boolean;
+      readonly onEscape?: () => void;
+      readonly afterNavigate?: () => void;
+    } = {},
+  ): ReactNode => {
+    const pageTab = tab?.kind === 'browser' ? tab : null;
+    const pageIsHome = pageTab?.url === HOME_URL;
+    const pageBookmark = pageTab ? (pageBookmarks.find((bookmark) => bookmark.url === pageTab.url) ?? null) : null;
+    return (
+      <AddressBar
+        key={tab?.id ?? 'none'}
+        url={pageIsHome ? '' : (pageTab?.url ?? '')}
+        isLoading={pageTab?.isLoading ?? false}
+        loadProgress={pageTab?.loadProgress ?? null}
+        loadBytes={pageTab?.loadBytes ?? null}
+        onNavigate={(input) => {
+          if (!tab) {
+            return;
+          }
+          navigate(tab.id, input);
+          if (options.afterNavigate) {
+            options.afterNavigate();
+          } else {
+            // A search or address submitted: the tab is focused, its page taking the keyboard.
+            void window.portalogia.setContentState('focused', 'address-bar');
+          }
+        }}
+        bookmarks={pageBookmarks}
+        isBookmarked={pageBookmark !== null}
+        canBookmark={pageTab !== null && !pageIsHome}
+        bookmarkName={pageBookmark?.title ?? null}
+        onToggleBookmark={() => handleToggleBookmark(tab)}
+        canReload={pageTab !== null}
+        onReloadOrStop={() => handleReloadOrStop(tab)}
+        onStop={() => pageTab && stop(pageTab.id)}
+        showModeToggle={pageTab !== null}
+        addressMode={pageTab?.addressMode ?? 'url'}
+        searchesExhausted={searchQuota.exhausted}
+        searchesResetAt={searchQuota.resetsAt}
+        onToggleAddressMode={() => pageTab && toggleAddressMode(pageTab.id)}
+        takesFocusShortcut={options.takesFocusShortcut ?? true}
+        autoFocus={options.autoFocus ?? false}
+        {...(options.onEscape ? { onEscape: options.onEscape } : {})}
+      />
+    );
+  };
+
+  /**
    * The toolbar's tools for the active tab (in split screen, the side used last): a PDF's or note's file bar and
    * buttons, a table tab's search, or a web page's navigation and address bar.
    */
@@ -594,8 +671,6 @@ export function App() {
       return <span key={tab.id} className="toolbar__terminal-label" />;
     }
     const pageTab = tab?.kind === 'browser' ? tab : null;
-    const pageIsHome = pageTab?.url === HOME_URL;
-    const pageBookmark = pageTab ? (pageBookmarks.find((bookmark) => bookmark.url === pageTab.url) ?? null) : null;
     return (
       <>
         <NavControls
@@ -604,28 +679,9 @@ export function App() {
           onBack={() => tab && goBack(tab.id)}
           onForward={() => tab && goForward(tab.id)}
         />
-        {/* Remounted per tab (via key) so its draft text never leaks between tabs. */}
-        <AddressBar
-          key={tab?.id ?? 'none'}
-          url={pageIsHome ? '' : (pageTab?.url ?? '')}
-          isLoading={pageTab?.isLoading ?? false}
-          loadProgress={pageTab?.loadProgress ?? null}
-          loadBytes={pageTab?.loadBytes ?? null}
-          onNavigate={(input) => tab && navigate(tab.id, input)}
-          bookmarks={pageBookmarks}
-          isBookmarked={pageBookmark !== null}
-          canBookmark={pageTab !== null && !pageIsHome}
-          bookmarkName={pageBookmark?.title ?? null}
-          onToggleBookmark={() => handleToggleBookmark(tab)}
-          canReload={pageTab !== null}
-          onReloadOrStop={() => handleReloadOrStop(tab)}
-          onStop={() => pageTab && stop(pageTab.id)}
-          showModeToggle={pageTab !== null}
-          addressMode={pageTab?.addressMode ?? 'url'}
-          searchesExhausted={searchQuota.exhausted}
-          searchesResetAt={searchQuota.resetsAt}
-          onToggleAddressMode={() => pageTab && toggleAddressMode(pageTab.id)}
-        />
+        {/* Remounted per tab (via key) so its draft text never leaks between tabs. In Focus Mode it's out of sight, so
+            Ctrl+/ opens the centered one instead (`FocusSearch`), and while that's up this one steps aside. */}
+        {!focusSearch && addressBarFor(tab, { takesFocusShortcut: !focusMode })}
       </>
     );
   };
@@ -689,6 +745,14 @@ export function App() {
 
   // A note's or PDF's own file actions, in the Tools sidebar: a note's New, Open, Close and Delete (its Export menu
   // follows them); a PDF's Open, Close, Delete and Export; a web page's Open, Home and Trace (its Export menu follows).
+  // The tools by the tab's state (`ContentState`): the annotation tools and the laser pointer only while it's being
+  // edited, Pan and Select while it's focused or edited, and the Page (or File) section only while it's unfocused.
+  const editing = contentState === 'editing';
+  // The page the pointer is over (main reports it): a tab with nothing loaded, which has no states, glows on hover.
+  const [hoveredContentTabId, setHoveredContentTabId] = useState<string | null>(null);
+  useEffect(() => window.portalogia.onContentPointer(setHoveredContentTabId), []);
+  // A tab with nothing loaded has no states: its Page (or File) section is simply there to use (Open, above all).
+  const pageSectionLive = contentState === 'unfocused' || !contentHasStates;
   const fileActions = ((): readonly ToolsBarAction[] => {
     // A web tab's: open a page saved on the computer, go home, and trace the site — all just above its Export menu.
     if (activeTab?.kind === 'browser') {
@@ -927,6 +991,53 @@ export function App() {
     setTabSearch({ tabId, previewImage: null });
     void beginTabPreview(tabId).then((previewImage) => {
       setTabSearch((current) => (current ? { tabId, previewImage } : current));
+    });
+  };
+
+  // Ctrl+/ in Focus Mode: the toolbar is out of sight, so the address bar comes up in the middle of the page instead,
+  // its suggestions below it, over a blurred still of the page — the tab search's backdrop. Only a web page (or an
+  // empty window) has the address bar; a note's or PDF's own box answers the key itself.
+  const openFocusSearch = (): void => {
+    const tab = activeTab;
+    if (focusSearch || !tab || tab.kind !== 'browser') {
+      return;
+    }
+    const tabId = tab.id;
+    // Set at once, before the capture resolves, so a second press while it's in flight doesn't open another.
+    setFocusSearch({ tabId, previewImage: null });
+    void beginTabPreview(tabId).then((previewImage) => {
+      setFocusSearch((current) => (current ? { tabId, previewImage } : current));
+    });
+  };
+  const openFocusSearchRef = useRef(openFocusSearch);
+  openFocusSearchRef.current = openFocusSearch;
+  const focusModeRef = useRef(focusMode);
+  focusModeRef.current = focusMode;
+  useEffect(
+    () =>
+      window.portalogia.onFocusAddressBar(() => {
+        if (focusModeRef.current) {
+          openFocusSearchRef.current();
+        }
+      }),
+    [],
+  );
+
+  /**
+   * Closes the centered address bar, the page's live view coming back once its motion ends.
+   * @param navigated Whether an address or search was submitted: the tab is then focused, its page taking the keyboard.
+   */
+  const closeFocusSearch = (navigated: boolean): void => {
+    if (!focusSearch) {
+      return;
+    }
+    const { tabId } = focusSearch;
+    closePopupAnimated('focusSearch', () => {
+      endTabPreview(tabId);
+      setFocusSearch(null);
+      if (navigated) {
+        void window.portalogia.setContentState('focused', 'address-bar');
+      }
     });
   };
 
@@ -1207,7 +1318,7 @@ export function App() {
                 tabs.find((tab) => tab.id === tabId)?.kind === 'browser' ? (
                   <div
                     key={side}
-                    className={`tab-content__frame tab-content__frame--split-${side}${hoveredContentTabId === tabId ? ' tab-content__frame--hovered' : ''}${focusedTabId === tabId ? ' tab-content__frame--focused' : ''}${frameMotion === 'entering' ? ' tab-content__frame--entering' : ''}`}
+                    className={`tab-content__frame tab-content__frame--split-${side}${tabId === activeTabId && contentState === 'editing' ? ' tab-content__frame--editing' : focusedTabId === tabId ? ' tab-content__frame--focused' : tabId === activeTabId && !contentHasStates && hoveredContentTabId === tabId ? ' tab-content__frame--hovered' : ''}${frameMotion === 'entering' ? ' tab-content__frame--entering' : ''}`}
                     aria-hidden="true"
                     onAnimationEnd={() => setFrameMotion(null)}
                   />
@@ -1216,7 +1327,7 @@ export function App() {
             ) : (
               activeTab?.kind === 'browser' && (
                 <div
-                  className={`tab-content__frame${focusMode ? ' tab-content__frame--focus-mode' : ''}${hoveredContentTabId === activeTab.id ? ' tab-content__frame--hovered' : ''}${contentFocused ? ' tab-content__frame--focused' : ''}${frameMotion === 'joining-left' ? ' tab-content__frame--joining' : ''}${frameMotion === 'joining-right' ? ' tab-content__frame--joining-right' : ''}`}
+                  className={`tab-content__frame${focusMode ? ' tab-content__frame--focus-mode' : ''}${contentState === 'editing' ? ' tab-content__frame--editing' : contentFocused ? ' tab-content__frame--focused' : !contentHasStates && hoveredContentTabId === activeTab.id ? ' tab-content__frame--hovered' : ''}${frameMotion === 'joining-left' ? ' tab-content__frame--joining' : ''}${frameMotion === 'joining-right' ? ' tab-content__frame--joining-right' : ''}`}
                   aria-hidden="true"
                   onAnimationEnd={() => setFrameMotion(null)}
                 />
@@ -1224,30 +1335,35 @@ export function App() {
             ))}
           {/* The tab's pages in picture, standing in for them while the sidebar slides. */}
           <ContentSnapshot />
+          {/* An unfocused tab's page, as a blurred still in its place: a left click focuses it, a right click edits it. */}
+          <UnfocusCover />
           {/* In the strip main keeps free below a web page; a note, PDF or terminal draws its own — except in split
-              screen, where this one bar runs the whole way across with the stats of the side used last. Focus Mode
-              shows none. */}
+              screen, where this one bar runs the whole way across with the stats of the side used last, and while the
+              tab is unfocused, when its page (bar and all) is hidden under its blurred still. Focus Mode shows none. */}
           {activeTab?.kind === 'browser' && !focusMode && (
-            <WebStatusBar stats={pageStats?.tabId === activeTab.id ? pageStats.stats : null} contentFocused={contentFocused} />
+            <WebStatusBar stats={pageStats?.tabId === activeTab.id ? pageStats.stats : null} contentState={contentState} contentHasStates={contentHasStates} />
           )}
-          {activeTab && activeTab.kind !== 'browser' && splitView && !focusMode && (
-            <ItemsStatusBar
-              items={pageStats?.tabId === activeTab.id ? pageStats.items : null}
-              contentFocused={contentFocused}
-              unfocusKeys={activeTab.kind === 'terminal' ? TERMINAL_UNFOCUS_KEYS : PAGE_UNFOCUS_KEYS}
-              // The pointer's position stays put, and a note's or PDF's scroll range after it; a terminal has none.
-              pinnedCount={activeTab.kind === 'terminal' ? 1 : 2}
-              label={
-                activeTab.kind === 'pdf'
-                  ? 'PDF statistics'
-                  : activeTab.kind === 'markdown'
-                    ? 'Note statistics'
-                    : activeTab.kind === 'terminal'
-                      ? 'Terminal statistics'
-                      : 'Statistics'
-              }
-            />
-          )}
+          {activeTab &&
+            (activeTab.kind === 'pdf' || activeTab.kind === 'markdown' || activeTab.kind === 'terminal') &&
+            (splitView || contentState === 'unfocused') &&
+            !focusMode && (
+              <ItemsStatusBar
+                items={pageStats?.tabId === activeTab.id ? pageStats.items : null}
+                contentState={contentState}
+                contentHasStates={contentHasStates}
+                // The pointer's position stays put, and a note's or PDF's scroll range after it; a terminal has none.
+                pinnedCount={activeTab.kind === 'terminal' ? 1 : 2}
+                label={
+                  activeTab.kind === 'pdf'
+                    ? 'PDF statistics'
+                    : activeTab.kind === 'markdown'
+                      ? 'Note statistics'
+                      : activeTab.kind === 'terminal'
+                        ? 'Terminal statistics'
+                        : 'Statistics'
+                }
+              />
+            )}
           {bookmarkPopup && (
             <PopupTransition closing={closingPopups.has('bookmark')} onExited={() => finishPopupClose('bookmark')}>
               <BookmarkPopup
@@ -1336,6 +1452,31 @@ export function App() {
               />
             </PopupTransition>
           )}
+          {focusSearch && (
+            <PopupTransition closing={closingPopups.has('focusSearch')} onExited={() => finishPopupClose('focusSearch')}>
+              <div className="tab-search__backdrop focus-search__backdrop" onClick={() => closeFocusSearch(false)}>
+                {focusSearch.previewImage && (
+                  <img className="bookmark-popup__preview" src={focusSearch.previewImage} alt="" aria-hidden="true" />
+                )}
+                <div className="bookmark-popup__scrim" aria-hidden="true" />
+                <div
+                  className="focus-search"
+                  role="dialog"
+                  aria-label="Search or go to an address"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  {addressBarFor(
+                    tabs.find((tab) => tab.id === focusSearch.tabId),
+                    {
+                      autoFocus: true,
+                      onEscape: () => closeFocusSearch(false),
+                      afterNavigate: () => closeFocusSearch(true),
+                    },
+                  )}
+                </div>
+              </div>
+            </PopupTransition>
+          )}
           {tabSearch && (
             <PopupTransition closing={closingPopups.has('tabSearch')} onExited={() => finishPopupClose('tabSearch')}>
               <TabSearchPopup
@@ -1356,15 +1497,17 @@ export function App() {
           onToggleVisible={toggleToolsSidebar}
           canAnnotate={browserTab !== null || activeTab?.kind === 'pdf' || activeTab?.kind === 'markdown'}
           // Something to point at: a web page other than home, a PDF or note with its file open, or a terminal (its
-          // shell is always there). Same rule as main's `canEnableTool`.
+          // shell is always there), being edited. Same rule as main's `canEnableTool`.
           canPoint={
             !traceOpen &&
+            editing &&
             (activeTab?.kind === 'terminal' ||
             (browserTab !== null && !isHome) ||
               ((activeTab?.kind === 'pdf' || activeTab?.kind === 'markdown') && activeTab.fileName !== null))
           }
           // Marks go on the formatted, read-only note, so editing or raw text locks them too.
           annotationToolsLocked={
+            !editing ||
             isHome ||
             traceOpen ||
             ((activeTab?.kind === 'pdf' || activeTab?.kind === 'markdown') && activeTab.fileName === null) ||
@@ -1373,7 +1516,9 @@ export function App() {
           showPointerModes={pointerModeTab !== null}
           pointerMode={pointerModeTab?.pointerMode ?? 'select'}
           pointerModesLocked={
-            isHome || ((pointerModeTab?.kind === 'pdf' || pointerModeTab?.kind === 'markdown') && pointerModeTab.fileName === null)
+            contentState === 'unfocused' ||
+            isHome ||
+            ((pointerModeTab?.kind === 'pdf' || pointerModeTab?.kind === 'markdown') && pointerModeTab.fileName === null)
           }
           onSetPointerMode={(mode) => {
             if (pointerModeTab) {
@@ -1402,6 +1547,7 @@ export function App() {
           canRevert={canRevert}
           showExport={activeTab?.kind !== 'pdf' && !isTablePage}
           canExport={
+            pageSectionLive &&
             activeTabId !== null &&
             !isHome &&
             activeTab?.kind !== 'pdf' &&
@@ -1411,7 +1557,7 @@ export function App() {
           canExportDocuments={browserTab !== null && !isHome}
           exportMarkdown={activeTab?.kind === 'markdown'}
           exportTrace={traceOpen}
-          fileActions={fileActions}
+          fileActions={pageSectionLive ? fileActions : fileActions.map((action) => ({ ...action, disabled: true }))}
           actionSections={noteSections}
           fileActionsTitle={activeTab?.kind === 'browser' ? 'Page' : 'File'}
           onRevertPage={openRevert}

@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-09
+// Last Modified: 2026-12-10
 
 import { contextBridge, ipcRenderer } from 'electron';
 import {
@@ -11,6 +11,7 @@ import {
   type BluetoothStatus,
   type ColorPickerColorChangedPayload,
   type ContentSnapshotMessage,
+  type UnfocusCoverMessage,
   type IpcResult,
   type PortalogiaApi,
   type PageStats,
@@ -172,6 +173,7 @@ const api: PortalogiaApi = {
   toggleSplitScreen: () => invoke(IpcChannel.SplitToggle),
   swapSplitSides: () => invoke(IpcChannel.SplitSwap),
   focusContent: () => invoke(IpcChannel.TabsFocusContent),
+  setContentState: (state, source) => invoke(IpcChannel.TabsSetContentState, { state, source }),
 
   setFocusMode: (enabled) => invoke(IpcChannel.FocusModeSet, { enabled }),
   setLaserPointer: (enabled) => invoke(IpcChannel.LaserPointerSet, { enabled }),
@@ -206,12 +208,23 @@ const api: PortalogiaApi = {
     return () => ipcRenderer.removeListener(IpcChannel.UiContentSnapshot, handler);
   },
   reportContentSnapshotShown: (id) => ipcRenderer.send(IpcChannel.ContentSnapshotShown, { id }),
+  onUnfocusCover: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, message: UnfocusCoverMessage): void => listener(message);
+    ipcRenderer.on(IpcChannel.UiUnfocusCover, handler);
+    return () => ipcRenderer.removeListener(IpcChannel.UiUnfocusCover, handler);
+  },
+  reportUnfocusCoverShown: (id) => ipcRenderer.send(IpcChannel.UnfocusCoverShown, { id }),
   onOpenTabSearch: (listener) => {
     const handler = (): void => listener();
     ipcRenderer.on(IpcChannel.UiOpenTabSearch, handler);
     return () => ipcRenderer.removeListener(IpcChannel.UiOpenTabSearch, handler);
   },
 
+  onBookmarkShortcut: (listener) => {
+    const handler = (): void => listener();
+    ipcRenderer.on(IpcChannel.UiBookmarkShortcut, handler);
+    return () => ipcRenderer.removeListener(IpcChannel.UiBookmarkShortcut, handler);
+  },
   onOpenBookmarkPopup: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: unknown): void => {
       const request = payload as { tabId?: unknown; title?: unknown; url?: unknown } | null;

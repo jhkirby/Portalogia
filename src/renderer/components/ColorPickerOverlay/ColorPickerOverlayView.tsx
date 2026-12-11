@@ -1,12 +1,13 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-09-25
+// Last Modified: 2026-12-10
 
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { RGB } from '@shared/color';
 import type { ColorPickerSyncPayload } from '@shared/ipc-contract';
-import { clampChannel, hexToRgb, rgbToHex } from '../../lib/color';
+import { rgbToHex } from '../../lib/color';
+import { ColorFields } from '../ColorFields';
 import { ColorWheel } from '../ColorWheel';
 
 /** How many of the most recently picked colors the swatch grid shows — two rows of five (see `.color-picker__recents`' `grid-template-columns`). */
@@ -42,16 +43,6 @@ export function ColorPickerOverlayView() {
   const [localAccent, setLocalAccent] = useState<RGB>(FALLBACK_ACCENT);
   const wasOpenRef = useRef(false);
 
-  const rInputRef = useRef<HTMLInputElement>(null);
-  const gInputRef = useRef<HTMLInputElement>(null);
-  const bInputRef = useRef<HTMLInputElement>(null);
-  const hexInputRef = useRef<HTMLInputElement>(null);
-
-  const [rDraft, setRDraft] = useState(String(localAccent.r));
-  const [gDraft, setGDraft] = useState(String(localAccent.g));
-  const [bDraft, setBDraft] = useState(String(localAccent.b));
-  const [hexDraft, setHexDraft] = useState(rgbToHex(localAccent).slice(1));
-
   useEffect(
     () =>
       window.portalogiaColorPicker.onSync((next) => {
@@ -74,60 +65,10 @@ export function ColorPickerOverlayView() {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Same "draft resyncs only while not focused" pattern as `ZoomControl` —
-  // a keystroke in one field must never get clobbered by the `localAccent`
-  // update that same keystroke just triggered.
-  useEffect(() => {
-    if (document.activeElement !== rInputRef.current) setRDraft(String(localAccent.r));
-    if (document.activeElement !== gInputRef.current) setGDraft(String(localAccent.g));
-    if (document.activeElement !== bInputRef.current) setBDraft(String(localAccent.b));
-    if (document.activeElement !== hexInputRef.current) setHexDraft(rgbToHex(localAccent).slice(1));
-  }, [localAccent]);
-
   /** Applies a new color locally (instant feedback) and reports it up to the chrome. `commit` (a settle point: pointerup, blur, Enter, or picking a swatch) is what tells the chrome to file it into the recents list — a drag mid-gesture or a mid-keystroke draft doesn't, or the list would fill with noise instead of 10 deliberate choices. */
   const applyColor = (next: RGB, options?: { commit?: boolean }): void => {
     setLocalAccent(next);
     window.portalogiaColorPicker.changeColor(next, options?.commit ?? false);
-  };
-
-  const handleChannelChange =
-    (channel: keyof RGB, setDraft: (value: string) => void) =>
-    (event: ChangeEvent<HTMLInputElement>): void => {
-      // Digits only, capped at 3 — same "reject a keystroke that would
-      // exceed the max" trick as `ZoomControl`'s own percent field.
-      const digitsOnly = event.target.value.replace(/\D/g, '').slice(0, 3);
-      if (digitsOnly !== '' && Number(digitsOnly) > 255) {
-        return;
-      }
-      setDraft(digitsOnly);
-      if (digitsOnly !== '') {
-        applyColor({ ...localAccent, [channel]: Number(digitsOnly) });
-      }
-    };
-
-  const commitChannel = (channel: keyof RGB, draft: string, setDraft: (value: string) => void): void => {
-    const typed = Number(draft);
-    const value = draft === '' || !Number.isFinite(typed) ? localAccent[channel] : clampChannel(typed);
-    setDraft(String(value));
-    applyColor({ ...localAccent, [channel]: value }, { commit: true });
-  };
-
-  const handleHexChange = (event: ChangeEvent<HTMLInputElement>): void => {
-    const digits = event.target.value.replace(/[^0-9a-fA-F]/g, '').slice(0, 6);
-    setHexDraft(digits);
-    if (digits.length === 3 || digits.length === 6) {
-      const parsed = hexToRgb(digits);
-      if (parsed) {
-        applyColor(parsed);
-      }
-    }
-  };
-
-  const commitHex = (): void => {
-    const parsed = hexToRgb(hexDraft);
-    const next = parsed ?? localAccent;
-    setHexDraft(rgbToHex(next).slice(1));
-    applyColor(next, { commit: true });
   };
 
   if (!payload || !payload.open) {
@@ -155,67 +96,7 @@ export function ColorPickerOverlayView() {
           />
         ))}
       </div>
-      <div className="color-picker__fields">
-        <label className="color-picker__field">
-          <span className="color-picker__field-label">R</span>
-          <input
-            ref={rInputRef}
-            className="color-picker__field-input"
-            type="text"
-            inputMode="numeric"
-            value={rDraft}
-            onChange={handleChannelChange('r', setRDraft)}
-            onFocus={(event) => event.currentTarget.select()}
-            onBlur={() => commitChannel('r', rDraft, setRDraft)}
-            onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
-            aria-label="Red"
-          />
-        </label>
-        <label className="color-picker__field">
-          <span className="color-picker__field-label">G</span>
-          <input
-            ref={gInputRef}
-            className="color-picker__field-input"
-            type="text"
-            inputMode="numeric"
-            value={gDraft}
-            onChange={handleChannelChange('g', setGDraft)}
-            onFocus={(event) => event.currentTarget.select()}
-            onBlur={() => commitChannel('g', gDraft, setGDraft)}
-            onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
-            aria-label="Green"
-          />
-        </label>
-        <label className="color-picker__field">
-          <span className="color-picker__field-label">B</span>
-          <input
-            ref={bInputRef}
-            className="color-picker__field-input"
-            type="text"
-            inputMode="numeric"
-            value={bDraft}
-            onChange={handleChannelChange('b', setBDraft)}
-            onFocus={(event) => event.currentTarget.select()}
-            onBlur={() => commitChannel('b', bDraft, setBDraft)}
-            onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
-            aria-label="Blue"
-          />
-        </label>
-        <label className="color-picker__field color-picker__field--hex">
-          <span className="color-picker__field-label">#</span>
-          <input
-            ref={hexInputRef}
-            className="color-picker__field-input"
-            type="text"
-            value={hexDraft}
-            onChange={handleHexChange}
-            onFocus={(event) => event.currentTarget.select()}
-            onBlur={commitHex}
-            onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
-            aria-label="Hex color"
-          />
-        </label>
-      </div>
+      <ColorFields value={localAccent} onChange={(next, commit) => applyColor(next, { commit })} />
     </div>
   );
 }

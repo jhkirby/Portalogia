@@ -4,7 +4,7 @@
 // Last Modified: 2026-12-10
 
 import { formatPointerPosition, usePointerPosition } from '../../hooks/usePointerPosition';
-import { FocusHint, TERMINAL_UNFOCUS_KEYS, usePageHasFocus } from '../FocusHint';
+import { ContentStateBadge, usePageContentState } from '../ContentStateBadge';
 import { StatusStrip } from '../StatusStrip';
 
 /** What the terminal's stat bar shows, counted by `Terminal` from xterm's buffer. */
@@ -34,7 +34,7 @@ interface TerminalStatusBarProps {
 export function TerminalStatusBar({ stats }: TerminalStatusBarProps) {
   // Measured in the framed terminal, as a web page's is in its own view: blank over the background around it.
   const pointer = usePointerPosition('.terminal__surface');
-  const pageFocused = usePageHasFocus();
+  const contentState = usePageContentState();
   const count = (value: number, one: string, many: string): string =>
     `${value.toLocaleString()} ${value === 1 ? one : many}`;
 
@@ -47,7 +47,7 @@ export function TerminalStatusBar({ stats }: TerminalStatusBarProps) {
           {formatPointerPosition(pointer)}
         </span>
       }
-      hint={<FocusHint focused={pageFocused} unfocusKeys={TERMINAL_UNFOCUS_KEYS} />}
+      hint={contentState ? <ContentStateBadge state={contentState} tooltip="native" /> : null}
     >
       <span className="terminal-status__item">Ln {stats.line.toLocaleString()}</span>
       <span className="terminal-status__item">{count(stats.words, 'word', 'words')}</span>

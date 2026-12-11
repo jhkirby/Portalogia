@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-09
+// Last Modified: 2026-12-10
 
 import { z } from 'zod';
 import { HISTORY_UNIT_LIMITS } from './constants';
@@ -324,6 +324,17 @@ export const pageStatsSchema = z.object({
 export const tabWarpPointerRequestSchema = z.object({
   x: z.number().finite().min(-100_000).max(100_000),
   y: z.number().finite().min(-100_000).max(100_000),
+});
+
+/** A press on an unfocused tab's picture, or the address bar submitted: where it takes the tab, and what asked. */
+export const contentStateRequestSchema = z.object({
+  state: z.enum(['focused', 'editing']),
+  source: z.enum(['cover', 'address-bar']).optional(),
+});
+
+/** The chrome has an unfocused tab's picture on screen. */
+export const unfocusCoverShownRequestSchema = z.object({
+  id: z.number().int().nonnegative(),
 });
 
 export const pointerModeRequestSchema = z.object({

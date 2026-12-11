@@ -200,6 +200,33 @@ export async function pressInChrome(app: ElectronApplication, chord: string): Pr
 }
 
 /**
+ * Moves the active tab to a content state (`ContentState`) with the keys a person uses, in the chrome: Shift+Escape
+ * to unfocused, then Escape to focused or Shift+Escape to editing. Waits until main reports the state.
+ * @param app The launched app.
+ * @param window The chrome window.
+ * @param state Where the tab should end up.
+ */
+export async function setTabState(
+  app: ElectronApplication,
+  window: Page,
+  state: 'unfocused' | 'focused' | 'editing',
+): Promise<void> {
+  const current = (): Promise<string> =>
+    window.evaluate(async () => {
+      const result = await window.portalogia.getState();
+      return result.ok ? result.data.contentState : 'none';
+    });
+  if ((await current()) !== 'unfocused') {
+    await pressInChrome(app, 'Shift+Escape');
+    await expect.poll(current).toBe('unfocused');
+  }
+  if (state !== 'unfocused') {
+    await pressInChrome(app, state === 'editing' ? 'Shift+Escape' : 'Escape');
+    await expect.poll(current).toBe(state);
+  }
+}
+
+/**
  * Opens a Markdown note in a new note tab, the way a person does (the toolbar's Open button and its file dialog),
  * and returns that tab's page. The dialog is answered with `path` instead of being shown. Opening by path over IPC
  * isn't an option: main opens only notes already in the history there, so a page can't name any file on disk.
@@ -212,6 +239,7 @@ export async function openNote(app: ElectronApplication, window: Page, path: str
     dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [notePath] })) as typeof dialog.showOpenDialog;
   }, path);
   await window.evaluate(() => window.portalogia.createMarkdownTab());
+  // An empty note tab has no states, so its File section is there to use.
   await window.getByRole('complementary', { name: 'Tools' }).getByRole('button', { name: 'Open', exact: true }).click();
   return findTabPage(app, 'markdown.html');
 }

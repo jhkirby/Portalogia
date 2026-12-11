@@ -222,14 +222,21 @@ body {
   }
 }
 
-/* The page has the keyboard (`BrowserState.contentFocused`): the frame lights up in the accent. */
-/* The pointer is over the page (main reports it): the frame glows softly — light in the dark theme, grey in the light.
-   The keyboard's accent, below, wins. */
+/* The pointer is over a page with nothing loaded, which has no states (`BrowserState.contentHasStates`): the frame
+   glows softly. The keyboard's accent, below, wins. */
 .tab-content__frame--hovered {
   border-color: var(--color-frame-hover-border);
   box-shadow: 0 0 12px 1px var(--color-frame-hover-glow);
 }
 
+/* The tab is being edited (`BrowserState.contentState`): the frame shows white — light in the dark theme, grey in the
+   light. */
+.tab-content__frame--editing {
+  border-color: var(--color-frame-hover-border);
+  box-shadow: 0 0 12px 1px var(--color-frame-hover-glow);
+}
+
+/* Focused, with the keyboard in the page (`BrowserState.contentFocused`): the frame lights up in the accent. */
 .tab-content__frame--focused {
   border-color: var(--color-accent-text);
   /* A second pixel of accent just outside the frame, then a soft glow of it spreading out from the edges. */

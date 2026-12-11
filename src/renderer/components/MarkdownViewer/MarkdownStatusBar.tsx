@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatPointerPosition, usePointerPosition } from '../../hooks/usePointerPosition';
 import { formatScrollExtent, SCROLL_EXTENT_TITLE, useScrollExtent } from '../../hooks/useScrollExtent';
-import { FocusHint, PAGE_UNFOCUS_KEYS, usePageHasFocus } from '../FocusHint';
+import { ContentStateBadge, usePageContentState } from '../ContentStateBadge';
 import { StatusStrip } from '../StatusStrip';
 
 /** The fields a keyboard command jumps into, and the Alt+key for each. */
@@ -92,7 +92,7 @@ export function MarkdownStatusBar({
   // Measured in the framed note, as a web page's is in its own view: blank over the background around it.
   const pointer = usePointerPosition('.md-viewer > :is(.md-viewer__body, .md-viewer__empty)');
   const scrollExtent = useScrollExtent('.md-viewer > .md-viewer__body');
-  const pageFocused = usePageHasFocus();
+  const contentState = usePageContentState();
 
   return (
     <StatusStrip
@@ -109,7 +109,7 @@ export function MarkdownStatusBar({
           </span>
         </>
       }
-      hint={<FocusHint focused={pageFocused} unfocusKeys={PAGE_UNFOCUS_KEYS} />}
+      hint={contentState ? <ContentStateBadge state={contentState} tooltip="native" /> : null}
     >
       <span className="md-status__item">
         Ln{' '}

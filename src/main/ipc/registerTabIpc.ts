@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-09
+// Last Modified: 2026-12-10
 
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import type { ZodType } from 'zod';
@@ -22,6 +22,8 @@ import {
   bookmarksSetModeRequestSchema,
   colorPickerSyncRequestSchema,
   contentSnapshotShownRequestSchema,
+  contentStateRequestSchema,
+  unfocusCoverShownRequestSchema,
   commentToolRequestSchema,
   createTabRequestSchema,
   createWorkspaceRequestSchema,
@@ -302,6 +304,24 @@ export function registerTabIpc(
     }
     try {
       resolveTabManager(event).contentSnapshotShown(parsed.data.id);
+    } catch {
+      // Not from a chrome window: ignored.
+    }
+  });
+
+  handle(IpcChannel.TabsSetContentState, contentStateRequestSchema, (request, event) =>
+    request.source === 'address-bar'
+      ? resolveTabManager(event).focusAfterAddressSubmit()
+      : resolveTabManager(event).setContentStateFromCover(request.state),
+  );
+
+  ipcMain.on(IpcChannel.UnfocusCoverShown, (event, rawRequest: unknown) => {
+    const parsed = unfocusCoverShownRequestSchema.safeParse(rawRequest);
+    if (!parsed.success) {
+      return;
+    }
+    try {
+      resolveTabManager(event).unfocusCoverShown(parsed.data.id);
     } catch {
       // Not from a chrome window: ignored.
     }

@@ -1,9 +1,9 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-10
 
-import { test, expect, pressInTab, pressInChrome } from './fixtures';
+import { test, expect, openInActiveTab, pressInTab, pressInChrome, setTabState } from './fixtures';
 
 test.describe('tabs', () => {
   test('the new-tab button opens another tab and focuses the address bar', async ({ window }) => {
@@ -74,6 +74,7 @@ test.describe('tabs', () => {
   });
 
   test('navigating updates the tab title, the address bar, and back/forward state', async ({
+    electronApp,
     window,
     server,
   }) => {
@@ -87,35 +88,69 @@ test.describe('tabs', () => {
     await expect(addressBar).toHaveValue(server.url('/widgets'));
     await expect(window.getByRole('button', { name: 'Back' })).toBeEnabled();
 
-    await window.getByRole('button', { name: 'Home' }).click();
+    // Home is in the Page section, which works on an unfocused tab.
+    await setTabState(electronApp, window, 'unfocused');
+    await window.getByRole('button', { name: 'Home', exact: true }).click();
     await expect(addressBar).toHaveValue('');
   });
 });
 
-test.describe('jumping to a tab by number', () => {
-  test('F1 to F7 pick that tab, from a page or from the chrome; a key past the last tab does nothing', async ({
+test.describe('picking a tab by number', () => {
+  test('from the chrome, 1 to 9 pick that tab while it is unfocused (or has nothing loaded); not in a text box', async ({
     electronApp,
     window,
+    server,
   }) => {
     const tabs = window.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab');
+    await openInActiveTab(electronApp, window, server.url('/tall'));
     for (let count = 2; count <= 3; count += 1) {
       await window.evaluate(() => window.portalogia.createTab());
       await expect(tabs).toHaveCount(count);
     }
     const selected = (): Promise<number> =>
       tabs.evaluateAll((all) => all.findIndex((tab) => tab.getAttribute('aria-selected') === 'true'));
+    const leaveTextBox = async (): Promise<void> => {
+      await window.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await window.waitForTimeout(100);
+    };
     await expect.poll(selected).toBe(2);
 
-    // From a tab's own page (every tab here is the home page).
-    await pressInTab(electronApp, 'portalogia://home', 'F1');
+    // A new tab put the caret in the address bar, where the numbers are typed.
+    await pressInChrome(electronApp, '2');
+    await window.waitForTimeout(300);
+    expect(await selected()).toBe(2);
+
+    // The home page has nothing loaded, so no states: from the chrome, the numbers pick tabs.
+    await leaveTextBox();
+    await pressInChrome(electronApp, '2');
+    await expect.poll(selected).toBe(1);
+    await pressInChrome(electronApp, '1');
     await expect.poll(selected).toBe(0);
 
-    // From the chrome.
-    await pressInChrome(electronApp, 'F2');
+    // A page picked again starts unfocused: the numbers still work. Focused, they're not the app's.
+    await leaveTextBox();
+    await setTabState(electronApp, window, 'focused');
+    await leaveTextBox();
+    await pressInChrome(electronApp, '2');
+    await window.waitForTimeout(300);
+    expect(await selected()).toBe(0);
+    await setTabState(electronApp, window, 'unfocused');
+    await leaveTextBox();
+    await pressInChrome(electronApp, '2');
     await expect.poll(selected).toBe(1);
 
-    await pressInChrome(electronApp, 'F7');
+    await pressInChrome(electronApp, '9');
     await window.waitForTimeout(300);
     expect(await selected()).toBe(1);
+  });
+
+  test('the F-keys no longer pick tabs', async ({ electronApp, window }) => {
+    const tabs = window.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab');
+    await window.evaluate(() => window.portalogia.createTab());
+    await expect(tabs).toHaveCount(2);
+    await pressInTab(electronApp, 'portalogia://home', 'F1');
+    await pressInChrome(electronApp, 'F1');
+    await window.waitForTimeout(300);
+    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
   });
 });

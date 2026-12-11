@@ -7,14 +7,17 @@ import { useEffect, useRef, useState } from 'react';
 import type { PageStats } from '@shared/ipc-contract';
 import { formatPointerPosition } from '../../hooks/usePointerPosition';
 import { formatScrollExtent, SCROLL_EXTENT_TITLE } from '../../hooks/useScrollExtent';
-import { FocusHint, PAGE_UNFOCUS_KEYS } from '../FocusHint';
+import type { ContentState } from '@shared/tab-state';
+import { ContentStateBadge } from '../ContentStateBadge';
 import { StatusStrip } from '../StatusStrip';
 
 interface WebStatusBarProps {
   /** The page's stats, or `null` before it has counted (a page still loading). */
   readonly stats: PageStats | null;
-  /** Whether the page has the keyboard (`BrowserState.contentFocused`), for the focus hint at the bar's far right. */
-  readonly contentFocused: boolean;
+  /** How the page is held (`BrowserState.contentState`), for the badge at the bar's far right. */
+  readonly contentState: ContentState;
+  /** Whether the tab has the content states (`BrowserState.contentHasStates`): with none, no badge is shown. */
+  readonly contentHasStates: boolean;
 }
 
 /**
@@ -24,7 +27,7 @@ interface WebStatusBarProps {
  * chrome in the strip main keeps free below the page (`STATUS_BAR_HEIGHT_PX`),
  * from what the page itself counted (`tabStats.ts`).
  */
-export function WebStatusBar({ stats, contentFocused }: WebStatusBarProps) {
+export function WebStatusBar({ stats, contentState, contentHasStates }: WebStatusBarProps) {
   // The page stops reporting what's under the pointer once the pointer leaves it, which would take the bar's
   // "Hovering" item away just as the pointer reaches the bar to scroll to it. So while the pointer is on the bar,
   // the last element hovered in the page stays shown.
@@ -54,7 +57,7 @@ export function WebStatusBar({ stats, contentFocused }: WebStatusBarProps) {
           </span>
         </>
       }
-      hint={<FocusHint focused={contentFocused} unfocusKeys={PAGE_UNFOCUS_KEYS} />}
+      hint={contentHasStates ? <ContentStateBadge state={contentState} tooltip="chrome" /> : null}
       onHoverChange={(over) => setHeldHovered(over ? lastHoveredRef.current : null)}
     >
       <span className="web-status__item">{count(stats?.words, 'word', 'words')}</span>

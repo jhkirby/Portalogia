@@ -202,13 +202,9 @@ export function buildMenu(
         { type: 'separator' },
         {
           label: 'Bookmark Page',
-          accelerator: 'CmdOrCtrl+B',
-          click: () => {
-            const id = getActiveTabId();
-            if (id) {
-              getTabManager()?.toggleBookmark(id);
-            }
-          },
+          accelerator: 'CmdOrCtrl+Shift+B',
+          // As the bookmark star: the popup asks for the name first (or, if bookmarked already, it's taken off).
+          click: () => getTabManager()?.requestBookmarkPopup(),
         },
         {
           label: 'Export Page to PDF…',
@@ -242,7 +238,7 @@ export function buildMenu(
     },
     {
       // A note's formatting, while it's being edited (a no-op otherwise). Display only: the keys reach the note through
-      // `TabManager` (`toggleBookmark`'s Ctrl+B, `handleMarkdownFormatShortcut`…), so they stay free everywhere else.
+      // `TabManager` (the page's Ctrl+B, `handleMarkdownFormatShortcut`…), so they stay free everywhere else.
       label: 'Format',
       submenu: (
         [
@@ -392,23 +388,11 @@ export function buildMenu(
         },
         {
           label: 'Toggle Ad Blocker for This Site',
-          accelerator: 'CmdOrCtrl+Shift+B',
-          click: () => {
-            const state = getTabManager()?.getState();
-            const tab = state?.tabs.find((candidate) => candidate.id === state.activeTabId);
-            if (tab?.kind !== 'browser') {
-              return;
-            }
-            let host = '';
-            try {
-              host = new URL(tab.url).hostname;
-            } catch {
-              return;
-            }
-            if (host) {
-              adBlocker.setSiteAllowed(host, !adBlocker.getState().allowedSites.includes(host));
-            }
-          },
+          accelerator: 'CmdOrCtrl+Alt+A',
+          // Display only: Ctrl+Alt is AltGr on many layouts, so `TabManager.handleWindowShortcut` takes the key by its
+          // physical place instead.
+          registerAccelerator: false,
+          click: () => getTabManager()?.toggleAdBlockForActiveSite(),
         },
         {
           label: 'Find',
@@ -512,6 +496,9 @@ export function buildMenu(
         {
           label: 'Toggle Sidebar',
           accelerator: 'CmdOrCtrl+L',
+          // Display only: a focused tab's page keeps Ctrl+L, so `TabManager` takes it (`handleAppNavigationKey`), and
+          // only while the tab is unfocused or being edited.
+          registerAccelerator: false,
           click: () => getTabManager()?.toggleSidebar(),
         },
         { type: 'separator' },

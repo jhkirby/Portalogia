@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-10-29 */
+   Last Modified: 2026-12-10 */
 
 /* ── PDF VIEWER ───────────────────────────────────────────────────────── */
 /* `pdf.html`'s whole page — a PDF tab's own `WebContentsView` (see
@@ -134,20 +134,29 @@ body {
   border-radius: var(--size-content-frame-radius);
 }
 
-/* The page has the keyboard (`trackPageFocus`): the frame lights up in the accent, as a web page's does. */
+/* The frame's colour changes with the tab's state (below), easing between them. */
 .pdf-viewer__body {
   transition:
     border-color 160ms ease-out,
     box-shadow 160ms ease-out;
 }
 
-/* The pointer is over the PDF (`trackPageHover`): the frame glows softly — light in the dark theme, grey in the light. */
-.page-hovered:not(.page-focused) .pdf-viewer__body {
+/* No PDF open, so no states (`ContentState`; main leaves `data-content-state` off): the pointer over the page
+   (`trackPageHover`) makes the frame glow softly. The keyboard's accent, below, wins. */
+html:not([data-content-state]).page-hovered:not(.page-focused) .pdf-viewer__body {
   border-color: var(--color-frame-hover-border);
   box-shadow: 0 0 12px 1px var(--color-frame-hover-glow);
 }
 
-.page-focused .pdf-viewer__body {
+/* The tab is being edited (`ContentState`, kept on `<html>` by the preload): the frame shows white — light in the dark
+   theme, grey in the light — whether or not the page has the keyboard. */
+[data-content-state='editing'] .pdf-viewer__body {
+  border-color: var(--color-frame-hover-border);
+  box-shadow: 0 0 12px 1px var(--color-frame-hover-glow);
+}
+
+/* Focused, with the keyboard in the PDF: the frame lights up in the accent. */
+.page-focused:not([data-content-state='editing']) .pdf-viewer__body {
   border-color: var(--color-accent-text);
   /* A second pixel of accent just outside the frame, then a soft glow of it spreading out from the edges. */
   box-shadow:

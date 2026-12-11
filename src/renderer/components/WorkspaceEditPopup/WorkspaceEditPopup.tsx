@@ -1,13 +1,14 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-17
+// Last Modified: 2026-12-10
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { RGB } from '@shared/color';
 import { WORKSPACE_ICON_IDS } from '@shared/workspaceIcons';
 import type { WorkspaceState } from '@shared/tab-state';
 import { hexToRgb, rgbToHex } from '../../lib/color';
+import { ColorFields } from '../ColorFields';
 import { ColorWheel } from '../ColorWheel';
 import { WorkspaceIcon } from '../WorkspaceIcon';
 
@@ -22,6 +23,19 @@ interface WorkspaceEditPopupProps {
   readonly onClose: () => void;
 }
 
+/**
+ * The app's main color, the accent (`--color-accent-rgb`, set by `useAccentColor`), for Use Primary.
+ * @returns It, or `null` if it can't be read.
+ */
+function readAccent(): RGB | null {
+  const parts = getComputedStyle(document.documentElement).getPropertyValue('--color-accent-rgb').split(',').map(Number);
+  const [r, g, b] = parts;
+  if (parts.length !== 3 || r === undefined || g === undefined || b === undefined || parts.some((part) => !Number.isFinite(part))) {
+    return null;
+  }
+  return { r, g, b };
+}
+
 /** Shown in the icon list's tooltips: `'map-pin'` reads as "Map pin". */
 function iconLabel(id: string): string {
   const words = id.replace(/-/g, ' ');
@@ -31,7 +45,8 @@ function iconLabel(id: string): string {
 /**
  * The workspace editor, opened from a sidebar pill's pencil button (or
  * Ctrl+Shift+E for the active workspace): its name, a color wheel for the
- * icon's color, and a scrolling list of icons to pick from. Laid out and
+ * icon's color (with its R, G, B and hex boxes below, and Use Primary for the app's own accent), and a scrolling
+ * list of icons to pick from. Laid out and
  * layered like `BookmarkPopup`: it fills the tab area over a blurred still of
  * the page, since the tab's native view has come off the window. Like it, it
  * saves nothing until Save, so every other way out is a true cancel.
@@ -149,10 +164,22 @@ export function WorkspaceEditPopup({ workspace, previewImage, onSave, onClose }:
         </div>
 
         <ColorWheel value={color} onChange={(next) => setColor(next)} />
+        <ColorFields value={color} onChange={(next) => setColor(next)} />
 
-        <div className="bookmark-popup__actions">
-          <button type="button" className="bookmark-popup__cancel hover-grow" onClick={onClose}>
-            Cancel
+        {/* No Cancel: the × above is the way out without saving. */}
+        <div className="bookmark-popup__actions workspace-editor__actions">
+          <button
+            type="button"
+            className="bookmark-popup__cancel hover-grow"
+            onClick={() => {
+              const accent = readAccent();
+              if (accent) {
+                setColor(accent);
+              }
+            }}
+            title="The app's main color"
+          >
+            Use Primary
           </button>
           <button type="button" className="bookmark-popup__save" onClick={handleSave} disabled={!canSave}>
             Save

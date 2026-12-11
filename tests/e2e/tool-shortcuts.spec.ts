@@ -1,13 +1,14 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-12
+// Last Modified: 2026-12-10
 
-import { test, expect, openInActiveTab, pressInChrome, pressInTab } from './fixtures';
+import { test, expect, openInActiveTab, pressInChrome, pressInTab, setTabState } from './fixtures';
 
 test.describe('tool shortcuts', () => {
-  test('a tool shortcut works from the chrome', async ({ electronApp, window, server }) => {
+  test('a tool shortcut works from the chrome while the tab is being edited', async ({ electronApp, window, server }) => {
     await openInActiveTab(electronApp, window, server.url('/editor'));
+    await setTabState(electronApp, window, 'editing');
     await pressInChrome(electronApp, 'Control+j');
     await expect(window.getByRole('button', { name: 'Turn off highlighter' })).toHaveAttribute('aria-pressed', 'true');
   });
@@ -39,13 +40,18 @@ test.describe('tool shortcuts', () => {
     await expect(window.getByRole('button', { name: /^Select:/ })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('app shortcuts that are not tools still work with the keyboard in the page', async ({
+  test('focused, the page keeps Ctrl+L; being edited, it shows or hides the sidebar from the page', async ({
     electronApp,
     window,
     server,
   }) => {
     const page = await openInActiveTab(electronApp, window, server.url('/editor'));
     await page.locator('body').click({ position: { x: 600, y: 300 } });
+    await pressInTab(electronApp, '/editor', 'Control+l');
+    await window.waitForTimeout(300);
+    await expect(window.locator('.sidebar--hidden')).toHaveCount(0);
+
+    await setTabState(electronApp, window, 'editing');
     await pressInTab(electronApp, '/editor', 'Control+l');
     await expect(window.locator('.sidebar--hidden')).toHaveCount(1);
   });

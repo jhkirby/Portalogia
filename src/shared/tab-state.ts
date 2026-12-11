@@ -110,6 +110,21 @@ export interface PdfTabState {
 export type PointerMode = 'pan' | 'select';
 
 /**
+ * How the user holds the active tab's page (a web page, PDF, note or terminal):
+ * - `'unfocused'`: the page is a still picture, blurred, that takes no input. The app's keys (tabs, workspaces, the
+ *   sidebars, the number keys) and the Tools sidebar's Page section work. A tab selected again starts here.
+ * - `'focused'`: the page is used as itself, with Pan, Select and its own keys; the annotation tools and the laser
+ *   pointer are off. A newly opened tab starts here.
+ * - `'editing'`: as focused, with the annotation tools and the laser pointer too, and the app's keys; its frame shows
+ *   white.
+ * Unfocused: Escape → focused, Shift+Escape → editing. Focused or editing: Shift+Escape → unfocused.
+ * A tab with nothing loaded (the home page, a note or PDF tab with no file) has no states: its page is simply used,
+ * the keyboard going in with a click on it and out with a click on the chrome (or Shift+Escape), as History's does.
+ * Once something loads in it, it's focused.
+ */
+export type ContentState = 'unfocused' | 'focused' | 'editing';
+
+/**
  * The browsing history: a table of the pages reached, rendered in its own
  * `WebContentsView` (`history.html`) — see `TabManager.createHistoryTab` and
  * `HistoryController`. No URL, favicon, or navigation state applies.
@@ -285,6 +300,13 @@ export interface BrowserState {
    * chrome, and Escape in the chrome hands it to the page again.
    */
   readonly contentFocused: boolean;
+  /** How the active tab's page is held — see `ContentState`. `'focused'` for a tab with no states (History…). */
+  readonly contentState: ContentState;
+  /**
+   * Whether the active tab has the content states (`ContentState`): a web page, PDF, note or terminal with something
+   * loaded. Without them its stat bar shows no state, and `contentState` is `'focused'`.
+   */
+  readonly contentHasStates: boolean;
   /** Whether the workspace sidebar is currently shown (toggled via Ctrl+L). */
   readonly sidebarVisible: boolean;
   /** Whether the Tools sidebar on the right is shown in full, rather than as a rail of its tools' icons. */

@@ -81,6 +81,7 @@ import { LOCAL_PAGE_EXTENSIONS, localPageUrl } from './localPage';
 import type {
   BrowserState,
   BrowserTabState,
+  ContentState,
   MarkdownDisplay,
   PointerMode,
   SplitViewState,
@@ -129,7 +130,7 @@ import type { RecentSearchStore } from '../search/RecentSearchStore';
 import type { AdBlocker } from '../adblock/AdBlocker';
 import { editableKindOf, hasEditableFocus } from './editableFocus';
 import { isTextEditingChord, type TextBoxContext } from './textEditingChords';
-import { isToolShortcut, markdownFormatShortcut, pointerModeShortcut, tabJumpIndex } from './toolShortcuts';
+import { isToolShortcut, markdownFormatShortcut, pointerModeShortcut, tabNumberIndex } from './toolShortcuts';
 import { FindOverlay } from './FindOverlay';
 import type { SiteTraceService } from './SiteTraceService';
 import { TraceOverlay } from './TraceOverlay';
@@ -145,6 +146,7 @@ import type { SessionContents, SessionStore, SidebarLayout } from './SessionStor
 import type { SharedTabRegistry } from './SharedTabRegistry';
 import { SuggestionsOverlay } from './SuggestionsOverlay';
 import { ContentSnapshot } from './ContentSnapshot';
+import { UnfocusCover } from './UnfocusCover';
 import { TooltipOverlay } from './TooltipOverlay';
 import type { TerminalManager } from '../terminal/TerminalManager';
 import { cursorWarper } from '../platform/CursorWarper';
@@ -239,11 +241,6 @@ const pdfBacklinkPaths = new Map<string, readonly string[]>();
 
 /** The notes open in Markdown tabs, by tab id. Module-level for the same reason as `pdfFilePaths`: a tab can move between windows' managers. */
 const markdownDocuments = new MarkdownDocuments();
-
-/** F1, F2 or F3 alone, pressed: on the search results page, its three categories (see `wireSharedInputHandling`). */
-function isSearchCategoryKey(input: Electron.Input): boolean {
-  return input.type === 'keyDown' && tabJumpIndex(input) !== null && ['F1', 'F2', 'F3'].includes(input.code);
-}
 
 /** How many recent searches Search mode's dropdown offers. */
 const RECENT_SEARCH_SUGGESTIONS = 10;
@@ -473,6 +470,20 @@ export class TabManager {
   private sidebarSliding = false;
   /** The picture of the pages the chrome slides with the sidebar, in their place (`slideSidebar`). */
   private readonly contentSnapshot: ContentSnapshot;
+  /** How the active tab's page is held (`ContentState`): set as each tab is shown, then by Escape, Shift+Escape and clicks. */
+  private contentState: ContentState = 'focused';
+  /** Set by a tab's creator just before it shows the new tab, which then starts focused rather than unfocused. */
+  private openingTab = false;
+  /** The blurred still an unfocused tab is shown as, drawn by the chrome (`UnfocusCover`). */
+  private readonly unfocusCover: UnfocusCover;
+  /** The tab whose view is hidden under the unfocused picture (or about to be), or `null`. */
+  private coveredTabId: string | null = null;
+  /** Bumped by each cover and uncover, so one that finishes late knows it has been overtaken. */
+  private coverToken = 0;
+  /** Whether the active tab had the content states when last looked at (`reconcileContentState`). */
+  private activeHadStates = false;
+  /** Waits to take the unfocused picture again once what's under it changed (`refreshCoverSoon`). */
+  private coverRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   /** The tab whose page is fullscreen (see `setHtmlFullScreen`), if any. */
   private htmlFullScreenTabId: string | null = null;
   /** Whether the window was already OS-fullscreen (Focus Mode) when a page went fullscreen, so leaving doesn't pull it out. */
@@ -646,6 +657,7 @@ export class TabManager {
     this.stopWatchingMarks = onAnnotationsChanged(() => this.emitState());
     this.secretPrompt = new SecretPromptOverlay(this.window, (answer) => this.secretsController.answer(answer));
     this.contentSnapshot = new ContentSnapshot(this.window);
+    this.unfocusCover = new UnfocusCover(this.window);
     this.findOverlay = new FindOverlay(this.window, {
       onInput: (query, options) => {
         this.findQuery = query;
@@ -739,7 +751,12 @@ export class TabManager {
     this.window.webContents.on('before-input-event', (event, input) => {
       // Alt held alone swaps the pointer for quick access; it takes no key, so everything below still sees them.
       this.handleQuickPointerKey(input);
-      if (this.handleReorderGestureInput(event, input, true) || this.handleWindowShortcut(event, input)) {
+      if (
+        this.handleContentStateKey(event, input) ||
+        this.handleReorderGestureInput(event, input, true) ||
+        this.handleWindowShortcut(event, input) ||
+        this.handleTabNumberShortcut(event, input)
+      ) {
         return;
       }
       // A text box in the chrome (the address bar, a name field) keeps every key it edits with; Escape leaves it.
@@ -953,6 +970,8 @@ export class TabManager {
       return this.getState();
     }
     const id = this.createBrowserTabState(url, workspaceId ?? this.activeWorkspaceId);
+    // A newly opened tab starts focused (`startContentState`).
+    this.openingTab = true;
     this.activateTab(id);
     return this.getState();
   }
@@ -1038,6 +1057,7 @@ export class TabManager {
         // first point that page is guaranteed ready to receive it.
         this.pushHighlighterStateTo(id);
         this.pushFocusModeTo(id);
+        this.pushContentStateTo(id);
         this.pushPointerModeTo(id);
       }
     });
@@ -1051,6 +1071,8 @@ export class TabManager {
       pointerMode: 'select',
       workspaceId: workspaceId ?? this.activeWorkspaceId,
     });
+    // A newly opened tab starts focused (`startContentState`).
+    this.openingTab = true;
     this.activateTab(id);
 
     const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
@@ -1110,6 +1132,7 @@ export class TabManager {
       this.pushCropStateTo(id);
       this.pushPointerModeTo(id);
       this.pushFocusModeTo(id);
+      this.pushContentStateTo(id);
       if (this.findOpen && id === this.activeTabId) {
         this.runFind();
       }
@@ -1141,6 +1164,8 @@ export class TabManager {
       pointerMode: 'pan',
       workspaceId: workspaceId ?? this.activeWorkspaceId,
     });
+    // A newly opened tab starts focused (`startContentState`).
+    this.openingTab = true;
     this.activateTab(id);
 
     const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
@@ -1217,6 +1242,7 @@ export class TabManager {
       this.pushMarkdownContentWidthTo(id);
       this.pushPointerModeTo(id);
       this.pushFocusModeTo(id);
+      this.pushContentStateTo(id);
       // A note opened before the page was up (a restored tab) is delivered now.
       this.pushMarkdownFile(id, 'open', '');
       if (this.findOpen && id === this.activeTabId) {
@@ -1246,6 +1272,8 @@ export class TabManager {
       pointerMode: 'select',
       workspaceId: workspaceId ?? this.activeWorkspaceId,
     });
+    // A newly opened tab starts focused (`startContentState`).
+    this.openingTab = true;
     this.activateTab(id);
 
     if (isDev) {
@@ -2936,6 +2964,10 @@ export class TabManager {
     if ((current.kind === 'pdf' || current.kind === 'markdown') && current.fileName === null) {
       return;
     }
+    // Pan and Select are for a page in use: not one held unfocused, which takes no input.
+    if (id === this.activeTabId && this.contentState === 'unfocused') {
+      return;
+    }
     this.turnOffPointerTools();
     if (current.pointerMode !== mode) {
       this.states.set(id, { ...current, pointerMode: mode });
@@ -2994,6 +3026,9 @@ export class TabManager {
       return;
     }
     if ((state.kind === 'pdf' || state.kind === 'markdown') && state.fileName === null) {
+      return;
+    }
+    if (this.contentState === 'unfocused') {
       return;
     }
     const tool = this.activePointerTool();
@@ -3796,6 +3831,9 @@ export class TabManager {
     if (owner && owner !== this) {
       return owner.closeTab(id, options);
     }
+    if (this.coveredTabId === id) {
+      this.dropCover();
+    }
     this.registry.mountOwners.delete(id);
     this.registry.zoomPercentByTabId.delete(id);
     this.highlighter.disposeTab(id);
@@ -3998,6 +4036,14 @@ export class TabManager {
       return this.getState();
     }
     const id = this.resolveViewForThisWindow(requestedId);
+    // Selecting the tab already in view leaves it as it is held; any other tab starts afresh (`startContentState`):
+    // focused if its creator just opened it, else unfocused. Read once, so no early return below leaves it set.
+    const opening = this.openingTab;
+    this.openingTab = false;
+    const switching = id !== this.activeTabId || opening;
+    if (id !== this.activeTabId) {
+      this.dropCover();
+    }
 
     // The save prompt belongs to the page it offers a login from: going to another tab lets it go.
     if (this.secretPrompt.tabId !== null && this.secretPrompt.tabId !== id) {
@@ -4013,7 +4059,11 @@ export class TabManager {
       // Either side of a split: it stays split, with this side the active one, shown without the keyboard like any
       // tab just selected.
       this.showWithoutKeyboard(id);
-      return this.focusSplitSide(id);
+      this.focusSplitSide(id);
+      if (switching) {
+        this.startContentState(id, opening);
+      }
+      return this.getState();
     }
     // A tab of the workspace's split pair, put away while another tab was shown: the split comes back, with this side
     // the active one.
@@ -4029,6 +4079,7 @@ export class TabManager {
       if (this.activeTabId !== id) {
         this.showWithoutKeyboard(id);
         this.focusSplitSide(id);
+        this.startContentState(id, opening);
       }
       return this.getState();
     }
@@ -4074,6 +4125,8 @@ export class TabManager {
         this.leavingTab = null;
       }
       this.registry.detachViewFromAllWindows(view);
+      // Left hidden under another window's (or an earlier) unfocused picture: shown, before it may be covered again.
+      view.setVisible(true);
       this.window.contentView.addChildView(view, 0);
       this.pushFocusModeTo(id);
       view.setBounds(this.computeMainBounds(this.targetLeftInset(), this.targetTopInset()));
@@ -4123,6 +4176,9 @@ export class TabManager {
       this.lastActiveTabIdByWorkspace.set(workspaceId, id);
     }
 
+    if (switching) {
+      this.startContentState(id, opening);
+    }
     this.emitState();
     return this.getState();
   }
@@ -4139,6 +4195,10 @@ export class TabManager {
    * @param id The tab being taken over by a different window.
    */
   public releaseTab(id: string): void {
+    // Another window takes it: its page must come out from under this window's picture.
+    if (this.coveredTabId === id) {
+      this.dropCover();
+    }
     if (this.splitView && this.splitOtherTabId() === id) {
       const view = this.views.get(id);
       if (view) {
@@ -4268,6 +4328,23 @@ export class TabManager {
   public setSearchEngine(engine: SearchEngine): BrowserState {
     this.searchService.setEngine(engine);
     return this.getState();
+  }
+
+  /** Turns the ad blocker off or back on for the active web page's site (Ctrl+Alt+A). A no-op on any other tab. */
+  public toggleAdBlockForActiveSite(): void {
+    const state = this.activeTabId ? this.states.get(this.activeTabId) : undefined;
+    if (state?.kind !== 'browser') {
+      return;
+    }
+    let host = '';
+    try {
+      host = new URL(state.url).hostname;
+    } catch {
+      return;
+    }
+    if (host) {
+      this.adBlocker.setSiteAllowed(host, !this.adBlocker.getState().allowedSites.includes(host));
+    }
   }
 
   /** Turns the toolbar's Search with Google button on or off (Ctrl+Alt+G). */
@@ -5487,18 +5564,24 @@ export class TabManager {
   }
 
   /**
+   * Ctrl+Shift+B (Bookmark Page), from the menu or a page: the chrome presses the active tab's bookmark star, which
+   * opens the popup to name the bookmark first — or, for a page or file bookmarked already, takes it off.
+   */
+  public requestBookmarkPopup(): void {
+    if (!this.window.isDestroyed() && !this.window.webContents.isDestroyed()) {
+      this.window.webContents.send(IpcChannel.UiBookmarkShortcut);
+    }
+  }
+
+  /**
    * Bookmarks the given tab's current page, or un-bookmarks it if it's
-   * already saved. A no-op if the tab doesn't exist (e.g. a stale
-   * accelerator firing after the tab closed), or if it's showing the blank
-   * default page (`HOME_URL`), which can't be bookmarked.
+   * already saved, at once with no name asked for. A no-op if the tab doesn't
+   * exist, or if it's showing the blank default page (`HOME_URL`), which can't
+   * be bookmarked.
    * @param id The tab whose page to bookmark or un-bookmark.
    * @returns The full browser state after the change.
    */
   public toggleBookmark(id: string): BrowserState {
-    // While a note is being edited Ctrl+B is Bold, as in any editor.
-    if (this.formatMarkdown(id, 'bold')) {
-      return this.getState();
-    }
     const state = this.states.get(id);
     if (state?.kind === 'pdf') {
       // A PDF is bookmarked by its path on disk, and only once a file is open.
@@ -5778,6 +5861,11 @@ export class TabManager {
       return this.getState();
     }
     const previousTabId = this.activeTabId;
+    // The side left comes out from under its unfocused picture; the side taken is set up by the caller.
+    this.dropCover();
+    if (previousTabId) {
+      this.pushContentStateTo(previousTabId);
+    }
     this.activeTabId = id;
     // The side left keeps none of the tools on: they're the active side's.
     if (previousTabId) {
@@ -6161,6 +6249,10 @@ export class TabManager {
     const active = this.activeTabId ? this.states.get(this.activeTabId) : undefined;
     // The trace view covers the page: nothing on it to point at or mark until it closes.
     if (!active || (active.kind === 'browser' && active.isTraceOpen)) {
+      return false;
+    }
+    // The annotation tools and the laser pointer are the editing state's (`ContentState`).
+    if (this.contentState !== 'editing') {
       return false;
     }
     if (tool === 'laser') {
@@ -7204,6 +7296,7 @@ export class TabManager {
         setTimeout(step, 16);
       } else {
         this.isAnimatingBounds = false;
+        this.moveUnfocusCover();
       }
     };
     step();
@@ -7354,18 +7447,22 @@ export class TabManager {
   }
 
   /**
-   * F1 to F7: the first to the seventh tab of the workspace, as this
-   * window's tab bar lists them (a number past the last tab does nothing).
-   * Handled with the window's own keys, ahead of everything else, so it works
-   * from the chrome and from any tab, a terminal or a text box included —
-   * none of them gives Ctrl+digit a meaning.
+   * The number keys 1 to 9, in the chrome while the active tab is held unfocused: the first to the ninth tab of the
+   * workspace, as this window's tab bar lists them (a number past the last tab does nothing). Not while a text box
+   * in the chrome has the caret, which types them.
    * @param event The input event, so a handled key can `preventDefault`.
    * @param input Electron's parsed key info.
    * @returns Whether the key was one of them and was handled.
    */
-  private handleTabJumpShortcut(event: Electron.Event, input: Electron.Input): boolean {
-    const index = input.type === 'keyDown' ? tabJumpIndex(input) : null;
-    if (index === null) {
+  private handleTabNumberShortcut(event: Electron.Event, input: Electron.Input): boolean {
+    const index = input.type === 'keyDown' ? tabNumberIndex(input) : null;
+    if (
+      index === null ||
+      !this.activeTabId ||
+      // Unfocused, or a tab with nothing loaded (no states) while the keyboard is in the chrome.
+      (this.hasContentStates(this.activeTabId) && this.contentState !== 'unfocused') ||
+      hasEditableFocus(this.window.webContents.id)
+    ) {
       return false;
     }
     event.preventDefault();
@@ -7377,21 +7474,45 @@ export class TabManager {
   }
 
   /**
+   * Shift+Escape in the chrome: the active tab steps through its states (`stepContentStateBack`) — unfocused to
+   * editing, focused or editing back to unfocused. From a page, its own input handling does the same.
+   * @param event The input event, so a handled key can `preventDefault`.
+   * @param input Electron's parsed key info.
+   * @returns Whether the key was taken.
+   */
+  private handleContentStateKey(event: Electron.Event, input: Electron.Input): boolean {
+    if (
+      input.type !== 'keyDown' ||
+      input.key !== 'Escape' ||
+      !input.shift ||
+      input.control ||
+      input.meta ||
+      input.alt
+    ) {
+      return false;
+    }
+    if (!this.activeTabId || !this.hasContentStates(this.activeTabId)) {
+      return false;
+    }
+    event.preventDefault();
+    if (!input.isAutoRepeat) {
+      this.stepContentStateBack();
+    }
+    return true;
+  }
+
+  /**
    * The Window menu's keyboard commands for this window: Ctrl+Alt+M minimizes it and
-   * Ctrl+Alt+Enter maximizes or restores it. Ctrl+Alt+S (split screen), Ctrl+Alt+T (site tracing) and Ctrl+Alt+G
-   * (Search with Google) ride along. Also handled here, on the tab's own input,
+   * Ctrl+Alt+Enter maximizes or restores it. Ctrl+Alt+S (split screen), Ctrl+Alt+T (site tracing), Ctrl+Alt+G
+   * (Search with Google) and Ctrl+Alt+A (the ad blocker for the site) ride along. Also handled here, on the tab's own input,
    * because menu accelerators are unreliable while a tab's view holds the keyboard (see
    * `wireSharedInputHandling`). Matched by physical key (`code`), since on Windows
    * Ctrl+Alt is AltGr and can turn `key` into another character.
-   * F1–F7 (`handleTabJumpShortcut`) ride along, from the chrome and from a tab's page alike.
    * @param event The input event, so a handled key can `preventDefault`.
    * @param input Electron's parsed key info.
    * @returns Whether the key was one of them and was handled.
    */
   private handleWindowShortcut(event: Electron.Event, input: Electron.Input): boolean {
-    if (this.handleTabJumpShortcut(event, input)) {
-      return true;
-    }
     // Ctrl+Shift+? (the ? key, Shift+/): the search bar, emptied, from anywhere. Matched by physical key, since
     // Shift turns `/` into `?` (or something else on another layout).
     if (
@@ -7429,7 +7550,7 @@ export class TabManager {
     if (input.type !== 'keyDown' || input.isAutoRepeat || !(input.control || input.meta) || !input.alt || input.shift) {
       return false;
     }
-    if (input.code !== 'KeyM' && input.code !== 'Enter' && input.code !== 'KeyS' && input.code !== 'KeyT' && input.code !== 'KeyG') {
+    if (!['KeyM', 'Enter', 'KeyS', 'KeyT', 'KeyG', 'KeyA'].includes(input.code)) {
       return false;
     }
     event.preventDefault();
@@ -7439,6 +7560,9 @@ export class TabManager {
     if (input.code === 'KeyG') {
       // The toolbar's Search with Google button.
       this.toggleSearchWithGoogle();
+    } else if (input.code === 'KeyA') {
+      // The ad blocker, for the active web page's site.
+      this.toggleAdBlockForActiveSite();
     } else if (input.code === 'KeyT') {
       // Site tracing over the active web page (a no-op on any other tab: see `toggleTrace`).
       if (this.activeTabId) {
@@ -7494,14 +7618,10 @@ export class TabManager {
     switch (key) {
       case 'arrowleft':
       case 'arrowright':
-        event.preventDefault();
-        this.cycleTab(key === 'arrowright' ? 1 : -1);
-        return true;
       case 'arrowup':
       case 'arrowdown':
-        event.preventDefault();
-        this.cycleWorkspace(key === 'arrowdown' ? 1 : -1);
-        return true;
+      case 'l':
+        return this.handleAppNavigationKey(event, key);
       case '/':
         event.preventDefault();
         // A held key repeats; only the first press counts.
@@ -7512,6 +7632,28 @@ export class TabManager {
       default:
         return false;
     }
+  }
+
+  /**
+   * The keys that move between tabs and workspaces and show or hide the sidebar — Ctrl+←/→ (tabs), Ctrl+↑/↓
+   * (workspaces) and Ctrl+L (the sidebar) — for an unfocused or editing tab. A focused tab's page keeps them.
+   * @param event The input event, so a handled key can `preventDefault`.
+   * @param key The key, lowercased (already known to be one of them, with Ctrl and nothing else).
+   * @returns Whether the key was taken.
+   */
+  private handleAppNavigationKey(event: Electron.Event, key: string): boolean {
+    if (this.appKeysHeldByPage()) {
+      return false;
+    }
+    event.preventDefault();
+    if (key === 'arrowleft' || key === 'arrowright') {
+      this.cycleTab(key === 'arrowright' ? 1 : -1);
+    } else if (key === 'arrowup' || key === 'arrowdown') {
+      this.cycleWorkspace(key === 'arrowdown' ? 1 : -1);
+    } else {
+      this.toggleSidebar();
+    }
+    return true;
   }
 
   /**
@@ -7761,6 +7903,16 @@ export class TabManager {
    * there's no specific control to focus afterward — a terminal tab has no
    * address bar — so this is just the bare `webContents.focus()` half.
    */
+  public leavePage(): void {
+    if (!this.stepContentStateBack()) {
+      this.focusChrome();
+    }
+  }
+
+  /**
+   * Hands native OS keyboard focus back to this window's own chrome — see `leavePage`, which steps the tab's state
+   * back as well; this is the bare hand-back, for a tab without states.
+   */
   public focusChrome(): void {
     // Given to the chrome on purpose (Shift+Escape, Ctrl+`): the tab is left without the keyboard.
     if (this.activeTabId) {
@@ -7789,7 +7941,8 @@ export class TabManager {
    * @param view Its view, just mounted.
    */
   private giveKeyboardAsLeft(id: string, view: WebContentsView): void {
-    if (pageHadKeyboard.get(id) === true) {
+    // An unfocused page is still a picture: the chrome keeps the keyboard.
+    if (pageHadKeyboard.get(id) === true && !(id === this.activeTabId && this.contentState === 'unfocused')) {
       view.webContents.focus();
     } else {
       this.window.webContents.focus();
@@ -7827,16 +7980,371 @@ export class TabManager {
   }
 
   /**
-   * Hands the keyboard to the active tab's own page — a web page, PDF, note or terminal — when Escape is pressed in
-   * the chrome with nothing there using it: the other half of Shift+Escape, which gives it back to the chrome. The page comes back with whatever it had focused (a text box keeps its caret).
+   * Escape pressed in the chrome with nothing there using it. An unfocused tab is focused (`setContentState`); a
+   * focused or editing one gets the keyboard back in its page (it was in the chrome: the address bar, a click on the
+   * sidebar). The page comes back with whatever it had focused (a text box keeps its caret).
    */
   public focusActiveContent(): void {
-    const kind = this.activeTabId ? this.states.get(this.activeTabId)?.kind : undefined;
-    const view = this.activeTabId ? this.views.get(this.activeTabId) : undefined;
-    if (!view || view.webContents.isDestroyed() || !(kind === 'browser' || kind === 'pdf' || kind === 'markdown' || kind === 'terminal')) {
+    const id = this.activeTabId;
+    const view = id ? this.views.get(id) : undefined;
+    if (!id || !view || view.webContents.isDestroyed()) {
+      return;
+    }
+    if (this.hasContentStates(id) && this.contentState === 'unfocused') {
+      this.setContentState('focused');
       return;
     }
     view.webContents.focus();
+  }
+
+  // ── Content states (unfocused, focused, editing) ─────────────────────
+
+  /**
+   * Whether a tab has the three content states: a web page, PDF, note or terminal. History, Bookmarks and Secrets
+   * pages don't, and act as focused.
+   * @param id The tab.
+   */
+  private hasContentStates(id: string): boolean {
+    const kind = this.states.get(id)?.kind;
+    const stateful = kind === 'browser' || kind === 'pdf' || kind === 'markdown' || kind === 'terminal';
+    // With nothing loaded there's nothing to hold three ways: the page is simply used (see `ContentState`).
+    return stateful && this.hasLoadedContent(id);
+  }
+
+  /**
+   * Whether a tab has something loaded: a web page other than home, a note or PDF with its file open, or a terminal.
+   * One that hasn't has no editing state, and its unfocused still isn't blurred.
+   * @param id The tab.
+   */
+  private hasLoadedContent(id: string): boolean {
+    const state = this.states.get(id);
+    switch (state?.kind) {
+      case 'terminal':
+        return true;
+      case 'browser':
+        return state.url !== HOME_URL;
+      case 'pdf':
+      case 'markdown':
+        return state.fileName !== null;
+      default:
+        return false;
+    }
+  }
+
+  /** Whether the active tab is held focused: the app's own keys for tabs, workspaces and the sidebars are the page's. */
+  private appKeysHeldByPage(): boolean {
+    return this.activeTabId !== null && this.hasContentStates(this.activeTabId) && this.contentState === 'focused';
+  }
+
+  /**
+   * Moves the active tab to a content state (see `ContentState`). Leaving editing turns the annotation tools and the
+   * laser pointer off; unfocused turns them all off, blurs the page into a still picture and keeps the keyboard in the
+   * chrome. Focused and editing bring the live page back and, with `giveKeyboard`, give it the keyboard.
+   * @param next The state to move to.
+   * @param options.giveKeyboard Whether a focused or editing page takes the keyboard (not for a tab just opened, whose
+   *   creator puts the keyboard where it wants it).
+   * @returns The full browser state after the change.
+   */
+  public setContentState(next: ContentState, options: { readonly giveKeyboard?: boolean } = {}): BrowserState {
+    const id = this.activeTabId;
+    if (!id || !this.hasContentStates(id)) {
+      return this.getState();
+    }
+    // A tab with nothing loaded has nothing to edit: only unfocused and focused.
+    if (next === 'editing' && !this.hasLoadedContent(id)) {
+      return this.getState();
+    }
+    const giveKeyboard = options.giveKeyboard ?? true;
+    this.contentState = next;
+    if (next !== 'editing') {
+      // The annotation tools and the laser pointer are editing's only.
+      this.turnOffPointerTools();
+    }
+    if (next === 'unfocused') {
+      this.coverTab(id);
+      if (!this.window.isDestroyed()) {
+        this.window.webContents.focus();
+      }
+    } else {
+      const view = this.views.get(id);
+      this.uncoverTab(() => {
+        if (giveKeyboard && this.activeTabId === id && view && !view.webContents.isDestroyed()) {
+          view.webContents.focus();
+        }
+      });
+    }
+    this.pushContentStateTo(id);
+    this.emitState();
+    return this.getState();
+  }
+
+  /**
+   * A press on an unfocused tab's picture in the chrome: a left click focuses the tab, a right click edits it.
+   * @param next Where the press takes it.
+   * @returns The full browser state after the change.
+   */
+  public setContentStateFromCover(next: 'focused' | 'editing'): BrowserState {
+    if (this.contentState !== 'unfocused') {
+      return this.getState();
+    }
+    return this.setContentState(next);
+  }
+
+  /**
+   * A search or address submitted in the address bar: the tab is focused, whatever its state (out of editing too),
+   * and its page takes the keyboard, for what was just asked for.
+   * @returns The full browser state after the change.
+   */
+  public focusAfterAddressSubmit(): BrowserState {
+    if (!this.activeTabId || !this.hasContentStates(this.activeTabId)) {
+      return this.getState();
+    }
+    return this.setContentState('focused');
+  }
+
+  /**
+   * Shift+Escape, from the chrome or the page: unfocused goes to editing, focused and editing back to unfocused.
+   * @returns Whether the active tab has the states (and so took the key).
+   */
+  private stepContentStateBack(): boolean {
+    if (!this.activeTabId || !this.hasContentStates(this.activeTabId)) {
+      return false;
+    }
+    // From unfocused, a tab with nothing loaded has nowhere to go (`setContentState` refuses editing).
+    this.setContentState(this.contentState === 'unfocused' ? 'editing' : 'unfocused');
+    return true;
+  }
+
+  /**
+   * Sets the state a tab starts in as it's shown: focused if it was just opened, unfocused if it was selected again.
+   * A tab with no states is left as it is.
+   * @param id The tab just shown.
+   * @param opening Whether its creator just opened it (`openingTab`).
+   */
+  private startContentState(id: string, opening: boolean): void {
+    this.activeHadStates = this.hasContentStates(id);
+    if (!this.activeHadStates) {
+      this.pushContentStateTo(id);
+      this.dropCover();
+      return;
+    }
+    this.setContentState(opening ? 'focused' : 'unfocused', { giveKeyboard: false });
+  }
+
+  /** The chrome has the unfocused picture on screen (`UnfocusCoverShown`). */
+  public unfocusCoverShown(id: number): void {
+    this.unfocusCover.shown(id);
+  }
+
+  /**
+   * Puts the unfocused picture up over a tab's page, then hides the page under it.
+   * @param id The tab, on show.
+   */
+  private coverTab(id: string): void {
+    if (this.coveredTabId === id) {
+      return;
+    }
+    this.dropCover();
+    const view = this.views.get(id);
+    const geometry = this.coverGeometry(id);
+    if (!view || !geometry || view.webContents.isDestroyed()) {
+      return;
+    }
+    this.coveredTabId = id;
+    const token = ++this.coverToken;
+    const cover = this.unfocusCover.cover(
+      view,
+      geometry.crop,
+      geometry.insets,
+      geometry.radius,
+      geometry.bordered,
+      () => token === this.coverToken && this.coveredTabId === id,
+    );
+    void cover.then((shown) => {
+      if (token !== this.coverToken || this.coveredTabId !== id) {
+        return;
+      }
+      if (shown && !view.webContents.isDestroyed()) {
+        view.setVisible(false);
+        // Moved meanwhile (a resize while it was captured): the picture goes where the page is now.
+        this.moveUnfocusCover();
+      }
+    });
+  }
+
+  /**
+   * Brings a covered page back: the blur fades out of its picture, then the live page is shown over it.
+   * @param then Run once the page is live again (at once if nothing was covered).
+   */
+  private uncoverTab(then: () => void): void {
+    const id = this.coveredTabId;
+    if (id === null) {
+      then();
+      return;
+    }
+    this.coveredTabId = null;
+    const token = ++this.coverToken;
+    void this.unfocusCover.reveal().then(() => {
+      const view = this.views.get(id);
+      view?.setVisible(true);
+      if (token !== this.coverToken) {
+        return;
+      }
+      this.unfocusCover.clearSoon();
+      then();
+    });
+  }
+
+  /**
+   * What's under the unfocused picture changed — its page loaded again (Back, Forward, Reload from the chrome) — so
+   * the picture is taken again. Waits for things to settle.
+   * @param id The tab that changed.
+   */
+  private refreshCoverSoon(id: string): void {
+    if (this.coveredTabId !== id || this.coverRefreshTimer !== null) {
+      return;
+    }
+    this.coverRefreshTimer = setTimeout(() => {
+      this.coverRefreshTimer = null;
+      if (this.coveredTabId !== id || this.activeTabId !== id || this.contentState !== 'unfocused') {
+        return;
+      }
+      // The live page shows a moment, painting what it has now, before it's captured again.
+      this.dropCover();
+      setTimeout(() => {
+        if (this.coveredTabId === null && this.activeTabId === id && this.contentState === 'unfocused') {
+          this.coverTab(id);
+        }
+      }, 150);
+    }, 250);
+  }
+
+  /**
+   * Keeps the active tab's states to what it has, after any change: a tab that lost what it had loaded (gone home)
+   * can't be edited any more, and an unfocused one's picture is taken again when it gains or loses its content.
+   */
+  private reconcileContentState(): void {
+    const id = this.activeTabId;
+    if (!id) {
+      return;
+    }
+    const has = this.hasContentStates(id);
+    if (has === this.activeHadStates) {
+      return;
+    }
+    this.activeHadStates = has;
+    if (has) {
+      // Something loaded in it (a page from home, a file opened): it starts focused, its page in use.
+      this.contentState = 'focused';
+    } else {
+      // Gone back to nothing (home, the file closed): no states, so no picture and no tools of editing's.
+      this.dropCover();
+      this.turnOffPointerTools();
+    }
+    this.pushContentStateTo(id);
+  }
+
+  /** Takes the unfocused picture down at once and shows its page again: the tab is being left, closed or moved. */
+  private dropCover(): void {
+    if (this.coverRefreshTimer !== null) {
+      clearTimeout(this.coverRefreshTimer);
+      this.coverRefreshTimer = null;
+    }
+    const id = this.coveredTabId;
+    ++this.coverToken;
+    this.coveredTabId = null;
+    if (id !== null) {
+      this.views.get(id)?.setVisible(true);
+    }
+    this.unfocusCover.clear();
+  }
+
+  /** Moves the unfocused picture to where its page sits now (after a resize, or as a sidebar slides). */
+  private moveUnfocusCover(): void {
+    const geometry = this.coveredTabId ? this.coverGeometry(this.coveredTabId) : null;
+    if (geometry) {
+      this.unfocusCover.move(geometry.insets);
+    }
+  }
+
+  /**
+   * Where a tab's unfocused picture goes. A note's, PDF's or terminal's own stat bar is left out of it, and so is its
+   * frame and the margins around it: the chrome draws that bar instead, sharp (`ItemsStatusBar`), so it still reads
+   * while the page is blurred, and the page's frame shows round the picture as it is.
+   * @param id The tab, on show.
+   * @returns The part of the page to capture, where it sits in the chrome's tab area and its corner radius; `null`
+   *   with nothing to show.
+   */
+  private coverGeometry(
+    id: string,
+  ): {
+    crop: Rect;
+    insets: { left: number; top: number; right: number; bottom: number };
+    radius: number;
+    bordered: boolean;
+  } | null {
+    const view = this.views.get(id);
+    if (!view || this.window.isDestroyed()) {
+      return null;
+    }
+    const bounds = view.getBounds();
+    const kind = this.states.get(id)?.kind;
+    // In split screen and Focus Mode a page's own bar is already hidden (or never there).
+    const barHeight = kind !== 'browser' && !this.splitView && !this.focusMode ? STATUS_BAR_HEIGHT_PX : 0;
+    // A note, PDF or terminal draws its own frame inside its view, with the app's background showing in the margins
+    // around it: the picture is only what's inside the frame, so the blur never mixes that background in. (Split
+    // screen in Focus Mode draws no frames.) A web page's view already sits just inside the chrome's frame.
+    const selfFramed = kind !== 'browser' && !(this.focusMode && this.splitView);
+    const marginX = selfFramed
+      ? (this.splitView ? SPLIT_PAGE_MARGIN_PX : CONTENT_FRAME_INSET_X_PX) + CONTENT_FRAME_BORDER_PX
+      : 0;
+    const marginY = selfFramed ? CONTENT_FRAME_INSET_Y_PX + CONTENT_FRAME_BORDER_PX : 0;
+    const crop = {
+      x: marginX,
+      y: marginY,
+      width: bounds.width - 2 * marginX,
+      height: bounds.height - barHeight - 2 * marginY,
+    };
+    if (crop.width <= 0 || crop.height <= 0) {
+      return null;
+    }
+    const left = this.targetLeftInset();
+    const top = this.targetTopInset();
+    const [width = 0, windowHeight = 0] = this.window.getContentSize();
+    // A self-framed page's frame goes with it when it's hidden: the chrome draws its border round the picture, which
+    // takes in the border's width too.
+    const border = selfFramed ? CONTENT_FRAME_BORDER_PX : 0;
+    return {
+      crop,
+      insets: {
+        left: bounds.x + crop.x - border - left,
+        top: bounds.y + crop.y - border - top,
+        right: width - this.rightInsetNow - bounds.x - crop.x - crop.width - border,
+        bottom: windowHeight - bounds.y - crop.y - crop.height - border,
+      },
+      radius: selfFramed
+        ? CONTENT_FRAME_RADIUS_PX
+        : kind === 'browser' && this.framesActiveView()
+          ? CONTENT_FRAME_RADIUS_PX - CONTENT_FRAME_BORDER_PX
+          : 0,
+      bordered: selfFramed,
+    };
+  }
+
+  /**
+   * Tells a note's, PDF's or terminal's page how it's held now, for its stat bar's state and its frame. A web page's
+   * bar and frame are the chrome's, which hears it in `BrowserState`.
+   * @param id The tab.
+   */
+  private pushContentStateTo(id: string): void {
+    const kind = this.states.get(id)?.kind;
+    const view = this.views.get(id);
+    if ((kind !== 'pdf' && kind !== 'markdown' && kind !== 'terminal') || !view || view.webContents.isDestroyed()) {
+      return;
+    }
+    // `'none'`: nothing loaded, so no states (the page shows none).
+    const state = !this.hasContentStates(id) ? 'none' : id === this.activeTabId ? this.contentState : 'unfocused';
+    view.webContents.send(IpcChannel.TabContentState, state);
   }
 
   /**
@@ -7951,6 +8459,8 @@ export class TabManager {
       splitPair: this.pairByWorkspace.get(this.activeWorkspaceId) ?? null,
       focusMode: this.focusMode,
       contentFocused: this.isContentFocused(),
+      contentState: this.activeTabId && this.hasContentStates(this.activeTabId) ? this.contentState : 'focused',
+      contentHasStates: this.activeTabId !== null && this.hasContentStates(this.activeTabId),
       sidebarVisible: this.sidebarVisible,
       toolsSidebarVisible: this.toolsSidebarVisible,
       canRevert: this.canRevertActiveTab(),
@@ -8222,6 +8732,11 @@ export class TabManager {
    */
   private applyBounds(left: number, top: number): void {
     this.applyTabBounds(left, top);
+    // An unfocused tab's picture follows where its (hidden) page now sits. Not mid-slide: the picture is pinned to the
+    // tab area, which the chrome's own layout moves with the sidebar.
+    if (!this.isAnimatingBounds) {
+      this.moveUnfocusCover();
+    }
     // After the tabs' views have their bounds, the trace view takes its tab's.
     this.syncTraceOverlay();
   }
@@ -8275,6 +8790,7 @@ export class TabManager {
    */
   private emitState(): void {
     this.prunePairs();
+    this.reconcileContentState();
     this.syncTraceOverlay();
     this.registry.notifyAll();
   }
@@ -8417,6 +8933,8 @@ export class TabManager {
       beginLoad(wc.id, (percent, bytes) => this.patchState(id, { loadProgress: percent, loadBytes: bytes }));
     });
     wc.on('did-stop-loading', () => {
+      // Loaded under an unfocused tab's picture (the address bar, Home): the picture is taken again.
+      this.refreshCoverSoon(id);
       const bytes = endLoad(wc.id);
       if (!webLoad) {
         this.patchState(id, { isLoading: false, loadProgress: null, loadBytes: null, ...historyFlags() });
@@ -8589,8 +9107,23 @@ export class TabManager {
 
     // The page's keyboard focus, remembered for when its tab is next shown (`pageHadKeyboard`).
     wc.on('focus', () => {
-      // In split screen, the side the keyboard goes to becomes the active one (its tools shown, Find in it).
-      owningManager().focusSplitSide(id);
+      // In split screen, the side the keyboard goes to becomes the active one (its tools shown, Find in it), focused:
+      // it was clicked into.
+      const owner = owningManager();
+      const takesSide = owner.splitView !== null && owner.activeTabId !== id && owner.splitOtherTabId() === id;
+      owner.focusSplitSide(id);
+      if (takesSide && owner.activeTabId === id) {
+        owner.setContentState('focused', { giveKeyboard: false });
+      }
+      // An unfocused page is a picture: nothing may give it the keyboard (a page focusing itself, a tab switch).
+      if (owner.activeTabId === id && owner.contentState === 'unfocused') {
+        setImmediate(() => {
+          if (!wc.isDestroyed() && wc.isFocused() && !owner.window.isDestroyed()) {
+            owner.window.webContents.focus();
+          }
+        });
+        return;
+      }
       if (owningManager().keepKeyboardOffPage(wc)) {
         return;
       }
@@ -8619,12 +9152,6 @@ export class TabManager {
       // Alt held alone swaps the pointer for quick access (see `handleQuickPointerKey`); it takes no key.
       owner.handleQuickPointerKey(input);
 
-      // On the search results page F1–F3 pick Websites, Images and Videos (the page's own keys), in place of the
-      // tab jumps they are everywhere else.
-      if (isSearchPageUrl(wc.getURL()) && isSearchCategoryKey(input)) {
-        return;
-      }
-
       // Window shortcuts (Ctrl+Alt+M, Ctrl+Alt+Enter), ahead of everything else: a terminal returns early
       // on any Alt chord below, and a page could swallow them, so the Window menu's accelerators alone
       // never fired while a tab had the keyboard.
@@ -8643,7 +9170,7 @@ export class TabManager {
         // back. Plain Escape can't: it belongs to the shell (a vi-mode readline leaves insert mode with it).
         if (input.key.toLowerCase() === 'escape' && input.shift && !input.control && !input.meta && !input.alt) {
           event.preventDefault();
-          owner.focusChrome();
+          owner.leavePage();
           return;
         }
         // Checked before the `cmdOrCtrl` gate below, since Escape carries no
@@ -8674,7 +9201,7 @@ export class TabManager {
         // nothing else here runs while a terminal tab has the keyboard.
         if (!input.shift && input.key.toLowerCase() === '`') {
           event.preventDefault();
-          owner.focusChrome();
+          owner.leavePage();
           return;
         }
         // Find is taken here too, deliberately: a terminal has a buffer worth searching, and Ctrl+F is the
@@ -8743,13 +9270,30 @@ export class TabManager {
         if (kind === 'browser') {
           wc.send(IpcChannel.TabLeaveTextBox);
         }
-        owner.focusChrome();
+        owner.leavePage();
         return;
       }
+
+      // Editing: the app's keys work from the page too, while no text box has the caret (checked just below) — the
+      // tools' keys, and those that move between tabs and workspaces.
+      const editingHere = owner.activeTabId === id && owner.contentState === 'editing';
 
       // The caret is in a text box: every key it edits with stays with it, Escape included, so no shortcut below can
       // take one. Once out of the box (Shift+Escape, or a click elsewhere), they all work again.
       if (hasEditableFocus(wc.id) && isTextEditingChord(input, owner.textBoxContextOf(id, wc))) {
+        return;
+      }
+      if (editingHere && owner.handleToolShortcut(event, input, id)) {
+        return;
+      }
+      if (
+        editingHere &&
+        (input.control || input.meta) &&
+        !input.alt &&
+        !input.shift &&
+        ['arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(key) &&
+        owner.handleAppNavigationKey(event, key)
+      ) {
         return;
       }
 
@@ -8855,6 +9399,11 @@ export class TabManager {
             event.preventDefault();
             owner.duplicateTab(id);
             return;
+          case 'b':
+            // Same as buildMenu.ts's `CmdOrCtrl+Shift+B` ("Bookmark Page").
+            event.preventDefault();
+            owner.requestBookmarkPopup();
+            return;
           case 'p':
             // Same as buildMenu.ts's `CmdOrCtrl+Shift+P` ("New PDF Viewer").
             event.preventDefault();
@@ -8938,8 +9487,10 @@ export class TabManager {
           owner.restoreLastClosedTab();
           return;
         case 'b':
-          event.preventDefault();
-          owner.toggleBookmark(id);
+          // While a note is being edited Ctrl+B is Bold, as in any editor (bookmarking is Ctrl+Shift+B).
+          if (owner.formatMarkdown(id, 'bold')) {
+            event.preventDefault();
+          }
           return;
         case 'z':
           // Only intercepted while the highlighter or pen tool is on —
@@ -9001,15 +9552,15 @@ export class TabManager {
           owner.goHome(id);
           return;
         case 'l':
-          event.preventDefault();
-          owner.toggleSidebar();
+          // Focused, Ctrl+L is the page's own.
+          owner.handleAppNavigationKey(event, key);
           return;
         case '/':
           event.preventDefault();
           owner.requestFocusAddressBar();
           return;
-        // Ctrl+←/→/↑/↓ (tabs and workspaces) are left to the page: they move between tabs only from the chrome
-        // (`handleTextSensitiveShortcut`), once Shift+Escape has left the page. F1–F7 work from anywhere.
+        // Ctrl+←/→/↑/↓ (tabs and workspaces) are left to a focused page: they move between tabs from the chrome
+        // (`handleTextSensitiveShortcut`), or from an editing page (above).
         default:
           return;
       }

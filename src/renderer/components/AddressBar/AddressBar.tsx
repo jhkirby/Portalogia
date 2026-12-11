@@ -59,6 +59,15 @@ interface AddressBarProps {
   readonly searchesResetAt: number | null;
   /** Switches URL mode and Search mode (also Ctrl+Shift+L). */
   readonly onToggleAddressMode: () => void;
+  /**
+   * Whether Ctrl+/ puts the caret here; true by default. Off for the toolbar's bar in Focus Mode, where the bar is
+   * out of sight and the centered one (`FocusSearch`, App.tsx) takes the key instead.
+   */
+  readonly takesFocusShortcut?: boolean;
+  /** Puts the caret here as soon as it's shown: the centered bar, opened by the key. */
+  readonly autoFocus?: boolean;
+  /** Escape in the box, after it has put the address back: the centered bar closes. */
+  readonly onEscape?: () => void;
 }
 
 /** How long the "Not a URL" hint stays, unless the next keystroke clears it first. */
@@ -122,6 +131,9 @@ export function AddressBar({
   searchesExhausted,
   searchesResetAt,
   onToggleAddressMode,
+  takesFocusShortcut = true,
+  autoFocus = false,
+  onEscape,
 }: AddressBarProps) {
   const [draft, setDraft] = useState(url);
   // The "Not a URL" hint, after Enter on text that isn't an address in URL mode; `shakeKey` restarts the shake.
@@ -163,16 +175,23 @@ export function AddressBar({
   // which tab's WebContentsView currently has focus; `onFocus` below
   // already selects the text once it lands.
   // Ctrl+Shift+? empties it as well, for a new search.
-  useEffect(
-    () =>
-      window.portalogia.onFocusAddressBar((clear) => {
-        if (clear) {
-          setDraft('');
-        }
-        inputRef.current?.focus();
-      }),
-    [],
-  );
+  useEffect(() => {
+    if (!takesFocusShortcut) {
+      return undefined;
+    }
+    return window.portalogia.onFocusAddressBar((clear) => {
+      if (clear) {
+        setDraft('');
+      }
+      inputRef.current?.focus();
+    });
+  }, [takesFocusShortcut]);
+  // The centered bar: the caret goes straight in.
+  useEffect(() => {
+    if (autoFocus) {
+      inputRef.current?.focus();
+    }
+  }, [autoFocus]);
 
   const query = draft.trim().toLowerCase();
   // Search mode (or any bar once searches have run out, when text goes to Google): recent searches come first.
@@ -376,6 +395,7 @@ export function AddressBar({
     if (event.key === 'Escape') {
       setDraft(url);
       closeDropdown();
+      onEscape?.();
       return;
     }
     if (!isDropdownOpen) {

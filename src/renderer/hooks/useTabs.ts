@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-09
+// Last Modified: 2026-12-10
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_WORKSPACE_ID, ZOOM_PERCENT_DEFAULT } from '@shared/constants';
@@ -21,6 +21,8 @@ const EMPTY_STATE: BrowserState = {
   splitPair: null,
   focusMode: false,
   contentFocused: false,
+  contentState: 'focused',
+  contentHasStates: false,
   sidebarVisible: true,
   toolsSidebarVisible: true,
   canRevert: false,
@@ -407,6 +409,8 @@ export function useTabs() {
     secondaryTab,
     focusMode: state.focusMode,
     contentFocused: state.contentFocused,
+    contentState: state.contentState,
+    contentHasStates: state.contentHasStates,
     sidebarVisible: state.sidebarVisible,
     toolsSidebarVisible: state.toolsSidebarVisible,
     canRevert: state.canRevert,

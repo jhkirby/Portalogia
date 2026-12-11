@@ -4,7 +4,8 @@
 // Last Modified: 2026-12-10
 
 import type { ReactNode } from 'react';
-import { FocusHint } from '../FocusHint';
+import type { ContentState } from '@shared/tab-state';
+import { ContentStateBadge } from '../ContentStateBadge';
 import { StatusStrip } from '../StatusStrip';
 
 interface ItemsStatusBarProps {
@@ -12,20 +13,21 @@ interface ItemsStatusBarProps {
   readonly items: readonly string[] | null;
   /** What the bar describes, for assistive technology: "Note statistics". */
   readonly label: string;
-  /** Whether the tab's page has the keyboard (`BrowserState.contentFocused`), for the focus hint at the far right. */
-  readonly contentFocused: boolean;
-  /** The keys that give the keyboard back to the chrome from this kind of page. */
-  readonly unfocusKeys: string;
+  /** How the tab's page is held (`BrowserState.contentState`), for the badge at the far right. */
+  readonly contentState: ContentState;
+  /** Whether the tab has the content states (`BrowserState.contentHasStates`): with none, no badge is shown. */
+  readonly contentHasStates: boolean;
   /** How many of the first items stay put at the left (the pointer, and the scroll range where the page has one). */
   readonly pinnedCount: number;
 }
 
 /**
- * The bar along the window's bottom in split screen when the side used last is a note, PDF or terminal: that page's
- * own stat bar is hidden, and its items (`TabStatItems`) are shown here instead, the whole width across, in the web
- * page's bar's look (`WebStatusBar`).
+ * The chrome's bar for a note, PDF or terminal, standing in for the page's own: in split screen (where the side used
+ * last has its items here, the whole width across), and while the tab is unfocused (its page is hidden under a blurred
+ * still, `UnfocusCover`, and the bar stays sharp). Its items (`TabStatItems`) in the web page's bar's look
+ * (`WebStatusBar`).
  */
-export function ItemsStatusBar({ items, label, contentFocused, unfocusKeys, pinnedCount }: ItemsStatusBarProps) {
+export function ItemsStatusBar({ items, label, contentState, contentHasStates, pinnedCount }: ItemsStatusBarProps) {
   const shown = items ?? ['…'];
   // The bar's items keep their places as their numbers change: keyed by position.
   const itemAt = (item: string, index: number): ReactNode => (
@@ -41,7 +43,7 @@ export function ItemsStatusBar({ items, label, contentFocused, unfocusKeys, pinn
       className="web-status"
       label={label}
       pinned={shown.slice(0, pinnedCount).map(itemAt)}
-      hint={<FocusHint focused={contentFocused} unfocusKeys={unfocusKeys} />}
+      hint={contentHasStates ? <ContentStateBadge state={contentState} tooltip="chrome" /> : null}
     >
       {shown.slice(pinnedCount).map((item, index) => itemAt(item, index + pinnedCount))}
     </StatusStrip>

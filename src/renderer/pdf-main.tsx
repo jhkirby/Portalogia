@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-10
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -17,6 +17,7 @@ followSystemTheme();
 watchAccentColor();
 // The frame around the content lights up in the accent while this page has the keyboard.
 trackPageFocus();
+// The frame's hover glow, for a tab with nothing open (no states).
 trackPageHover();
 
 // Loaded once per PDF tab with its own `?id=` (see `TabManager.createPdfTab`).

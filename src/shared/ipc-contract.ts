@@ -16,7 +16,7 @@ import type {
 } from '@shared/search';
 import type { FindOptions } from '@shared/find';
 import type { MarkdownAnnotations, PdfAnnotations } from '@shared/ipc-schemas';
-import type { BookmarkState, BrowserState, MarkdownDisplay, PointerMode } from '@shared/tab-state';
+import type { BookmarkState, BrowserState, ContentState, MarkdownDisplay, PointerMode } from '@shared/tab-state';
 
 /**
  * Every IPC channel name in the app, enumerated once. Both main and
@@ -366,6 +366,15 @@ export const IpcChannel = {
   ToolsSidebarToggle: 'tools-sidebar:toggle',
   /** Chrome → main: Escape in the chrome, with nothing there using it — the active tab's page takes the keyboard. */
   TabsFocusContent: 'tabs:focus-content',
+  /** Chrome → main: a press on an unfocused tab's picture (a left click focuses it, a right click edits it), or the
+   * address bar submitted (the tab is focused, from any state). */
+  TabsSetContentState: 'tabs:set-content-state',
+  /** Main → a note's, PDF's or terminal's page: how it's held now (`ContentState`), for its stat bar and frame. */
+  TabContentState: 'tab:content-state',
+  /** Main → chrome: put up, move, fade or take down the blurred picture of an unfocused tab. */
+  UiUnfocusCover: 'ui:unfocus-cover',
+  /** Chrome → main: that picture is on screen, so the live page can be hidden under it. */
+  UnfocusCoverShown: 'unfocus-cover:shown',
   /** Main → chrome: put up (or take down) the picture of the tab's pages that slides with the sidebar. */
   UiContentSnapshot: 'ui:content-snapshot',
   /** Chrome → main: that picture is on screen, so the live pages can step away for the slide. */
@@ -449,6 +458,8 @@ export const IpcChannel = {
   SearchBookmarksChanged: 'search:bookmarks-changed',
   /** Main → chrome: open the bookmark popup for a search result. */
   UiOpenBookmarkPopup: 'ui:open-bookmark-popup',
+  /** Main → chrome: Ctrl+Shift+B, from the menu or a page — the chrome presses the active tab's bookmark star. */
+  UiBookmarkShortcut: 'ui:bookmark-shortcut',
   /** Results page → main (invoke): save an image, asking where. */
   SearchDownloadImage: 'search:download-image',
 } as const;
@@ -529,6 +540,33 @@ export type ContentSnapshotMessage =
       readonly radius: number;
       readonly pieces: readonly ContentSnapshotPiece[];
     }
+  | { readonly kind: 'clear'; readonly id: number };
+
+/** Main → chrome (`UiUnfocusCover`): the blurred picture an unfocused tab is shown as. */
+export type UnfocusCoverMessage =
+  | {
+      /** Put the picture up, sharp, then blur it in. */
+      readonly kind: 'show';
+      readonly id: number;
+      /** Where the page sits in the chrome's tab area. */
+      readonly insets: ContentSnapshotInsets;
+      /** The page's corner radius, in CSS pixels. */
+      readonly radius: number;
+      /**
+       * Whether to draw the frame's border around it: for a page that draws its own frame (a note, PDF, terminal),
+       * hidden with the page. The insets then take in the border too, and the radius is the frame's.
+       */
+      readonly bordered: boolean;
+      /** The picture as raw BGRA. */
+      readonly bitmap: Uint8Array;
+      readonly pixelWidth: number;
+      readonly pixelHeight: number;
+    }
+  /** The page moved (a resize, a sidebar): the picture follows. */
+  | { readonly kind: 'move'; readonly id: number; readonly insets: ContentSnapshotInsets }
+  /** The page is coming back: the blur fades out of the picture. */
+  | { readonly kind: 'reveal'; readonly id: number }
+  /** The live page is back over it: take it down. */
   | { readonly kind: 'clear'; readonly id: number };
 
 /** Pushed whenever the frameless window's maximized state changes, so `WindowControls` can swap its maximize/restore icon. */
@@ -971,6 +1009,12 @@ export interface PortalogiaApi {
   toggleToolsSidebar(): Promise<IpcResult<BrowserState>>;
   /** Hands the keyboard to the active tab's page (a web page, PDF, note or terminal): Escape pressed in the chrome. */
   focusContent(): Promise<IpcResult<null>>;
+  /**
+   * Moves the active tab to a state. From a press on its unfocused picture (`'cover'`, the default): a left click
+   * focuses it, a right click edits it, and only from unfocused. From the address bar (`'address-bar'`): a search or
+   * address submitted focuses the tab whatever its state, and gives its page the keyboard.
+   */
+  setContentState(state: ContentState, source?: 'cover' | 'address-bar'): Promise<IpcResult<BrowserState>>;
 
   setFocusMode(enabled: boolean): Promise<IpcResult<BrowserState>>;
 
@@ -1087,12 +1131,20 @@ export interface PortalogiaApi {
   /** Tells main the snapshot `id` is on screen. */
   reportContentSnapshotShown(id: number): void;
 
+  /** Subscribes to main's requests to put up, move, fade or take down an unfocused tab's blurred picture. */
+  onUnfocusCover(listener: (message: UnfocusCoverMessage) => void): () => void;
+  /** Tells main the unfocused picture `id` is on screen. */
+  reportUnfocusCoverShown(id: number): void;
+
   /** Subscribes to the menu/accelerator-driven request to open the tab search overlay. */
   onOpenTabSearch(listener: () => void): () => void;
 
   /** Subscribes to the menu/accelerator-driven request (Ctrl+/) to focus the address bar. */
   onFocusAddressBar(listener: (clear: boolean) => void): () => void;
   /** A results page's star asked to bookmark a result: the bookmark popup opens over its tab with this name and address. */
+  /** Subscribes to Ctrl+Shift+B (Bookmark Page): the active tab's star is pressed, the popup asking for the name. */
+  onBookmarkShortcut(listener: () => void): () => void;
+
   onOpenBookmarkPopup(listener: (request: { readonly tabId: string; readonly title: string; readonly url: string }) => void): () => void;
   /** Pushed as the pointer comes onto or leaves the tab row (main watches it: the row's empty space is the OS drag region). */
   onTitlebarPointer(listener: (inside: boolean) => void): () => void;

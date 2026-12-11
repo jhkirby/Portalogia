@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-21
+// Last Modified: 2026-12-10
 
 import { contextBridge, ipcRenderer } from 'electron';
 import type { MarkdownAnnotations } from '@shared/ipc-schemas';
@@ -186,6 +186,20 @@ ipcRenderer.on('tab:pointer-position', (_event, point: { x: number; y: number } 
   window.dispatchEvent(
     point ? new MouseEvent('portalogia-pointer', { clientX: point.x, clientY: point.y }) : new Event('portalogia-pointer-leave'),
   );
+});
+
+// How the tab is held (main's `ContentState`): kept on `<html>` for the stat bar's badge and the frame's look
+// (`usePageContentState`), with an event to say it changed. Same as the other page preloads (no shared modules).
+ipcRenderer.on('tab:content-state', (_event, state: unknown) => {
+  if (state === 'unfocused' || state === 'focused' || state === 'editing') {
+    document.documentElement.dataset.contentState = state;
+  } else if (state === 'none') {
+    // Nothing loaded in it: no states at all.
+    delete document.documentElement.dataset.contentState;
+  } else {
+    return;
+  }
+  window.dispatchEvent(new Event('portalogia-content-state'));
 });
 
 // Whether the window is in Focus Mode: the stat bar hides with the chrome. Kept, so a listener added later hears it.

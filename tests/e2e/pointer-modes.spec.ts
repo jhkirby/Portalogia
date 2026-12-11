@@ -1,13 +1,13 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-10
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
-import { test, expect, openInActiveTab, openNote, pressInTab } from './fixtures';
+import { test, expect, openInActiveTab, openNote, pressInTab, setTabState } from './fixtures';
 
 /**
  * Presses at one point of a page, drags to another in small steps, and lets go — away from every edge, so the pan
@@ -82,6 +82,8 @@ test.describe('pointer modes on a web page', () => {
     server,
   }) => {
     const page = await openInActiveTab(electronApp, window, server.url('/tall'));
+    // The pen is the editing state's.
+    await setTabState(electronApp, window, 'editing');
     await panButton(window).click();
     await window.getByRole('button', { name: 'Turn on pen' }).click();
     // Neither mode is shown pressed while a tool has the pointer, and the hand is gone from the page.

@@ -15,7 +15,7 @@ import { followSystemTheme } from './lib/themeFade';
 followSystemTheme();
 
 // Same reasoning as `followSystemTheme` above, but for the accent color
-// (`.color-picker__field:focus-within`'s border) — see
+// (`.color-fields__field:focus-within`'s border) — see
 // `watchAccentColor`'s own doc comment. Everything else this page draws
 // from the *current* accent (the square's gradient, the ring's thumb)
 // comes from `ColorPickerOverlayView`'s own `onSync` payload instead,

@@ -1,13 +1,13 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-12
+// Last Modified: 2026-12-10
 
 import { test, expect } from '@playwright/test';
 import {
   isToolShortcut,
   pointerModeShortcut,
-  tabJumpIndex,
+  tabNumberIndex,
   type PhysicalKeyChord,
 } from '../../src/main/browser/toolShortcuts';
 
@@ -75,18 +75,19 @@ test.describe('pointerModeShortcut', () => {
   });
 });
 
-test.describe('tabJumpIndex', () => {
-  test('F1 to F7 pick the first to the seventh tab', () => {
-    for (let n = 1; n <= 7; n += 1) {
-      expect(tabJumpIndex(chord(`F${n}`, `F${n}`))).toBe(n - 1);
+test.describe('tabNumberIndex', () => {
+  test('1 to 9, on the number row or the keypad, pick the first to the ninth tab', () => {
+    for (let n = 1; n <= 9; n += 1) {
+      expect(tabNumberIndex(chord(`${n}`, `Digit${n}`))).toBe(n - 1);
+      expect(tabNumberIndex(chord(`${n}`, `Numpad${n}`))).toBe(n - 1);
     }
   });
 
-  test('only the bare key counts; F8 and digits are nothing', () => {
-    expect(tabJumpIndex(chord('F8', 'F8'))).toBeNull();
-    expect(tabJumpIndex(chord('1', 'Digit1', 'control'))).toBeNull();
-    expect(tabJumpIndex(chord('F1', 'F1', 'control'))).toBeNull();
-    expect(tabJumpIndex(chord('F1', 'F1', 'shift'))).toBeNull();
-    expect(tabJumpIndex(chord('F1', 'F1', 'alt'))).toBeNull();
+  test('only the bare key counts; 0 and the F-keys are nothing', () => {
+    expect(tabNumberIndex(chord('0', 'Digit0'))).toBeNull();
+    expect(tabNumberIndex(chord('F1', 'F1'))).toBeNull();
+    expect(tabNumberIndex(chord('1', 'Digit1', 'control'))).toBeNull();
+    expect(tabNumberIndex(chord('!', 'Digit1', 'shift'))).toBeNull();
+    expect(tabNumberIndex(chord('1', 'Digit1', 'alt'))).toBeNull();
   });
 });

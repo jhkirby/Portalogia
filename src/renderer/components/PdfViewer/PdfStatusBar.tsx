@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { formatPointerPosition, usePointerPosition } from '../../hooks/usePointerPosition';
 import { formatScrollExtent, SCROLL_EXTENT_TITLE, useScrollExtent } from '../../hooks/useScrollExtent';
-import { FocusHint, PAGE_UNFOCUS_KEYS, usePageHasFocus } from '../FocusHint';
+import { ContentStateBadge, usePageContentState } from '../ContentStateBadge';
 import { StatusStrip } from '../StatusStrip';
 
 /** The document's text and links, counted once it has loaded; `null` while still counting. */
@@ -42,7 +42,7 @@ export function PdfStatusBar({ page, pageCount, stats, bytes, selection, onGoToP
   // Measured in the framed document, as a web page's is in its own view: blank over the background around it.
   const pointer = usePointerPosition('.pdf-viewer__body');
   const scrollExtent = useScrollExtent('.pdf-viewer__body');
-  const pageFocused = usePageHasFocus();
+  const contentState = usePageContentState();
   const count = (value: number): string => value.toLocaleString();
   const counted = (value: number | undefined, one: string, many: string): string =>
     value === undefined ? `… ${many}` : `${count(value)} ${value === 1 ? one : many}`;
@@ -61,7 +61,7 @@ export function PdfStatusBar({ page, pageCount, stats, bytes, selection, onGoToP
           </span>
         </>
       }
-      hint={<FocusHint focused={pageFocused} unfocusKeys={PAGE_UNFOCUS_KEYS} />}
+      hint={contentState ? <ContentStateBadge state={contentState} tooltip="native" /> : null}
     >
       <span className="pdf-status__item">
         <input
