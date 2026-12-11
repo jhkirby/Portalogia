@@ -159,7 +159,7 @@ export function PageActions({
         onClick={onToggleSearchWithGoogle}
         aria-pressed={searchWithGoogle}
         aria-label="Search with Google"
-        data-tooltip={searchWithGoogle ? 'Search with Google: on' : 'Search with Google: off'}
+        data-tooltip={`Search with Google: ${searchWithGoogle ? 'on' : 'off'} (${formatShortcut('Alt+G')})`}
       >
         <GoogleIcon />
       </button>

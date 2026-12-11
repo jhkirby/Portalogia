@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-09
+// Last Modified: 2026-12-10
 
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -828,9 +828,9 @@ export class TabManager {
         tab.kind === 'terminal'
           ? this.createTerminalTab(workspaceId)
           : tab.kind === 'pdf'
-            ? this.createPdfTab(workspaceId)
+            ? this.createPdfTab(workspaceId, tab.url === '' ? undefined : tab.url)
             : tab.kind === 'markdown'
-              ? this.createMarkdownTab(workspaceId, tab.url === '' ? undefined : tab.url)
+              ? this.createMarkdownTab(workspaceId, tab.url !== '' && existsSync(tab.url) ? tab.url : undefined)
               : tab.kind === 'history'
                 ? this.createHistoryTab(workspaceId)
                 : tab.kind === 'bookmarks'
@@ -1038,6 +1038,7 @@ export class TabManager {
         // first point that page is guaranteed ready to receive it.
         this.pushHighlighterStateTo(id);
         this.pushFocusModeTo(id);
+        this.pushPointerModeTo(id);
       }
     });
 
@@ -1047,6 +1048,7 @@ export class TabManager {
       id,
       title: 'Terminal',
       exited: false,
+      pointerMode: 'select',
       workspaceId: workspaceId ?? this.activeWorkspaceId,
     });
     this.activateTab(id);
@@ -1069,9 +1071,11 @@ export class TabManager {
    * through `openPdfFile`. Input handling is the default (browser-tab)
    * shortcut flow: nothing in a PDF page needs raw keys the way a shell does.
    * @param workspaceId Workspace to create it in; defaults to the active workspace.
+   * @param filePath A PDF to open in it once its page has loaded (a restored session, a workspace image). Skipped,
+   *   leaving the tab empty, if the file is no longer there.
    * @returns The full browser state after the tab is created.
    */
-  public createPdfTab(workspaceId?: string): BrowserState {
+  public createPdfTab(workspaceId?: string, filePath?: string): BrowserState {
     if (this.isWorkspaceFull(workspaceId ?? this.activeWorkspaceId)) {
       return this.getState();
     }
@@ -1112,6 +1116,14 @@ export class TabManager {
       // An empty PDF page lists the bookmarked files; any that have since been moved or deleted are dropped first.
       void this.refreshPdfBookmarks();
     });
+    // The file is sent only once the page is listening for it: one sent sooner would be dropped.
+    if (filePath) {
+      view.webContents.once('did-finish-load', () => {
+        if (this.states.get(id)?.kind === 'pdf' && existsSync(filePath)) {
+          void this.loadPdfFromPath(id, filePath);
+        }
+      });
+    }
 
     this.views.set(id, view);
     this.states.set(id, {
@@ -2909,7 +2921,7 @@ export class TabManager {
   }
 
   /**
-   * Switches what a drag on a PDF, Markdown or browser tab's document does:
+   * Switches what a drag on a PDF, Markdown, browser or terminal tab's document does:
    * pan it, or select its text (which is also when its links take clicks).
    * The modes are the pointer's resting state, so picking one turns off
    * whichever tool is on, the same way turning one tool on turns the others off.
@@ -2918,7 +2930,7 @@ export class TabManager {
    */
   public setPointerMode(id: string, mode: PointerMode): void {
     const current = this.states.get(id);
-    if (current?.kind !== 'pdf' && current?.kind !== 'markdown' && current?.kind !== 'browser') {
+    if (current?.kind !== 'pdf' && current?.kind !== 'markdown' && current?.kind !== 'browser' && current?.kind !== 'terminal') {
       return;
     }
     if ((current.kind === 'pdf' || current.kind === 'markdown') && current.fileName === null) {
@@ -2930,8 +2942,9 @@ export class TabManager {
       this.pushPointerModeTo(id);
       this.pushFocusModeTo(id);
     }
-    if (mode === 'pan') {
+    if (mode === 'pan' && current.kind !== 'terminal') {
       // The grab tool's pointer helper takes a moment to start; have it ready before the first pan reaches an edge.
+      // A terminal's pan never wraps the pointer, so it doesn't need it.
       cursorWarper.prepare();
     }
     this.emitState();
@@ -2974,7 +2987,10 @@ export class TabManager {
   private engageQuickSwitch(): void {
     const tabId = this.activeTabId;
     const state = tabId ? this.states.get(tabId) : undefined;
-    if (!tabId || (state?.kind !== 'pdf' && state?.kind !== 'markdown' && state?.kind !== 'browser')) {
+    if (
+      !tabId ||
+      (state?.kind !== 'pdf' && state?.kind !== 'markdown' && state?.kind !== 'browser' && state?.kind !== 'terminal')
+    ) {
       return;
     }
     if ((state.kind === 'pdf' || state.kind === 'markdown') && state.fileName === null) {
@@ -3139,7 +3155,7 @@ export class TabManager {
     }
   }
 
-  /** Tells a PDF, Markdown or browser tab's page its pointer mode. */
+  /** Tells a PDF, Markdown, browser or terminal tab's page its pointer mode. */
   private pushPointerModeTo(id: string): void {
     const state = this.states.get(id);
     const view = this.views.get(id);
@@ -3152,6 +3168,8 @@ export class TabManager {
       view.webContents.send(IpcChannel.MarkdownPointerMode, state.pointerMode);
     } else if (state?.kind === 'browser') {
       this.syncPagePointerMode(id);
+    } else if (state?.kind === 'terminal') {
+      view.webContents.send(IpcChannel.TerminalPointerMode, state.pointerMode);
     }
   }
 
@@ -4252,6 +4270,11 @@ export class TabManager {
     return this.getState();
   }
 
+  /** Turns the toolbar's Search with Google button on or off (Ctrl+Alt+G). */
+  public toggleSearchWithGoogle(): void {
+    this.setSearchEngine(this.searchService.getEngine() === 'google' ? 'portalogia' : 'google');
+  }
+
   /** Every saved page bookmark (address and name), for the results page's stars and bookmark names. */
   public bookmarkedPages(): readonly SearchBookmark[] {
     return this.bookmarkStore
@@ -4549,7 +4572,7 @@ export class TabManager {
       state.kind === 'terminal'
         ? this.createTerminalTab(state.workspaceId)
         : state.kind === 'pdf'
-          ? this.createPdfTab(state.workspaceId)
+          ? this.createPdfTab(state.workspaceId, state.filePath ?? undefined)
           : state.kind === 'markdown'
             ? this.createMarkdownTab(state.workspaceId, state.filePath ?? undefined)
             : state.kind === 'history'
@@ -5047,11 +5070,7 @@ export class TabManager {
       } else if (tab.kind === 'markdown') {
         this.createMarkdownTab(id, tab.value !== '' && existsSync(tab.value) ? tab.value : undefined);
       } else {
-        this.createPdfTab(id);
-        const pdfId = this.activeTabId;
-        if (tab.value !== '' && pdfId && existsSync(tab.value)) {
-          void this.loadPdfFromPath(pdfId, tab.value);
-        }
+        this.createPdfTab(id, tab.value === '' ? undefined : tab.value);
       }
       // Each creator makes its new tab the active one; a refused one (the workspace is full) leaves it unchanged.
       const newest = this.activeTabId;
@@ -7359,7 +7378,8 @@ export class TabManager {
 
   /**
    * The Window menu's keyboard commands for this window: Ctrl+Alt+M minimizes it and
-   * Ctrl+Alt+Enter maximizes or restores it. Also handled here, on the tab's own input,
+   * Ctrl+Alt+Enter maximizes or restores it. Ctrl+Alt+S (split screen), Ctrl+Alt+T (site tracing) and Ctrl+Alt+G
+   * (Search with Google) ride along. Also handled here, on the tab's own input,
    * because menu accelerators are unreliable while a tab's view holds the keyboard (see
    * `wireSharedInputHandling`). Matched by physical key (`code`), since on Windows
    * Ctrl+Alt is AltGr and can turn `key` into another character.
@@ -7409,14 +7429,17 @@ export class TabManager {
     if (input.type !== 'keyDown' || input.isAutoRepeat || !(input.control || input.meta) || !input.alt || input.shift) {
       return false;
     }
-    if (input.code !== 'KeyM' && input.code !== 'Enter' && input.code !== 'KeyS' && input.code !== 'KeyT') {
+    if (input.code !== 'KeyM' && input.code !== 'Enter' && input.code !== 'KeyS' && input.code !== 'KeyT' && input.code !== 'KeyG') {
       return false;
     }
     event.preventDefault();
     if (this.window.isDestroyed()) {
       return true;
     }
-    if (input.code === 'KeyT') {
+    if (input.code === 'KeyG') {
+      // The toolbar's Search with Google button.
+      this.toggleSearchWithGoogle();
+    } else if (input.code === 'KeyT') {
       // Site tracing over the active web page (a no-op on any other tab: see `toggleTrace`).
       if (this.activeTabId) {
         this.toggleTrace(this.activeTabId);
@@ -8305,8 +8328,8 @@ export class TabManager {
         .filter((state) => (this.registry.getLinkGroup(state.id)?.[0] ?? state.id) === state.id)
         .map((state) => ({
           kind: state.kind,
-          // A note's tab comes back with the note it had open.
-          url: state.kind === 'browser' ? state.url : state.kind === 'markdown' ? (state.filePath ?? '') : '',
+          // A note's or PDF's tab comes back with the file it had open.
+          url: state.kind === 'browser' ? state.url : state.kind === 'markdown' || state.kind === 'pdf' ? (state.filePath ?? '') : '',
           workspaceId: state.workspaceId,
           active: (this.registry.getLinkGroup(state.id) ?? [state.id]).includes(this.activeTabId ?? ''),
         })),

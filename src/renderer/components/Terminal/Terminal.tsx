@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-22
+// Last Modified: 2026-12-10
 
 import { useEffect, useRef, useState } from 'react';
 import { FitAddon } from '@xterm/addon-fit';
@@ -672,6 +672,66 @@ export function Terminal({ id }: TerminalProps) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally runs once; `id` is this page's own, fixed at load.
   }, [id]);
+
+  // Pan mode (`TerminalTabState.pointerMode`): a drag moves the scrollback like a hand on paper, a row at a time,
+  // instead of selecting text. Runs after the effect above, so the terminal exists.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) {
+      return;
+    }
+    let panMode = false;
+    // While a drag is on: where it started, and how many rows it has moved the scrollback so far.
+    let drag: { readonly startY: number; scrolled: number } | null = null;
+
+    const unsubscribe = window.portalogiaTerminal.onPointerMode((mode) => {
+      panMode = mode === 'pan';
+      container.classList.toggle('terminal__surface--pannable', panMode);
+    });
+
+    // Capture phase on the surface, ahead of xterm's own listeners below it: a press in Pan mode never reaches
+    // xterm, so it starts no selection (and isn't sent on to a program that reads the mouse).
+    const handleMouseDown = (event: MouseEvent): void => {
+      if (!panMode || event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      termRef.current?.focus();
+      drag = { startY: event.clientY, scrolled: 0 };
+      container.classList.add('terminal__surface--panning');
+    };
+    const handleMouseMove = (event: MouseEvent): void => {
+      const term = termRef.current;
+      const screen = container.querySelector('.xterm-screen');
+      if (!drag || !term || !screen || term.rows === 0) {
+        return;
+      }
+      const rowHeight = screen.getBoundingClientRect().height / term.rows;
+      // Dragging up moves the text up, bringing later rows into view.
+      const rows = Math.trunc((drag.startY - event.clientY) / rowHeight);
+      if (rows !== drag.scrolled) {
+        term.scrollLines(rows - drag.scrolled);
+        drag.scrolled = rows;
+      }
+    };
+    const handleMouseUp = (): void => {
+      drag = null;
+      container.classList.remove('terminal__surface--panning');
+    };
+
+    container.addEventListener('mousedown', handleMouseDown, true);
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('blur', handleMouseUp);
+    return () => {
+      unsubscribe();
+      container.removeEventListener('mousedown', handleMouseDown, true);
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('blur', handleMouseUp);
+    };
+  }, []);
 
   return (
     <div className="terminal">

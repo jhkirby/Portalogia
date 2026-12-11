@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-09
+// Last Modified: 2026-12-10
 
 import { SEARCH_SUGGESTIONS_LIMIT } from '@shared/constants';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
@@ -16,6 +16,7 @@ import { useHistorySuggestions } from '../../hooks/useHistorySuggestions';
 import { useRecentSearches } from '../../hooks/useRecentSearches';
 import { pageLabel } from '../../lib/pageLabel';
 import { rankSuggestions } from '../../lib/suggestionRanking';
+import { showKeyboardTooltip } from '../../lib/chromeTooltips';
 import { formatShortcut } from '../../lib/shortcuts';
 import { AddressModeIcon, BookmarkStarIcon, ReloadIcon } from '../icons';
 
@@ -145,6 +146,12 @@ export function AddressBar({
   const [dropdownRect, setDropdownRect] = useState<{ top: number; left: number; width: number } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLFormElement>(null);
+  const bookmarkRef = useRef<HTMLButtonElement>(null);
+  const modeRef = useRef<HTMLButtonElement>(null);
+  // The button the arrow keys have moved onto from the field (`moveKeyTarget`), shown as if hovered; the field keeps
+  // the keyboard. Bumped `keyHoverTick` shows its tooltip again after a key took it down.
+  const [keyTarget, setKeyTarget] = useState<'bookmark' | 'mode' | null>(null);
+  const [keyHoverTick, setKeyHoverTick] = useState(0);
 
   useEffect(() => {
     if (document.activeElement !== inputRef.current) {
@@ -295,7 +302,77 @@ export function AddressBar({
     inputRef.current?.blur();
   };
 
+  const canReachBookmark = canBookmark;
+  const canReachMode = showModeToggle && !searchesExhausted;
+
+  /**
+   * Left and Right at the ends of the field move onto the bar's buttons, and back: Left with the caret at the start
+   * reaches the bookmark star, Right with it at the end reaches the URL/Search toggle. The field keeps the keyboard
+   * the whole time, so typing carries on from where the caret was.
+   * @param event The key.
+   * @returns Whether the key was taken.
+   */
+  const moveKeyTarget = (event: KeyboardEvent<HTMLInputElement>): boolean => {
+    const left = event.key === 'ArrowLeft';
+    if ((!left && event.key !== 'ArrowRight') || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) {
+      return false;
+    }
+    const input = event.currentTarget;
+    if (keyTarget !== null) {
+      // On a button: the other way goes back into the field, the same way again stays put.
+      event.preventDefault();
+      if ((keyTarget === 'bookmark') !== left) {
+        setKeyTarget(null);
+      }
+      setKeyHoverTick((tick) => tick + 1);
+      return true;
+    }
+    if (input.selectionStart !== input.selectionEnd) {
+      return false;
+    }
+    const caret = input.selectionStart ?? 0;
+    if (left && caret === 0 && canReachBookmark) {
+      event.preventDefault();
+      setKeyTarget('bookmark');
+      return true;
+    }
+    if (!left && caret === input.value.length && canReachMode) {
+      event.preventDefault();
+      setKeyTarget('mode');
+      return true;
+    }
+    return false;
+  };
+
+  // The button the arrow keys reached shows its tooltip, and again after Enter changes what it says.
+  useEffect(() => {
+    showKeyboardTooltip(keyTarget === 'bookmark' ? bookmarkRef.current : keyTarget === 'mode' ? modeRef.current : null);
+  }, [keyTarget, keyHoverTick, isBookmarked, addressMode]);
+
+  // A button that goes away (or can't be used) while reached hands the keyboard back to the field.
+  if ((keyTarget === 'bookmark' && !canReachBookmark) || (keyTarget === 'mode' && !canReachMode)) {
+    setKeyTarget(null);
+  }
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (moveKeyTarget(event)) {
+      return;
+    }
+    if (keyTarget !== null) {
+      // Enter or Space presses the reached button; any other key goes back to the field and does its usual job.
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        if (keyTarget === 'bookmark') {
+          onToggleBookmark();
+        } else {
+          setShowNotUrlHint(false);
+          onToggleAddressMode();
+        }
+        setKeyHoverTick((tick) => tick + 1);
+        return;
+      }
+      setKeyTarget(null);
+    }
     if (event.key === 'Escape') {
       setDraft(url);
       closeDropdown();
@@ -362,8 +439,9 @@ export function AddressBar({
         </span>
       )}
       <button
+        ref={bookmarkRef}
         type="button"
-        className="address-bar__bookmark hover-glow icon-hop chrome-tooltip"
+        className={`address-bar__bookmark hover-glow icon-hop chrome-tooltip${keyTarget === 'bookmark' ? ' hover-glow--key' : ''}`}
         data-hop="twinkle"
         onClick={onToggleBookmark}
         disabled={!canBookmark}
@@ -383,6 +461,7 @@ export function AddressBar({
           inputMode="url"
           value={draft}
           onChange={(event) => {
+            setKeyTarget(null);
             setDraft(event.target.value);
             setSelectedIndex(-1);
             setShowNotUrlHint(false);
@@ -398,6 +477,7 @@ export function AddressBar({
             // highlight lingers (visibly, behind the bookmark bubble).
             event.currentTarget.setSelectionRange(0, 0);
             setIsFocused(false);
+            setKeyTarget(null);
           }}
           onKeyDown={handleKeyDown}
           aria-label="Search the internet..."
@@ -468,7 +548,8 @@ export function AddressBar({
       {showModeToggle && (
         <button
           type="button"
-          className={`address-bar__mode hover-glow icon-hop chrome-tooltip${addressMode === 'search' && !searchesExhausted ? ' address-bar__mode--search' : ''}`}
+          ref={modeRef}
+          className={`address-bar__mode hover-glow icon-hop chrome-tooltip${addressMode === 'search' && !searchesExhausted ? ' address-bar__mode--search' : ''}${keyTarget === 'mode' ? ' hover-glow--key' : ''}`}
           // Taken by the press, as Reload's is, so the field keeps its text and focus.
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {

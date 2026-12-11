@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-09
+// Last Modified: 2026-12-10
 
 import type { RGB } from '@shared/color';
 import type { TracePageState } from '@shared/trace';
@@ -294,6 +294,8 @@ export const IpcChannel = {
   TerminalResize: 'terminal:resize',
   TerminalData: 'terminal:data',
   TerminalExited: 'terminal:exited',
+  /** Main → a terminal tab's page: its pointer mode (`TerminalTabState.pointerMode`). */
+  TerminalPointerMode: 'terminal:pointer-mode',
   WorkspacesCreate: 'workspaces:create',
   WorkspacesCreateWithTab: 'workspaces:create-with-tab',
   WorkspacesSwitch: 'workspaces:switch',
@@ -1191,6 +1193,8 @@ export interface PortalogiaTerminalApi {
   onTerminalData(listener: (id: string, data: string) => void): () => void;
   /** Subscribes to this tab's shell process exiting on its own (e.g. the user typed `exit`) — distinct from the tab being closed. */
   onTerminalExited(listener: (id: string) => void): () => void;
+  /** Subscribes to the tab's pointer mode (Pan moves the scrollback); called at once with the latest, if one arrived. */
+  onPointerMode(listener: (mode: PointerMode) => void): () => void;
 
   /**
    * Subscribes to the highlighter tool's on/off state and current accent

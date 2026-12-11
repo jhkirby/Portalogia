@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-03
+// Last Modified: 2026-12-10
 
 import { useEffect, useState } from 'react';
 
@@ -26,7 +26,7 @@ interface FocusHintProps {
 export function FocusHint({ focused, unfocusKeys }: FocusHintProps) {
   return (
     <span className="focus-hint" aria-live="polite">
-      {focused ? `Press ${unfocusKeys} to unfocus.` : 'Press ESC to focus.'}
+      {focused ? `${unfocusKeys} to unfocus.` : 'ESC to focus.'}
     </span>
   );
 }

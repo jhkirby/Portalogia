@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-12
+// Last Modified: 2026-12-10
 
 import { Fragment, useRef, type ReactNode } from 'react';
 import type { PointerMode } from '@shared/tab-state';
@@ -42,14 +42,14 @@ interface ToolsBarProps {
   readonly canAnnotate: boolean;
   /** Whether there's an active tab for the laser pointer and highlighter to work over. */
   readonly canPoint: boolean;
-  /** Whether the active tab is a PDF, a note or a web page, whose pointer modes (Pan, Select) lead the list. */
+  /** Whether the active tab is a PDF, a note, a web page or a terminal, whose pointer modes (Pan, Select) lead the list. */
   readonly showPointerModes: boolean;
   /** The tab's pointer mode — shown on only while no tool is, since a tool takes the pointer over. */
   readonly pointerMode: PointerMode;
   /** The tab has nothing to pan or select: a PDF or note with no file open, or the home page. */
   readonly pointerModesLocked: boolean;
   readonly onSetPointerMode: (mode: PointerMode) => void;
-  /** Web pages only, whose pages may bind the tools' keys. */
+  /** Every tab but a table page: under "Pointer", after Pan and Select. */
   readonly showLaserPointer: boolean;
   readonly laserPointerActive: boolean;
   readonly onToggleLaserPointer: () => void;
@@ -131,8 +131,11 @@ const HOP_BY_ID: Readonly<Record<string, string>> = {
   'note-display': 'flip',
 };
 
-/** The pointer modes, headed "Pointer"; every other tool is headed "Annotate". */
-const POINTER_TOOL_IDS = new Set(['pan', 'select']);
+/**
+ * What the pointer is, headed "Pointer": Pan, Select and the laser pointer, one of the three always on. Every other
+ * tool is headed "Annotate".
+ */
+const POINTER_TOOL_IDS = new Set(['pan', 'select', 'laser-pointer']);
 
 /** One of a file's actions in the Tools sidebar: a row like a tool's, never "on". */
 export interface ToolsBarAction {

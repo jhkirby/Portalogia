@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-09
+// Last Modified: 2026-12-10
 
 import { BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron';
 import type { AdBlocker } from '../adblock/AdBlocker';
@@ -335,6 +335,14 @@ export function buildMenu(
               getTabManager()?.toggleAddressMode(id);
             }
           },
+        },
+        {
+          label: 'Toggle Search with Google',
+          accelerator: 'CmdOrCtrl+Alt+G',
+          // Display only: `TabManager.handleWindowShortcut` takes the key from the chrome and every page alike,
+          // matched by physical key since Ctrl+Alt is AltGr on some layouts.
+          registerAccelerator: false,
+          click: () => getTabManager()?.toggleSearchWithGoogle(),
         },
         {
           label: 'Trace Site',

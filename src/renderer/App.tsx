@@ -1,11 +1,11 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-09
+// Last Modified: 2026-12-10
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HistoryClearRange, MarkdownFormatAction, PageStats } from '@shared/ipc-contract';
-import { HOME_URL, MAX_TABS_PER_WORKSPACE, ZOOM_PERCENT_STEP } from '@shared/constants';
+import { HOME_URL, MAX_TABS_PER_WORKSPACE } from '@shared/constants';
 import type { TabState } from '@shared/tab-state';
 import { AddressBar } from './components/AddressBar';
 import { BookmarkPopup } from './components/BookmarkPopup';
@@ -187,7 +187,6 @@ export function App() {
     toggleSidebar,
     setFocusMode,
     zoomPercent,
-    splitZoomPercent,
     zoomIn,
     zoomOut,
     setZoom,
@@ -399,7 +398,9 @@ export function App() {
   const traceOpen = browserTab?.isTraceOpen ?? false;
   // The tab kinds with the Pan and Select pointer modes.
   const pointerModeTab =
-    activeTab?.kind === 'pdf' || activeTab?.kind === 'markdown' || activeTab?.kind === 'browser' ? activeTab : null;
+    activeTab?.kind === 'pdf' || activeTab?.kind === 'markdown' || activeTab?.kind === 'browser' || activeTab?.kind === 'terminal'
+      ? activeTab
+      : null;
   // PDF bookmarks are files, not pages: the address bar and tab labels only ever deal in the page ones.
   const pageBookmarks = useMemo(() => bookmarks.filter((bookmark) => bookmark.kind === 'page'), [bookmarks]);
   const pdfBookmarks = useMemo(() => bookmarks.filter((bookmark) => bookmark.kind === 'pdf'), [bookmarks]);
@@ -544,8 +545,8 @@ export function App() {
   };
 
   /**
-   * The toolbar's tools for one tab — the active tab's, or in split screen each side's: a PDF's or note's file bar
-   * and buttons, a table tab's search, or a web page's navigation and address bar.
+   * The toolbar's tools for the active tab (in split screen, the side used last): a PDF's or note's file bar and
+   * buttons, a table tab's search, or a web page's navigation and address bar.
    */
   const tabToolsFor = (tab: TabState | null | undefined): ReactNode => {
     if (tab?.kind === 'pdf') {
@@ -632,13 +633,12 @@ export function App() {
   /**
    * One tab's own page tools (`TabActions`): the ad blocker for its site, and its zoom.
    * @param tab The tab.
-   * @param zoom Its zoom and how to change it: the active tab's, or the split's right side's.
-   * @param inStrip Whether they sit in `PageActions`' strip, rather than at the end of one half of a split's toolbar.
+   * @param zoom Its zoom and how to change it.
+   * @param afterAdBlock The window's own buttons, placed after the ad blocker in `PageActions`' strip.
    */
   const tabActionsFor = (
     tab: TabState | null | undefined,
     zoom: { readonly percent: number; readonly zoomIn: () => void; readonly zoomOut: () => void; readonly set: (percent: number) => void },
-    inStrip: boolean,
     afterAdBlock?: ReactNode,
   ): ReactNode => {
     const pageTab = tab?.kind === 'browser' ? tab : null;
@@ -669,26 +669,12 @@ export function App() {
               }
             : null
         }
-        inStrip={inStrip}
+        inStrip
         afterAdBlock={afterAdBlock}
       />
     );
   };
   const activeZoom = { percent: zoomPercent, zoomIn, zoomOut, set: (percent: number) => setZoom(percent) };
-
-  // Split screen: the two sides' tabs, each with its own half of the toolbar.
-  const splitLeftTab = splitView ? tabs.find((tab) => tab.id === splitView.primaryTabId) : undefined;
-  const splitRightTab = splitView ? tabs.find((tab) => tab.id === splitView.secondaryTabId) : undefined;
-  // A side's zoom: the active side's is the active tab's; the other side's is its own (`splitZoomPercent`).
-  const zoomFor = (tab: TabState) =>
-    tab.id === activeTabId
-      ? activeZoom
-      : {
-          percent: splitZoomPercent,
-          zoomIn: () => setZoom(splitZoomPercent + ZOOM_PERCENT_STEP, tab.id),
-          zoomOut: () => setZoom(splitZoomPercent - ZOOM_PERCENT_STEP, tab.id),
-          set: (percent: number) => setZoom(percent, tab.id),
-        };
 
   // The frames move with the split: the two come apart from one (`entering`), or the one left widens back out of
   // its half as they come back together — out of the left half, or the right if that side was kept.
@@ -1128,26 +1114,11 @@ export function App() {
               <WindowControls />
             </div>
           </div>
-          <div className={`toolbar${splitLeftTab && splitRightTab ? ' toolbar--split' : ''}`}>
-            {splitLeftTab && splitRightTab ? (
-              // Split screen: each side's tools in its own half, a line between them; the window's own after.
-              <>
-                <div className="toolbar__side">
-                  {tabToolsFor(splitLeftTab)}
-                  <div className="page-actions page-actions--side">{tabActionsFor(splitLeftTab, zoomFor(splitLeftTab), false)}</div>
-                </div>
-                <span className="toolbar__split-divider" role="separator" aria-hidden="true" />
-                <div className="toolbar__side">
-                  {tabToolsFor(splitRightTab)}
-                  <div className="page-actions page-actions--side">{tabActionsFor(splitRightTab, zoomFor(splitRightTab), false)}</div>
-                </div>
-                <span className="page-actions__divider" role="separator" aria-hidden="true" />
-              </>
-            ) : (
-              tabToolsFor(activeTab)
-            )}
+          {/* In split screen too, only the active side's tools: the side whose stats the bottom bar shows. */}
+          <div className="toolbar">
+            {tabToolsFor(activeTab)}
             <PageActions
-              tabActions={splitLeftTab && splitRightTab ? null : (windowButtons) => tabActionsFor(activeTab, activeZoom, true, windowButtons)}
+              tabActions={(windowButtons) => tabActionsFor(activeTab, activeZoom, windowButtons)}
               focusMode={focusMode}
               theme={theme}
               splitActive={splitView !== null}
@@ -1264,6 +1235,8 @@ export function App() {
               items={pageStats?.tabId === activeTab.id ? pageStats.items : null}
               contentFocused={contentFocused}
               unfocusKeys={activeTab.kind === 'terminal' ? TERMINAL_UNFOCUS_KEYS : PAGE_UNFOCUS_KEYS}
+              // The pointer's position stays put, and a note's or PDF's scroll range after it; a terminal has none.
+              pinnedCount={activeTab.kind === 'terminal' ? 1 : 2}
               label={
                 activeTab.kind === 'pdf'
                   ? 'PDF statistics'

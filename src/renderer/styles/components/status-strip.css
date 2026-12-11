@@ -1,0 +1,47 @@
+/* Project: Portalogia
+   Owner: Joshua H. Kirby
+   Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
+   Last Modified: 2026-12-10 */
+
+/* ── STAT BAR LAYOUT ──────────────────────────────────────────────────── */
+/* The layout every stat bar shares (`StatusStrip`). Each bar's own class (`.web-status`, `.md-status`,
+   `.pdf-status`, `.terminal-status`) still sets its look. The pointer's position and the scroll range stay at the
+   left, then a thin vertical line, then the rest of the items. When the bar is too narrow, those scroll sideways
+   between the line and the focus hint. */
+
+/* The items that never move. The line on their right is the bar's own border colour; the terminal's bar sets
+   `--status-strip-rule` to its own. */
+.status-strip__pinned {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: calc(var(--size-spacing-md) * 1.5);
+  padding-right: calc(var(--size-spacing-md) * 1.5);
+
+  border-right: 1px solid var(--status-strip-rule, var(--color-chrome-border));
+}
+
+/* The rest of the items. They scroll sideways when they don't fit, with no visible scroll bar (`StatusStrip` makes
+   the upright wheel scroll it too). `min-width: 0` lets it get narrower than its items, which is what makes it
+   scroll. */
+.status-strip__track {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: calc(var(--size-spacing-md) * 1.5);
+  min-width: 0;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+
+  scrollbar-width: none;
+}
+
+.status-strip__track::-webkit-scrollbar {
+  display: none;
+}
+
+/* Every item keeps its full width and scrolls, rather than being squeezed. */
+.status-strip__track > * {
+  flex-shrink: 0;
+}

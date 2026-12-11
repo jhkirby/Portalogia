@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-11-12 */
+   Last Modified: 2026-12-10 */
 
 /* ── TAB BAR ──────────────────────────────────────────────────────────── */
 
@@ -279,10 +279,11 @@
    no edge where they meet, and square corners there, so the outline runs round the pair. Each one's glow (and, while
    shown, the accent streak) is cut off where it meets the other, rather than spilling over it: kept far enough out on
    every other side for the streak's whole reach. */
-/* Both selectors: the second matches the at-rest outline's own (`:not()`s and all), which would otherwise outrank it
-   while the pair is put away. */
+/* Three selectors: the second and third match the at-rest outline's own and the faint selected outline's
+   (`:not()`s and all), which would otherwise outrank it — the half not in view would keep a line down the middle. */
 .tab-bar__tab--pair-left,
-.tab-bar__tab--pair-left:not(.tab-bar__tab--active):not(.tab-bar__tab--selected):not(.tab-bar__tab--dragging) {
+.tab-bar__tab--pair-left:not(.tab-bar__tab--active):not(.tab-bar__tab--selected):not(.tab-bar__tab--dragging),
+.tab-bar__tab--pair-left.tab-bar__tab--selected:not(.tab-bar__tab--active) {
   border-right-color: transparent;
   border-top-right-radius: 0;
   clip-path: inset(
@@ -292,7 +293,8 @@
 }
 
 .tab-bar__tab--pair-right,
-.tab-bar__tab--pair-right:not(.tab-bar__tab--active):not(.tab-bar__tab--selected):not(.tab-bar__tab--dragging) {
+.tab-bar__tab--pair-right:not(.tab-bar__tab--active):not(.tab-bar__tab--selected):not(.tab-bar__tab--dragging),
+.tab-bar__tab--pair-right.tab-bar__tab--selected:not(.tab-bar__tab--active) {
   border-left-color: transparent;
   border-top-left-radius: 0;
   clip-path: inset(

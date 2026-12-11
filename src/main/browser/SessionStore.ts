@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-12
+// Last Modified: 2026-12-10
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
@@ -15,7 +15,7 @@ import { z } from 'zod';
  */
 const sessionTabSchema = z.object({
   kind: z.enum(['browser', 'terminal', 'pdf', 'markdown', 'history', 'bookmarks', 'secrets']),
-  // A browser tab's address, or a Markdown tab's note path ('' once none is open).
+  // A browser tab's address, or a Markdown or PDF tab's file path ('' when none is open).
   // Meaningless for a terminal tab — kept on every entry anyway rather
   // than splitting this into two schema variants, since restoring one is
   // already just "ignore this field."

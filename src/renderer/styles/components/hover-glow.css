@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-10-29 */
+   Last Modified: 2026-12-10 */
 
 /* ── HOVER GLOW ───────────────────────────────────────────────────────── */
 
@@ -28,19 +28,21 @@
   transition: filter 160ms ease-out;
 }
 
-/* As with `.hover-grow`: the hovered button rises above its siblings, so its glow isn't painted over. */
-.hover-glow:hover {
+/* As with `.hover-grow`: the hovered button rises above its siblings, so its glow isn't painted over. A button
+   reached with the keyboard instead (`.hover-glow--key`: the address bar's arrow keys) is lit the same way. */
+.hover-glow:hover,
+.hover-glow--key {
   z-index: 10;
 }
 
 /* The glow is laid down twice, one over the other, for twice the brightness of one: a single shadow can't be made
    brighter than its colour allows, and widening it only spreads it thinner. Shared with a tab's name (tab-bar.css). */
-.hover-glow:hover:not(:disabled) {
+.hover-glow:is(:hover, .hover-glow--key):not(:disabled) {
   color: var(--color-tab-text-active);
   text-shadow: var(--hover-glow-text-shadow);
 }
 
-.hover-glow:hover:not(:disabled) svg {
+.hover-glow:is(:hover, .hover-glow--key):not(:disabled) svg {
   filter: var(--hover-glow-icon-filter);
 }
 

@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-09
+// Last Modified: 2026-12-10
 
 import type { AddressMode, SearchEngine, SearchQuota } from './search';
 
@@ -63,6 +63,8 @@ export interface TerminalTabState {
   readonly title: string;
   /** Whether the underlying shell process has exited (e.g. the user typed `exit`). */
   readonly exited: boolean;
+  /** What a drag on the terminal does: `'select'` selects its text (the default), `'pan'` moves its scrollback. */
+  readonly pointerMode: PointerMode;
   readonly workspaceId: string;
 }
 
@@ -101,9 +103,9 @@ export interface PdfTabState {
 }
 
 /**
- * What a drag on a PDF, a note or a web page does: `'pan'` moves it like a
- * hand on paper (and a click does nothing), `'select'` selects its text and
- * lets its links take clicks.
+ * What a drag on a PDF, a note, a web page or a terminal does: `'pan'` moves
+ * it like a hand on paper (and a click does nothing), `'select'` selects its
+ * text and lets its links take clicks.
  */
 export type PointerMode = 'pan' | 'select';
 

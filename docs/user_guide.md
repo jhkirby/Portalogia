@@ -99,6 +99,14 @@ The address bar has two modes, switched with the button at its right end or
 - **Search mode** (the magnifier) searches for anything that isn't an
   address and shows the results on Portalogia's own results page.
 
+While you're typing in the address bar, press **Left** with the cursor at the
+start to reach the bookmark star, or **Right** with it at the end to reach the
+mode button. Press **Enter** or **Space** to press that button, or the other
+arrow key to go back to typing.
+
+The **Google** button in the toolbar (or **Ctrl+Alt+G**) sends Search mode's
+searches to Google instead of the results page.
+
 The results page has **Websites**, **Images** and **Videos** (or press **F1**,
 **F2** and **F3** there). Each list shows a first batch; press **Load more** at
 the bottom for the next one. Type in **Filter search results** to narrow what's
@@ -445,11 +453,13 @@ Only one tool is on at a time.
 Your marks are saved on your computer and come back when you revisit the
 page. **Websites can't see your comments or text boxes.**
 
-**Pan and Select.** On web pages, PDFs and notes, the hand and text-cursor
-buttons at the left of the tools choose how the mouse works. In **Pan**
+**Pan and Select.** On web pages, PDFs, notes and terminals, the **Pointer**
+section at the top of the tools chooses how the mouse works: Pan, Select or
+the laser pointer. In **Pan**
 mode (**Alt+1**) you drag to move the page around, and clicks don't follow
 links. In **Select** mode (**Alt+2**) you select text and click links as
-usual. Web pages and notes start in Select mode; PDFs start in Pan mode. Hold
+usual. In a terminal, Pan drags its scrollback up and down. Web pages, notes
+and terminals start in Select mode; PDFs start in Pan mode. Hold
 **Alt** on its own to swap to the other mode (or set a drawing tool aside)
 for as long as you hold it.
 
@@ -572,6 +582,7 @@ On a Mac, use **Cmd** in place of **Ctrl**.
 | Reload | Ctrl+R |
 | Trace the site | Ctrl+Alt+T |
 | Switch URL / Search mode | Ctrl+Shift+L |
+| Search with Google on / off | Ctrl+Alt+G |
 | Home | Ctrl+H |
 | Find on page | Ctrl+F |
 | Bookmark page | Ctrl+B |

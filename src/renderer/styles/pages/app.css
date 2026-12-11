@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-11-12 */
+   Last Modified: 2026-12-10 */
 
 /* ── APP SHELL ────────────────────────────────────────────────────────── */
 
@@ -363,35 +363,6 @@ body {
 
   background: var(--color-chrome-bg);
   border-bottom: 1px solid var(--color-chrome-border);
-}
-
-/* Split screen: each side's tools in a half of the row of its own, a full-height line between the two halves, and the
-   window's own tools (`PageActions`) after them. */
-.toolbar__side {
-  display: flex;
-  align-items: center;
-  flex: 1 1 0;
-  min-width: 0;
-  gap: var(--size-spacing-sm);
-}
-
-/* Half the room each: an address or file bar gives way further before the tools beside it do. */
-.toolbar__side :is(.address-bar, .file-bar) {
-  min-width: 120px;
-}
-
-/* A side's ad blocker and zoom stay whole; the address bar beside them takes up the slack. */
-.page-actions--side {
-  flex: none;
-}
-
-.toolbar__split-divider {
-  align-self: stretch;
-  flex: none;
-  width: 1px;
-  margin: 6px 0;
-
-  background: var(--color-chrome-border);
 }
 
 /* Stands in for NavControls + AddressBar while a terminal tab is active —

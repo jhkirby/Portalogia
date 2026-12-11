@@ -1,10 +1,11 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-10
 
 import { contextBridge, ipcRenderer } from 'electron';
 import type { FindCommand, FindResult, PortalogiaTerminalApi } from '@shared/ipc-contract';
+import type { PointerMode } from '@shared/tab-state';
 import type { RGB } from '@shared/color';
 
 // Deliberately NOT importing the `IpcChannel` runtime object from
@@ -87,6 +88,18 @@ ipcRenderer.on(TabFocusMode, (_event, focusMode: unknown) => {
   focusModeListeners.forEach((listener) => listener(latestFocusMode));
 });
 
+// The tab's pointer mode, pushed by main (`TabManager.pushPointerModeTo`). Kept, for a listener added after the push.
+const TerminalPointerMode = 'terminal:pointer-mode';
+let latestPointerMode: PointerMode | null = null;
+const pointerModeListeners = new Set<(mode: PointerMode) => void>();
+ipcRenderer.on(TerminalPointerMode, (_event, mode: unknown) => {
+  if (mode !== 'pan' && mode !== 'select') {
+    return;
+  }
+  latestPointerMode = mode;
+  pointerModeListeners.forEach((listener) => listener(mode));
+});
+
 const api: PortalogiaTerminalApi = {
   onZoom: (listener) => {
     listener(latestZoomLevel);
@@ -117,6 +130,16 @@ const api: PortalogiaTerminalApi = {
     };
     ipcRenderer.on(TerminalExited, handler);
     return () => ipcRenderer.removeListener(TerminalExited, handler);
+  },
+
+  onPointerMode: (listener) => {
+    if (latestPointerMode !== null) {
+      listener(latestPointerMode);
+    }
+    pointerModeListeners.add(listener);
+    return () => {
+      pointerModeListeners.delete(listener);
+    };
   },
 
   onHighlighterState: (listener) => {
