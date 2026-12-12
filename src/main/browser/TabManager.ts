@@ -8173,8 +8173,8 @@ export class TabManager {
   }
 
   /**
-   * Brings a covered page back: the blur fades out of its picture, then the live page is shown over it.
-   * @param then Run once the page is live again (at once if nothing was covered).
+   * Brings a covered page back: the live page is shown over its picture, which is then taken down.
+   * @param then Run once the page is live again.
    */
   private uncoverTab(then: () => void): void {
     const id = this.coveredTabId;
@@ -8183,16 +8183,11 @@ export class TabManager {
       return;
     }
     this.coveredTabId = null;
-    const token = ++this.coverToken;
-    void this.unfocusCover.reveal().then(() => {
-      const view = this.views.get(id);
-      view?.setVisible(true);
-      if (token !== this.coverToken) {
-        return;
-      }
-      this.unfocusCover.clearSoon();
-      then();
-    });
+    // Cancels a cover still being put up.
+    ++this.coverToken;
+    this.views.get(id)?.setVisible(true);
+    this.unfocusCover.clearSoon();
+    then();
   }
 
   /**

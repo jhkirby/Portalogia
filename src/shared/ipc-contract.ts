@@ -545,7 +545,7 @@ export type ContentSnapshotMessage =
 /** Main → chrome (`UiUnfocusCover`): the blurred picture an unfocused tab is shown as. */
 export type UnfocusCoverMessage =
   | {
-      /** Put the picture up, sharp, then blur it in. */
+      /** Put the picture up. */
       readonly kind: 'show';
       readonly id: number;
       /** Where the page sits in the chrome's tab area. */
@@ -564,8 +564,6 @@ export type UnfocusCoverMessage =
     }
   /** The page moved (a resize, a sidebar): the picture follows. */
   | { readonly kind: 'move'; readonly id: number; readonly insets: ContentSnapshotInsets }
-  /** The page is coming back: the blur fades out of the picture. */
-  | { readonly kind: 'reveal'; readonly id: number }
   /** The live page is back over it: take it down. */
   | { readonly kind: 'clear'; readonly id: number };
 

@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-11-23 */
+   Last Modified: 2026-12-11 */
 
 /* `useTheme` sets `data-theme` on `<html>` before first paint (see its
    `useLayoutEffect`) reflecting either a stored choice or, on first ever
@@ -115,6 +115,9 @@
   /* A page's frame with the pointer over it (and not the keyboard, whose accent wins): a grey edge and glow. */
   --color-frame-hover-border: #9aa0a6;
   --color-frame-hover-glow: rgba(95, 99, 104, 0.45);
+  /* The frame of a tab being edited: as strong as the focused accent frame, in a dark grey that reads on white. */
+  --color-frame-editing-rgb: 95, 99, 104;
+  --color-frame-editing: rgb(var(--color-frame-editing-rgb));
   /* An empty note or PDF tab, inside its frame: the same as a browser tab's blank home page (`homePage.ts`). */
   --color-blank-page-bg: #ffffff;
   --color-overlay-backdrop: rgba(32, 33, 36, 0.35);
@@ -176,6 +179,9 @@
   /* A page's frame with the pointer over it (and not the keyboard, whose accent wins): a light edge and glow. */
   --color-frame-hover-border: #bdc1c6;
   --color-frame-hover-glow: rgba(232, 234, 237, 0.35);
+  /* The frame of a tab being edited: as strong as the focused accent frame, in white. */
+  --color-frame-editing-rgb: 255, 255, 255;
+  --color-frame-editing: rgb(var(--color-frame-editing-rgb));
   --color-blank-page-bg: #202124;
   --color-overlay-backdrop: rgba(0, 0, 0, 0.55);
   /* Neutral gray rather than an accent tint, deliberately — unlike the

@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-11
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HistoryClearRange, MarkdownFormatAction, PageStats } from '@shared/ipc-contract';
@@ -748,6 +748,9 @@ export function App() {
   // The tools by the tab's state (`ContentState`): the annotation tools and the laser pointer only while it's being
   // edited, Pan and Select while it's focused or edited, and the Page (or File) section only while it's unfocused.
   const editing = contentState === 'editing';
+  // The focused state keeps the frame lit in the accent even once the keyboard has left the page (a click on the
+  // chrome or another app). Only for a tab with states: one without reports `'focused'` all the time.
+  const focusedStateLit = contentHasStates && contentState === 'focused';
   // The page the pointer is over (main reports it): a tab with nothing loaded, which has no states, glows on hover.
   const [hoveredContentTabId, setHoveredContentTabId] = useState<string | null>(null);
   useEffect(() => window.portalogia.onContentPointer(setHoveredContentTabId), []);
@@ -1318,7 +1321,7 @@ export function App() {
                 tabs.find((tab) => tab.id === tabId)?.kind === 'browser' ? (
                   <div
                     key={side}
-                    className={`tab-content__frame tab-content__frame--split-${side}${tabId === activeTabId && contentState === 'editing' ? ' tab-content__frame--editing' : focusedTabId === tabId ? ' tab-content__frame--focused' : tabId === activeTabId && !contentHasStates && hoveredContentTabId === tabId ? ' tab-content__frame--hovered' : ''}${frameMotion === 'entering' ? ' tab-content__frame--entering' : ''}`}
+                    className={`tab-content__frame tab-content__frame--split-${side}${tabId === activeTabId && contentState === 'editing' ? ' tab-content__frame--editing' : focusedTabId === tabId || (focusedTabId === null && tabId === activeTabId && focusedStateLit) ? ' tab-content__frame--focused' : tabId === activeTabId && !contentHasStates && hoveredContentTabId === tabId ? ' tab-content__frame--hovered' : ''}${frameMotion === 'entering' ? ' tab-content__frame--entering' : ''}`}
                     aria-hidden="true"
                     onAnimationEnd={() => setFrameMotion(null)}
                   />
@@ -1327,7 +1330,7 @@ export function App() {
             ) : (
               activeTab?.kind === 'browser' && (
                 <div
-                  className={`tab-content__frame${focusMode ? ' tab-content__frame--focus-mode' : ''}${contentState === 'editing' ? ' tab-content__frame--editing' : contentFocused ? ' tab-content__frame--focused' : !contentHasStates && hoveredContentTabId === activeTab.id ? ' tab-content__frame--hovered' : ''}${frameMotion === 'joining-left' ? ' tab-content__frame--joining' : ''}${frameMotion === 'joining-right' ? ' tab-content__frame--joining-right' : ''}`}
+                  className={`tab-content__frame${focusMode ? ' tab-content__frame--focus-mode' : ''}${contentState === 'editing' ? ' tab-content__frame--editing' : contentFocused || focusedStateLit ? ' tab-content__frame--focused' : !contentHasStates && hoveredContentTabId === activeTab.id ? ' tab-content__frame--hovered' : ''}${frameMotion === 'joining-left' ? ' tab-content__frame--joining' : ''}${frameMotion === 'joining-right' ? ' tab-content__frame--joining-right' : ''}`}
                   aria-hidden="true"
                   onAnimationEnd={() => setFrameMotion(null)}
                 />

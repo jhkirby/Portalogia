@@ -9,9 +9,6 @@ import { IpcChannel, type ContentSnapshotInsets, type UnfocusCoverMessage } from
 /** How long the chrome may take to put the picture up before the page is left showing instead. */
 const SHOW_TIMEOUT_MS = 250;
 
-/** How long the blur takes to fade in or out (load-blur.css's transition, which the chrome's picture uses). */
-export const UNFOCUS_BLUR_MS = 300;
-
 /** The longest the capture waits for a page to draw a frame (`waitForPaint`) before it takes what's there. */
 const PAINT_WAIT_MS = 500;
 
@@ -27,9 +24,8 @@ const CLEAR_DELAY_MS = 60;
 
 /**
  * The still picture an unfocused tab is shown as (`ContentState`'s `'unfocused'`). The page is captured, the chrome
- * draws the picture where the page sits and blurs it in, and the page's own view is hidden under it, so nothing in the
- * page can be clicked, scrolled or typed into. Coming back, the blur fades out of the picture first, then the live page
- * is shown over it and the picture taken down.
+ * draws the picture where the page sits, and the page's own view is hidden under it, so nothing in the page can be
+ * clicked, scrolled or typed into. Coming back, the live page is shown over it and the picture taken down.
  *
  * Only says what the chrome should draw: `TabManager` hides and shows the view, and decides when.
  */
@@ -44,7 +40,7 @@ export class UnfocusCover {
   public constructor(private readonly window: BrowserWindow) {}
 
   /**
-   * Captures a page and has the chrome put its picture up in the page's place, then blur it.
+   * Captures a page and has the chrome put its picture up in the page's place.
    * @param view The page's view, on show.
    * @param crop The part of the view to keep, in its own CSS pixels (all of it but a stat bar the chrome draws instead).
    * @param insets Where that part sits in the chrome's tab area.
@@ -137,19 +133,6 @@ export class UnfocusCover {
     if (this.currentId !== null) {
       this.send({ kind: 'move', id: this.currentId, insets });
     }
-  }
-
-  /**
-   * Fades the blur out of the picture, for the page to come back.
-   * @returns Once the blur is gone (the page can be shown over the picture then).
-   */
-  public reveal(): Promise<void> {
-    if (this.currentId === null) {
-      return Promise.resolve();
-    }
-    this.cancelPending();
-    this.send({ kind: 'reveal', id: this.currentId });
-    return new Promise((resolve) => setTimeout(resolve, UNFOCUS_BLUR_MS));
   }
 
   /**

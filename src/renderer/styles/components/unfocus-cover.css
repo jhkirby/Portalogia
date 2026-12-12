@@ -39,23 +39,3 @@
   width: 100%;
   height: 100%;
 }
-
-/* The blurred picture, over the sharp one. Blurred in its canvas, solid to
-   its edges (`blurPicture`), not with a CSS filter, whose blur would fade the
-   edges and let the app's background show through around the frame. Fades in
-   and out with the same timing as a page loading behind its blur
-   (load-blur.css). */
-.unfocus-cover__picture--blurred {
-  opacity: 0;
-  transition: opacity 300ms ease-out;
-}
-
-.unfocus-cover--blurred .unfocus-cover__picture--blurred {
-  opacity: 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .unfocus-cover__picture--blurred {
-    transition: none;
-  }
-}

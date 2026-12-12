@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-12-10 */
+   Last Modified: 2026-12-11 */
 
 /* ── APP SHELL ────────────────────────────────────────────────────────── */
 
@@ -229,14 +229,18 @@ body {
   box-shadow: 0 0 12px 1px var(--color-frame-hover-glow);
 }
 
-/* The tab is being edited (`BrowserState.contentState`): the frame shows white — light in the dark theme, grey in the
-   light. */
+/* The tab is being edited (`BrowserState.contentState`): the frame shows white — white in the dark theme, dark grey
+   in the light — as thick and bright as the focused frame. */
 .tab-content__frame--editing {
-  border-color: var(--color-frame-hover-border);
-  box-shadow: 0 0 12px 1px var(--color-frame-hover-glow);
+  border-color: var(--color-frame-editing);
+  /* Drawn like the focused frame (a second pixel outside, then a glow), only in white rather than the accent. */
+  box-shadow:
+    0 0 0 1px var(--color-frame-editing),
+    0 0 14px 2px rgba(var(--color-frame-editing-rgb), 0.55);
 }
 
-/* Focused, with the keyboard in the page (`BrowserState.contentFocused`): the frame lights up in the accent. */
+/* Focused: the tab is in the focused state, or its page has the keyboard (`BrowserState.contentFocused`). The frame
+   lights up in the accent, and stays lit after a click elsewhere while the state is focused. */
 .tab-content__frame--focused {
   border-color: var(--color-accent-text);
   /* A second pixel of accent just outside the frame, then a soft glow of it spreading out from the edges. */

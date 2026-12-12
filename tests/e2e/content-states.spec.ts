@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-11
 
 import type { Page } from 'playwright';
 import { test, expect, openInActiveTab, pressInChrome, pressInTab, setTabState } from './fixtures';
@@ -32,9 +32,9 @@ test.describe('a tab’s content states', () => {
     await pressInTab(electronApp, '/tall', 'Shift+Escape');
     await expect.poll(() => contentState(window)).toBe('unfocused');
     await expect(badge(window)).toHaveText('Unfocused');
-    // The page is a blurred still in its place.
+    // The page is a still in its place, not blurred.
     await expect(window.locator('.unfocus-cover')).toBeVisible();
-    await expect(window.locator('.unfocus-cover--blurred')).toHaveCount(1);
+    await expect(window.locator('.unfocus-cover__picture')).toHaveCount(1);
 
     await pressInChrome(electronApp, 'Escape');
     await expect.poll(() => contentState(window)).toBe('focused');
@@ -175,5 +175,24 @@ test.describe('a tab’s content states', () => {
     await addressBar.fill(server.url('/tall'));
     await addressBar.press('Enter');
     await expect.poll(() => contentState(window)).toBe('focused');
+  });
+
+  test('focused, the frame stays lit in the accent after a click on the chrome takes the keyboard', async ({
+    electronApp,
+    window,
+    server,
+  }) => {
+    await openInActiveTab(electronApp, window, server.url('/tall'));
+    await expect.poll(() => contentState(window)).toBe('focused');
+    await expect(window.locator('.tab-content__frame--focused')).toHaveCount(1);
+
+    // The address bar takes the keyboard from the page; the state, and so the frame, stays focused.
+    await window.getByLabel('Search the internet...').click();
+    await expect.poll(() => contentState(window)).toBe('focused');
+    await expect(window.locator('.tab-content__frame--focused')).toHaveCount(1);
+
+    // Unfocused, it goes dark.
+    await setTabState(electronApp, window, 'unfocused');
+    await expect(window.locator('.tab-content__frame--focused')).toHaveCount(0);
   });
 });

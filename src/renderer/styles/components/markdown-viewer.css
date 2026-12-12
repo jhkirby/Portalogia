@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-12-10 */
+   Last Modified: 2026-12-11 */
 
 /* ── MARKDOWN VIEWER ──────────────────────────────────────────────────── */
 /* `markdown.html`'s whole page — a Markdown tab's own `WebContentsView` (see
@@ -63,15 +63,19 @@ html:not([data-content-state]).page-hovered:not(.page-focused) .md-viewer > :is(
   box-shadow: 0 0 12px 1px var(--color-frame-hover-glow);
 }
 
-/* The tab is being edited (`ContentState`, kept on `<html>` by the preload): the frame shows white — light in the dark
-   theme, grey in the light — whether or not the page has the keyboard. */
+/* The tab is being edited (`ContentState`, kept on `<html>` by the preload): the frame shows white — white in the dark
+   theme, dark grey in the light — as thick and bright as the focused frame, whether or not the page has the keyboard. */
 [data-content-state='editing'] .md-viewer > :is(.md-viewer__body, .md-viewer__empty) {
-  border-color: var(--color-frame-hover-border);
-  box-shadow: 0 0 12px 1px var(--color-frame-hover-glow);
+  border-color: var(--color-frame-editing);
+  /* Drawn like the focused frame (a second pixel outside, then a glow), only in white rather than the accent. */
+  box-shadow:
+    0 0 0 1px var(--color-frame-editing),
+    0 0 14px 2px rgba(var(--color-frame-editing-rgb), 0.55);
 }
 
-/* Focused, with the keyboard in the note: the frame lights up in the accent. */
-.page-focused:not([data-content-state='editing']) .md-viewer > :is(.md-viewer__body, .md-viewer__empty) {
+/* Focused (the state), or with the keyboard in the note: the frame lights up in the accent. It stays lit while the
+   state is focused, even after a click elsewhere takes the keyboard away. */
+:is(.page-focused:not([data-content-state='editing']), [data-content-state='focused']) .md-viewer > :is(.md-viewer__body, .md-viewer__empty) {
   border-color: var(--color-accent-text);
   /* A second pixel of accent just outside the frame, then a soft glow of it spreading out from the edges. */
   box-shadow:

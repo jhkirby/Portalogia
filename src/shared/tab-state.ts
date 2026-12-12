@@ -111,7 +111,7 @@ export type PointerMode = 'pan' | 'select';
 
 /**
  * How the user holds the active tab's page (a web page, PDF, note or terminal):
- * - `'unfocused'`: the page is a still picture, blurred, that takes no input. The app's keys (tabs, workspaces, the
+ * - `'unfocused'`: the page is a still picture that takes no input. The app's keys (tabs, workspaces, the
  *   sidebars, the number keys) and the Tools sidebar's Page section work. A tab selected again starts here.
  * - `'focused'`: the page is used as itself, with Pan, Select and its own keys; the annotation tools and the laser
  *   pointer are off. A newly opened tab starts here.
