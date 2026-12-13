@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-12
 
 import { createServer, type Server } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -34,6 +34,12 @@ const PAGES: Record<string, string> = {
     '<script>window.seenKeys=[];addEventListener("keydown",e=>seenKeys.push((e.ctrlKey?"Ctrl+":"")+e.key),true);' +
     'const d=document.getElementById("frame").contentDocument;d.open();d.write("<body>alpha beta gamma</body>");' +
     'd.close();d.designMode="on";</script>',
+  // A site's own "Copy" button, as many pages have one: it writes with `navigator.clipboard.writeText`, and records
+  // whether the write went through in `window.copyResult`.
+  '/copy':
+    '<!doctype html><title>Copy Button</title><button id="copy" style="font-size:24px;margin:40px">Copy</button>' +
+    '<script>document.getElementById("copy").addEventListener("click",()=>navigator.clipboard' +
+    '.writeText("copied by the page").then(()=>{window.copyResult="ok"},e=>{window.copyResult=String(e)}));</script>',
   // Much bigger than any window both ways, with a link to (not) follow while panning.
   '/tall':
     '<!doctype html><title>Tall Page</title><style>body{margin:0}</style>' +

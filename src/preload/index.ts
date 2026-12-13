@@ -36,6 +36,8 @@ const api: PortalogiaApi = {
   createTab: (url) => invoke(IpcChannel.TabsCreate, { url }),
   closeTab: (id) => invoke(IpcChannel.TabsClose, { id }),
   duplicateTab: (id) => invoke(IpcChannel.TabsDuplicate, { id }),
+  copyTabAddress: (id) => invoke(IpcChannel.TabsCopyAddress, { id }),
+  saveQrCode: (id) => ipcRenderer.send(IpcChannel.TabsSaveQrCode, { id }),
   activateTab: (id) => invoke(IpcChannel.TabsActivate, { id }),
   toggleTabSelection: (id) => invoke(IpcChannel.TabsToggleSelect, { id }),
   selectTabRange: (id) => invoke(IpcChannel.TabsSelectRange, { id }),
@@ -341,6 +343,19 @@ const api: PortalogiaApi = {
 };
 
 contextBridge.exposeInMainWorld('portalogia', api satisfies PortalogiaApi);
+
+// A copy or cut in the chrome (the address bar…): main reads what went on the clipboard and says how much in return,
+// kept on `<html>` for the stat bar's "Copied N bytes" (`CopiedNotice`) — the same as a note's, PDF's or terminal's
+// page does for its own.
+const reportCopy = (): void => ipcRenderer.send(IpcChannel.TabPageCopied);
+window.addEventListener('copy', reportCopy, true);
+window.addEventListener('cut', reportCopy, true);
+ipcRenderer.on(IpcChannel.TabCopied, (_event, bytes: unknown) => {
+  if (typeof bytes === 'number' && Number.isFinite(bytes) && bytes > 0) {
+    document.documentElement.dataset.copiedBytes = String(Math.round(bytes));
+    window.dispatchEvent(new Event('portalogia-copied'));
+  }
+});
 
 // Tells main whether the keyboard is in something you type into, so a shortcut that is also an editing key
 // (Ctrl+Left/Right jumping a word) can leave the caret alone instead of switching tabs. A `contenteditable`

@@ -1,9 +1,10 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-21
+// Last Modified: 2026-12-12
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useHighlightSelectionRequest } from '../../hooks/useHighlightSelectionRequest';
 import type { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { MARKDOWN_PRINT_GLOBAL, ZOOM_PERCENT_DEFAULT } from '@shared/constants';
@@ -733,6 +734,8 @@ export function MarkdownViewer() {
     }
     setHighlights((previous) => [...previous.filter((h) => !overlapping.includes(h)), merged]);
   };
+  // The right-click menu's Highlight does the same, the highlighter on or not.
+  useHighlightSelectionRequest(commitSelectionAsHighlight);
 
   /** The highlight under a point of the screen, if any. */
   const highlightAt = (x: number, y: number): NoteHighlight | null => {
@@ -977,7 +980,14 @@ export function MarkdownViewer() {
                   onChange={handleEdit}
                   onSelection={handleEditorSelection}
                   onReady={handleFormattedReady}
-                  onContextMenu={(x, y) => setMenu({ x, y })}
+                  // The formatting menu in Edit mode; in View mode the note's own right-click menu (main's).
+                  onContextMenu={(x, y) => {
+                    if (mode !== 'edit') {
+                      return false;
+                    }
+                    setMenu({ x, y });
+                    return true;
+                  }}
                   listNotes={listNotes}
                   hostRef={formattedHostRef}
                 />
@@ -993,11 +1003,13 @@ export function MarkdownViewer() {
                   onChange={handleEdit}
                   onView={handleEditorView}
                   listNotes={listNotes}
-                  // Read-only text has nothing to format.
+                  // Read-only text has nothing to format: the note's own right-click menu (main's) instead.
                   onContextMenu={(x, y) => {
-                    if (mode === 'edit') {
-                      setMenu({ x, y });
+                    if (mode !== 'edit') {
+                      return false;
                     }
+                    setMenu({ x, y });
+                    return true;
                   }}
                   initialScroll={scrollRatioRef.current}
                   readOnly={mode === 'view'}

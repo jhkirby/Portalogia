@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-21
+// Last Modified: 2026-12-12
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react';
 import { dropCursor } from 'prosemirror-dropcursor';
@@ -87,7 +87,11 @@ interface FormattedEditorProps {
   /** The caret and selection, as offsets into the Markdown (approximate inside a block), for the status bar. */
   readonly onSelection: (head: number, from: number, to: number) => void;
   readonly onReady: (handle: FormattedEditorHandle | null) => void;
-  readonly onContextMenu: (x: number, y: number) => void;
+  /**
+   * A right-click in the editor, at these page coordinates. Returns whether it opened the formatting menu; when not,
+   * the click goes on to the note's own right-click menu (main's).
+   */
+  readonly onContextMenu: (x: number, y: number) => boolean;
   readonly listNotes: () => Promise<readonly string[]>;
   /** The element that holds the note's `.md-reader` — what the find bar searches. */
   readonly hostRef: RefObject<HTMLDivElement | null>;
@@ -195,8 +199,10 @@ export function FormattedEditor({
       },
       handleDOMEvents: {
         contextmenu: (_view, event) => {
+          if (!onContextMenuRef.current(event.clientX, event.clientY)) {
+            return false;
+          }
           event.preventDefault();
-          onContextMenuRef.current(event.clientX, event.clientY);
           return true;
         },
         focus: () => {

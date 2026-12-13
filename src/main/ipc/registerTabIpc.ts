@@ -138,6 +138,9 @@ export function registerTabIpc(
   handle(IpcChannel.TabsDuplicate, tabIdRequestSchema, (request, event) =>
     resolveTabManager(event).duplicateTab(request.id),
   );
+  handle(IpcChannel.TabsCopyAddress, tabIdRequestSchema, (request, event) =>
+    resolveTabManager(event).copyTabAddress(request.id),
+  );
   handle(IpcChannel.TabsActivate, tabIdRequestSchema, (request, event) =>
     resolveTabManager(event).activateTab(request.id),
   );
@@ -542,6 +545,15 @@ export function registerTabIpc(
       return { ok: true, data: resolveTabManager(event).recentSearches(parsed.data.query) };
     } catch (error) {
       return toErrorResult(error);
+    }
+  });
+
+  ipcMain.on(IpcChannel.TabsSaveQrCode, (event, rawRequest: unknown) => {
+    const parsed = tabIdRequestSchema.safeParse(rawRequest);
+    if (parsed.success) {
+      chromeManagerForTab(event, parsed.data.id)
+        ?.saveQrCode(parsed.data.id)
+        .catch((error: unknown) => console.error('[qr code] save failed:', error));
     }
   });
 

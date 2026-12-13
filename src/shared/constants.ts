@@ -276,6 +276,22 @@ export const NEW_TAB_MENU_WIDTH_PX = 224;
 export const NEW_TAB_MENU_HEIGHT_PX = 234;
 
 /**
+ * Size of a page's right-click menu (drawn by the same overlay as the export menu), whose rows depend on the page and
+ * what's selected in it: each row 32px, plus 2 x 4px padding and 2 x 1px border; must match export-menu.css.
+ */
+export const PAGE_MENU_WIDTH_PX = 240;
+export const PAGE_MENU_ROW_HEIGHT_PX = 32;
+export const PAGE_MENU_FRAME_PX = 10;
+
+/**
+ * How tall a page's right-click menu is.
+ * @param rows How many rows it has.
+ */
+export function pageMenuHeight(rows: number): number {
+  return rows * PAGE_MENU_ROW_HEIGHT_PX + PAGE_MENU_FRAME_PX;
+}
+
+/**
  * How long a dropdown drawn in a view of its own (the export and "+" menus, the address suggestions, the History
  * unit list) takes to fade in or out. Its page plays the fade (`useMenuFade`, `.menu-fade` in the menus' CSS) and
  * main takes the view off the window only once the fade out is done.

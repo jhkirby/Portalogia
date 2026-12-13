@@ -5,11 +5,13 @@
 
 import type { ReactNode } from 'react';
 import { formatShortcut } from '../../lib/shortcuts';
-import { ShieldIcon } from '../icons';
+import { QrCodeIcon, ShieldIcon } from '../icons';
 import { NoteWidthControl } from '../NoteWidthControl';
 import { ZoomControl } from '../ZoomControl';
 
 interface TabActionsProps {
+  /** Saves a QR code of the web page's address, asking where; `null` hides the button (not a web page, or home). */
+  readonly onSaveQrCode: (() => void) | null;
   /** Whether the ad blocker button is shown — web pages only (not the home page, a PDF, a terminal or History). */
   readonly showAdBlock: boolean;
   /** Whether the ad blocker is blocking on the page: on globally, and not turned off for this site. */
@@ -47,10 +49,11 @@ interface TabActionsProps {
 }
 
 /**
- * One tab's own tools in the toolbar: the ad blocker for its site and its zoom. The active tab's sit in
+ * One tab's own tools in the toolbar: a QR code of its page, the ad blocker for its site, and its zoom. The active tab's sit in
  * `PageActions`; in split screen each half of the toolbar has its side's.
  */
 export function TabActions({
+  onSaveQrCode,
   showAdBlock,
   adBlockActive,
   adBlockGloballyOff,
@@ -69,6 +72,18 @@ export function TabActions({
 }: TabActionsProps) {
   return (
     <>
+      {onSaveQrCode && (
+        <button
+          type="button"
+          className="page-actions__button hover-glow icon-hop chrome-tooltip"
+          data-hop="pop"
+          onClick={onSaveQrCode}
+          aria-label="Create QR code for this page"
+          data-tooltip={`Create QR code for this page (${formatShortcut('Shift+Q')})`}
+        >
+          <QrCodeIcon />
+        </button>
+      )}
       {showAdBlock && (
         <button
           type="button"

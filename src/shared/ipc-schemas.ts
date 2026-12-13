@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-12
 
 import { z } from 'zod';
 import { HISTORY_UNIT_LIMITS } from './constants';
@@ -738,6 +738,20 @@ export const exportMenuSelectRequestSchema = z.object({
     'new-bookmarks',
     'new-secrets',
     'new-history',
+    'page-back',
+    'page-forward',
+    'page-reload',
+    'page-qr',
+    'page-pdf',
+    'page-webfiles',
+    'page-markdown',
+    'page-text',
+    'page-inspect',
+    'page-copy',
+    'page-search',
+    'page-highlight',
+    'page-comment',
+    'page-text-box',
   ]),
 });
 

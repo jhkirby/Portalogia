@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-06
+// Last Modified: 2026-12-12
 
 import { ipcRenderer } from 'electron';
 
@@ -409,10 +409,11 @@ function isHighlightable(range: Range): boolean {
  * returning, accepted or not — see `buildStyleRuleText`'s own comment for
  * why leaving a rejected one visibly selected turned out to be a real
  * problem, not just a cosmetic one.
+ * @param always Highlight even with the tool off: the right-click menu's Highlight.
  */
-function highlightSelection(): void {
+function highlightSelection(always = false): void {
   clearSelectionPreview();
-  if (!active) {
+  if (!active && !always) {
     return;
   }
   const selection = window.getSelection();
@@ -667,6 +668,12 @@ ipcRenderer.on(HighlighterRestore, (_event, payload: { highlights: HighlightReco
 });
 
 ipcRenderer.on(HighlighterClear, () => removeAllFromDom());
+
+// The right-click menu's Highlight: the selection is marked now, in the colour main gives, the tool on or not.
+ipcRenderer.on('tab:highlight-selection', (_event, payload: { color: RgbColor }) => {
+  currentColor = payload.color;
+  highlightSelection(true);
+});
 
 ipcRenderer.on(
   HighlighterApplyOp,

@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-12-10 */
+   Last Modified: 2026-12-12 */
 
 /* ── STAT BAR LAYOUT ──────────────────────────────────────────────────── */
 /* The layout every stat bar shares (`StatusStrip`). Each bar's own class (`.web-status`, `.md-status`,
@@ -39,6 +39,35 @@
 
 .status-strip__track::-webkit-scrollbar {
   display: none;
+}
+
+/* "Copied N bytes" after a copy (`CopiedNotice`): at the bar's right end, just left of the state badge or in its
+   place, in italics. Up for three seconds (`COPIED_NOTICE_MS`), fading out over its last half second. */
+.copied-notice {
+  flex: none;
+  padding-left: var(--size-spacing-md);
+
+  font-style: italic;
+  white-space: nowrap;
+
+  animation: copied-notice-fade 3s linear forwards;
+}
+
+@keyframes copied-notice-fade {
+  0%,
+  83% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copied-notice {
+    animation: none;
+  }
 }
 
 /* Every item keeps its full width and scrolls, rather than being squeezed. */

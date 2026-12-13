@@ -27,6 +27,8 @@ export const IpcChannel = {
   TabsCreate: 'tabs:create',
   TabsClose: 'tabs:close',
   TabsDuplicate: 'tabs:duplicate',
+  /** Chrome → main: copy what a tab's bar shows (its address, or its file's name) to the clipboard. */
+  TabsCopyAddress: 'tabs:copy-address',
   TabsActivate: 'tabs:activate',
   TabsToggleSelect: 'tabs:toggle-select',
   TabsSelectRange: 'tabs:select-range',
@@ -372,6 +374,20 @@ export const IpcChannel = {
   TabsSetContentState: 'tabs:set-content-state',
   /** Main → a note's, PDF's or terminal's page: how it's held now (`ContentState`), for its stat bar and frame. */
   TabContentState: 'tab:content-state',
+  /**
+   * Main → the stat bar of the tab a copy came from: how many bytes were copied, for its "Copied N bytes". Sent to a
+   * note's, PDF's or terminal's own page, and to the chrome for a web page's (or History's…).
+   */
+  TabCopied: 'tab:copied',
+  /**
+   * Main → a web page's, note's or PDF's page: highlight the text selected in it, in `{ color }` (the right-click
+   * menu's Highlight), whether or not the highlighter is on.
+   */
+  TabHighlightSelection: 'tab:highlight-selection',
+  /** A tab's page → main: a copy or cut happened in it, so main reads the clipboard and says how much went there. */
+  TabPageCopied: 'tab:page-copied',
+  /** Chrome → main: save a QR code of a web tab's address, wherever the user picks. */
+  TabsSaveQrCode: 'tabs:save-qr-code',
   /** Main → chrome: put up, move, fade or take down the blurred picture of an unfocused tab. */
   UiUnfocusCover: 'ui:unfocus-cover',
   /** Chrome → main: that picture is on screen, so the live page can be hidden under it. */
@@ -676,7 +692,7 @@ export interface ColorPickerSyncPayload {
   readonly recentColors: readonly RGB[];
 }
 
-/** What a row in the export dropdown does: save the page as a PDF, save its HTML/CSS/JS files, or (Markdown tabs) save the note as `.md` or `.txt`. */
+/** What a row in the export dropdown does: save the page as a PDF, save its HTML/CSS/JS files ("Webfiles"), or (Markdown tabs) save the note as `.md` or `.txt`. */
 export type ExportMenuAction = 'pdf' | 'documents' | 'markdown' | 'text' | 'trace-pdf' | 'trace-csv' | 'trace-json';
 
 /** A row of the tab row's "+" menu (`NewTabMenu`): which kind of tab it opens. */
@@ -690,7 +706,36 @@ export type NewTabMenuAction =
   | 'new-history';
 
 /** A row picked in either dropdown the menu overlay draws (`ExportMenuOverlay`): the export menu's or the "+" menu's. */
-export type MenuOverlayAction = ExportMenuAction | NewTabMenuAction;
+/**
+ * A row of a page's right-click menu (`TabManager.showPageMenu`) — a web page's, a note's or a PDF's — drawn by the
+ * same overlay as the export menu.
+ */
+export type PageMenuAction =
+  | 'page-back'
+  | 'page-forward'
+  | 'page-reload'
+  | 'page-qr'
+  | 'page-pdf'
+  | 'page-webfiles'
+  | 'page-markdown'
+  | 'page-text'
+  | 'page-inspect'
+  | 'page-copy'
+  | 'page-search'
+  | 'page-highlight'
+  | 'page-comment'
+  | 'page-text-box';
+
+/** One row of a page's right-click menu, as main builds it for the page and what's selected in it. */
+export interface PageMenuRow {
+  readonly action: PageMenuAction;
+  readonly text: string;
+  /** The keys that do the same, shown at the row's right: `formatShortcut(key)`, or `formatAltShortcut` with `alt`. */
+  readonly shortcut: { readonly key: string; readonly alt?: boolean } | null;
+  readonly enabled: boolean;
+}
+
+export type MenuOverlayAction = ExportMenuAction | NewTabMenuAction | PageMenuAction;
 
 /**
  * What `ExportMenu` pushes to its dedicated overlay `WebContentsView` on
@@ -699,16 +744,21 @@ export type MenuOverlayAction = ExportMenuAction | NewTabMenuAction;
  * (`EXPORT_MENU_WIDTH_PX`/`EXPORT_MENU_HEIGHT_PX`).
  */
 export interface ExportMenuSyncPayload {
-  /** Which menu: the toolbar's export menu, or the tab row's "+" menu (`NewTabMenu`). The same overlay draws either. */
-  readonly kind: 'export' | 'new-tab';
+  /**
+   * Which menu: the toolbar's export menu, the tab row's "+" menu (`NewTabMenu`), or a web page's right-click menu
+   * (opened by main itself). The same overlay draws each.
+   */
+  readonly kind: 'export' | 'new-tab' | 'page';
   readonly open: boolean;
   readonly rect: { readonly top: number; readonly left: number } | null;
   /** False for a terminal tab, whose page is our own UI rather than content worth saving — the documents row is disabled. */
   readonly canExportDocuments: boolean;
-  /** True on a Markdown tab: the menu then lists PDF, `.md` and `.txt` instead of PDF and HTML/CSS/JS. */
+  /** True on a Markdown tab: the menu then lists PDF, `.md` and `.txt` instead of PDF and Webfiles. */
   readonly markdown: boolean;
   /** True while the site trace view is over the page: the menu then lists only the trace's PDF, CSV and JSON. */
   readonly trace?: boolean;
+  /** The right-click menu's rows, in order (`kind: 'page'` only). */
+  readonly pageRows?: readonly PageMenuRow[];
 }
 
 /**
@@ -756,6 +806,10 @@ export interface PortalogiaApi {
   closeTab(id: string): Promise<IpcResult<BrowserState>>;
   /** Opens a copy of a tab right after it: the same page, file or kind of tool (Ctrl+Shift+D). */
   duplicateTab(id: string): Promise<IpcResult<BrowserState>>;
+  /** Copies what a tab's bar shows — a web page's address, or a note's or PDF's file name — to the clipboard (the bar's copy button). Main reads it from its own record. */
+  copyTabAddress(id: string): Promise<IpcResult<BrowserState>>;
+  /** Saves a QR code of a web tab's address as a PNG, asking where (the QR button, Ctrl+Shift+Q). Fire-and-forget. */
+  saveQrCode(id: string): void;
   activateTab(id: string): Promise<IpcResult<BrowserState>>;
   /** Ctrl+click: adds the tab to (or removes it from) the multi-selection, along with the active tab, without switching to it. */
   toggleTabSelection(id: string): Promise<IpcResult<BrowserState>>;

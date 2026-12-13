@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-12
 
 import { contextBridge, ipcRenderer } from 'electron';
 import type { PdfAnnotations } from '@shared/ipc-schemas';
@@ -173,6 +173,23 @@ ipcRenderer.on('tab:pointer-position', (_event, point: { x: number; y: number } 
     point ? new MouseEvent('portalogia-pointer', { clientX: point.x, clientY: point.y }) : new Event('portalogia-pointer-leave'),
   );
 });
+
+// A copy or cut in the page: main reads what went on the clipboard and says how much in return (`tab:copied`), kept on
+// `<html>` for the stat bar's "Copied N bytes" (`useCopiedBytes`), with an event to say so. Same as the other page
+// preloads (no shared modules).
+const reportCopy = (): void => ipcRenderer.send('tab:page-copied');
+window.addEventListener('copy', reportCopy, true);
+window.addEventListener('cut', reportCopy, true);
+ipcRenderer.on('tab:copied', (_event, bytes: unknown) => {
+  if (typeof bytes === 'number' && Number.isFinite(bytes) && bytes > 0) {
+    document.documentElement.dataset.copiedBytes = String(Math.round(bytes));
+    window.dispatchEvent(new Event('portalogia-copied'));
+  }
+});
+
+// The right-click menu's Highlight: the page marks what's selected in it as the highlighter would
+// (`commitSelectionAsHighlight`), told by an event. Same as the other page preloads (no shared modules).
+ipcRenderer.on('tab:highlight-selection', () => window.dispatchEvent(new Event('portalogia-highlight-selection')));
 
 // How the tab is held (main's `ContentState`): kept on `<html>` for the stat bar's badge and the frame's look
 // (`usePageContentState`), with an event to say it changed. Same as the other page preloads (no shared modules).

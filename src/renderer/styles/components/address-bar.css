@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-12-10 */
+   Last Modified: 2026-12-12 */
 
 /* ── ADDRESS BAR ──────────────────────────────────────────────────────── */
 
@@ -31,6 +31,7 @@
 
 .address-bar:hover {
   border-color: var(--color-address-border-hover);
+  box-shadow: var(--shadow-hover-glow);
 }
 
 /* After the hover rule on purpose: a focused bar keeps its accent border even
@@ -173,7 +174,10 @@
    and the percentage gone): hidden until the pointer is over the bar, and while the bar is being typed in, so it never
    sits under the text being edited. Laid over the end of the bar rather than in its row, so showing it moves
    nothing. */
-.address-bar__reload {
+/* Reload, and Copy just left of it (or at the end itself, in a note's or PDF's bar, which has no Reload): laid over
+   the bar's right end, shown only while the pointer is over the bar and nothing is being typed in it. */
+.address-bar__reload,
+.address-bar__copy {
   position: absolute;
   top: 50%;
   right: var(--size-spacing-sm);
@@ -197,7 +201,7 @@
   transition: opacity 120ms ease-out;
 }
 
-.address-bar:hover:not(:focus-within) .address-bar__reload {
+.address-bar:hover:not(:focus-within) :is(.address-bar__reload, .address-bar__copy) {
   opacity: 1;
   pointer-events: auto;
 }
@@ -294,6 +298,15 @@
    while the tab is in Search mode; dimmed and inert while the month's searches are used up. */
 .address-bar--with-mode .address-bar__reload {
   right: calc(var(--size-spacing-sm) + 28px);
+}
+
+/* Copy one place further left than Reload: a button's width (24px) and the 4px between them. */
+.address-bar__reload + .address-bar__copy {
+  right: calc(var(--size-spacing-sm) + 28px);
+}
+
+.address-bar--with-mode .address-bar__reload + .address-bar__copy {
+  right: calc(var(--size-spacing-sm) + 56px);
 }
 
 .address-bar__mode {

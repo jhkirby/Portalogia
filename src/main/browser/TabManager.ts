@@ -6,11 +6,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, rename, stat, writeFile } from 'node:fs/promises';
+import QRCode from 'qrcode';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import {
   app,
   BrowserWindow,
   WebContentsView,
+  clipboard,
   dialog,
   ipcMain,
   nativeTheme,
@@ -48,6 +50,8 @@ import {
   CONTENT_FRAME_INSET_X_PX,
   CONTENT_FRAME_INSET_Y_PX,
   CONTENT_FRAME_RADIUS_PX,
+  PAGE_MENU_WIDTH_PX,
+  pageMenuHeight,
 } from '@shared/constants';
 import { escapeHtml } from '@shared/html';
 import { DEFAULT_WORKSPACE_ICON, isWorkspaceIconId } from '@shared/workspaceIcons';
@@ -59,6 +63,8 @@ import {
   type ExportMenuAction,
   type MenuOverlayAction,
   type NewTabMenuAction,
+  type PageMenuAction,
+  type PageMenuRow,
   type ExportMenuSyncPayload,
   type FindCommand,
   type FindResult,
@@ -503,6 +509,16 @@ export class TabManager {
   private readonly exportMenuOverlay: ExportMenuOverlay;
   /** The tab row's "+" menu (`NewTabMenu`): a second menu overlay of its own, so the two menus never close each other. */
   private readonly newTabMenuOverlay: ExportMenuOverlay;
+  /** A web page's right-click menu (`showPageMenu`): a third, which main opens and closes itself. */
+  private readonly pageMenuOverlay: ExportMenuOverlay;
+  /** The tab the right-click menu is open over, and where in its page the click was (for Inspect); `null` while shut. */
+  private pageMenu: {
+    readonly tabId: string;
+    readonly x: number;
+    readonly y: number;
+    /** The text selected where the click was, for Search in New Tab. */
+    readonly selection: string;
+  } | null = null;
   /** Stops listening for marks changing (`canRevertActiveTab`), when the window closes. */
   private readonly stopWatchingMarks: () => void;
   /** The "save this login?" prompt in the page area's top-right corner — see `offerSecret`. */
@@ -660,6 +676,12 @@ export class TabManager {
       this.window,
       (action) => this.runNewTabMenuAction(action),
       () => this.window.webContents.send(IpcChannel.NewTabMenuCloseRequested),
+    );
+    this.pageMenuOverlay = new ExportMenuOverlay(
+      this.window,
+      (action) => this.runPageMenuAction(action),
+      () => this.closePageMenu(),
+      true,
     );
     // A mark added or removed anywhere may change whether Revert has anything to do (`BrowserState.canRevert`).
     this.stopWatchingMarks = onAnnotationsChanged(() => this.emitState());
@@ -3404,8 +3426,8 @@ export class TabManager {
 
   /** Runs a row chosen in the export dropdown against the active tab, then has the chrome close the menu. Failures are logged — the menu is already gone, so there's no UI left to report to. */
   private runExportAction(choice: MenuOverlayAction): void {
-    // The "+" menu's rows are its own overlay's to run (`runNewTabMenuAction`).
-    if (isNewTabMenuAction(choice)) {
+    // The "+" menu's rows, and the page menu's, are their own overlays' to run.
+    if (isNewTabMenuAction(choice) || isPageMenuAction(choice)) {
       return;
     }
     const action: ExportMenuAction = choice;
@@ -3456,6 +3478,7 @@ export class TabManager {
     this.colorPickerOverlay.dispose();
     this.exportMenuOverlay.dispose();
     this.newTabMenuOverlay.dispose();
+    this.pageMenuOverlay.dispose();
     this.stopWatchingMarks();
     this.dismissSecretPrompt();
     this.secretPrompt.dispose();
@@ -4408,6 +4431,317 @@ export class TabManager {
     }
     this.closedTabs.pop();
     return this.createTab(closed.url, workspaceId);
+  }
+
+  /**
+   * Saves a QR code of a web page's address as a PNG, wherever the user picks in the save dialog (the QR button
+   * beside the ad blocker, Ctrl+Shift+Q, and the page's right-click menu).
+   * @param id The web tab.
+   * @returns The file written, or `null` for a tab with no page (not a web tab, or the home page) or a canceled save.
+   */
+  public async saveQrCode(id: string): Promise<string | null> {
+    const state = this.states.get(id);
+    if (state?.kind !== 'browser' || state.url === HOME_URL) {
+      return null;
+    }
+    const { canceled, filePath } = await dialog.showSaveDialog(this.window, {
+      title: 'Save QR code',
+      defaultPath: `${sanitizeFileName(state.title)} QR code.png`,
+      filters: [{ name: 'PNG Image', extensions: ['png'] }],
+    });
+    if (canceled || !filePath) {
+      return null;
+    }
+    // Large enough to print, with the four-module quiet zone scanners expect around the code.
+    await writeFile(filePath, await QRCode.toBuffer(state.url, { type: 'png', width: 1024, margin: 4 }));
+    return filePath;
+  }
+
+  /**
+   * Opens a page's right-click menu at the pointer — a web page's, a note's or a PDF's — drawn like the app's other
+   * dropdowns (the export menu's overlay), with the rows `pageMenuRows` picks for the page and what's selected in it.
+   * Up and Down move between its rows, Enter picks one, and Escape or a click anywhere else closes it.
+   * @param id The tab that was right-clicked.
+   * @param params Where in its page, and what's selected there.
+   */
+  private showPageMenu(id: string, params: Electron.ContextMenuParams): void {
+    const view = this.views.get(id);
+    const rows = this.pageMenuRows(id, params.selectionText.trim() !== '');
+    if (!view || rows.length === 0) {
+      return;
+    }
+    // At the click (its place in the page, plus where the page sits in the window), kept inside the window: a click
+    // near its right or bottom edge opens it up or to the left.
+    const content = this.window.getContentBounds();
+    const pageBounds = view.getBounds();
+    const left = pageBounds.x + params.x;
+    const top = pageBounds.y + params.y;
+    const height = pageMenuHeight(rows.length);
+    this.pageMenu = { tabId: id, x: params.x, y: params.y, selection: params.selectionText };
+    this.pageMenuOverlay.sync(
+      {
+        kind: 'page',
+        open: true,
+        rect: {
+          left: left + PAGE_MENU_WIDTH_PX > content.width ? Math.max(0, left - PAGE_MENU_WIDTH_PX) : left,
+          top: top + height > content.height ? Math.max(0, top - height) : top,
+        },
+        canExportDocuments: false,
+        markdown: false,
+        pageRows: rows,
+      },
+      // Not the page's own focus to close on, unlike the export menu: a right-click that focuses the page can arrive
+      // after the menu it opens, and shut it at once. Losing the keyboard (`closeOnBlur`) covers a click on the page.
+      null,
+    );
+  }
+
+  /**
+   * The rows of a page's right-click menu, for what was right-clicked:
+   * - On a web page, with text selected: Copy, Search in New Tab (off while the workspace is full of tabs), Highlight,
+   *   Inspect. With nothing selected: Back, Forward, Reload, Create QR Code, Save as PDF, Save Webfiles, Add Comment,
+   *   Add Text Box, Inspect.
+   * - On a note or PDF: Copy and Highlight when text is selected, then Back, Forward and its exports — a note's as a
+   *   PDF, Markdown or text, a PDF's as a PDF with its marks — and Add Comment and Add Text Box when nothing is.
+   * Highlight, Add Comment and Add Text Box are there only while the tab is being edited (`ContentState`) and can take
+   * that tool: the Tools sidebar's own rule (`canEnableTool`).
+   * @param id The tab.
+   * @param hasSelection Whether text is selected where the click was.
+   * @returns The rows; none for a tab that has no such menu (a terminal, History…).
+   */
+  private pageMenuRows(id: string, hasSelection: boolean): PageMenuRow[] {
+    const state = this.states.get(id);
+    if (state?.kind !== 'browser' && state?.kind !== 'markdown' && state?.kind !== 'pdf') {
+      return [];
+    }
+    const row = (
+      action: PageMenuAction,
+      text: string,
+      enabled = true,
+      shortcut: PageMenuRow['shortcut'] = null,
+    ): PageMenuRow => ({ action, text, enabled, shortcut });
+    const onActive = id === this.activeTabId;
+    const can = (tool: 'highlighter' | 'comment' | 'text'): boolean => onActive && this.canEnableTool(tool);
+    const marks = hasSelection
+      ? can('highlighter')
+        ? [row('page-highlight', 'Highlight')]
+        : []
+      : [
+          ...(can('comment') ? [row('page-comment', 'Add Comment')] : []),
+          ...(can('text') ? [row('page-text-box', 'Add Text Box')] : []),
+        ];
+    const copy = row('page-copy', 'Copy', true, { key: 'C' });
+
+    if (state.kind === 'browser') {
+      if (hasSelection) {
+        return [
+          copy,
+          row('page-search', 'Search in New Tab', !this.isWorkspaceFull(state.workspaceId)),
+          ...marks,
+          row('page-inspect', 'Inspect'),
+        ];
+      }
+      const history = this.views.get(id)?.webContents.navigationHistory;
+      const hasPage = state.url !== HOME_URL;
+      return [
+        row('page-back', 'Back', history?.canGoBack() ?? false, { key: 'Left', alt: true }),
+        row('page-forward', 'Forward', history?.canGoForward() ?? false, { key: 'Right', alt: true }),
+        row('page-reload', 'Reload', true, { key: 'R' }),
+        row('page-qr', 'Create QR Code', hasPage, { key: 'Shift+Q' }),
+        row('page-pdf', 'Save as PDF', hasPage),
+        row('page-webfiles', 'Save Webfiles', hasPage),
+        ...marks,
+        row('page-inspect', 'Inspect'),
+      ];
+    }
+
+    const hasFile = state.fileName !== null;
+    const exports =
+      state.kind === 'markdown'
+        ? [
+            row('page-pdf', 'Save as PDF', hasFile),
+            row('page-markdown', 'Save as Markdown', hasFile),
+            row('page-text', 'Save as Text', hasFile),
+          ]
+        : [row('page-pdf', 'Save as PDF', hasFile)];
+    return [
+      ...(hasSelection ? [copy, ...marks] : []),
+      row('page-back', 'Back', state.canGoBack, { key: 'Left', alt: true }),
+      row('page-forward', 'Forward', state.canGoForward, { key: 'Right', alt: true }),
+      ...exports,
+      ...(hasSelection ? [] : marks),
+    ];
+  }
+
+  /** Closes the page's right-click menu (Escape, a click elsewhere, or a row picked); a no-op while it's shut. */
+  private closePageMenu(): void {
+    if (!this.pageMenu) {
+      return;
+    }
+    this.pageMenu = null;
+    this.pageMenuOverlay.sync(
+      { kind: 'page', open: false, rect: null, canExportDocuments: false, markdown: false },
+      null,
+    );
+  }
+
+  /**
+   * Runs the row picked in a page's right-click menu, on the tab it was opened over.
+   * @param action The row picked; any other menu's row is ignored.
+   */
+  private runPageMenuAction(action: MenuOverlayAction): void {
+    const menu = this.pageMenu;
+    if (!isPageMenuAction(action) || !menu) {
+      return;
+    }
+    this.closePageMenu();
+    const id = menu.tabId;
+    const contents = this.views.get(id)?.webContents;
+    const kind = this.states.get(id)?.kind;
+    const reportFailure = (what: string) => (error: unknown) => console.error(`[page menu] ${what} failed:`, error);
+    switch (action) {
+      case 'page-back':
+        this.goBack(id);
+        break;
+      case 'page-forward':
+        this.goForward(id);
+        break;
+      case 'page-reload':
+        this.reload(id);
+        break;
+      case 'page-qr':
+        this.saveQrCode(id).catch(reportFailure('QR code'));
+        break;
+      case 'page-pdf':
+        (kind === 'pdf' ? this.exportPdfFile(id) : this.exportToPdf(id)).catch(reportFailure('PDF'));
+        break;
+      case 'page-markdown':
+        this.exportMarkdown(id, 'md').catch(reportFailure('Markdown'));
+        break;
+      case 'page-text':
+        this.exportMarkdown(id, 'txt').catch(reportFailure('Text'));
+        break;
+      case 'page-webfiles':
+        this.exportDocuments(id).catch(reportFailure('Webfiles'));
+        break;
+      case 'page-inspect':
+        contents?.inspectElement(menu.x, menu.y);
+        break;
+      case 'page-copy':
+        // The page's own copy, so it goes as the page gives it (formatting and all), and its copy event says so.
+        contents?.copy();
+        break;
+      case 'page-search':
+        this.searchInNewTab(id, menu.selection);
+        break;
+      case 'page-highlight':
+        // Marked at once, in the highlighter's colour, without switching the tool on.
+        contents?.send(IpcChannel.TabHighlightSelection, { color: getCurrentAccent() });
+        break;
+      case 'page-comment':
+        this.dropMarkAt(id, 'comment', menu.x, menu.y);
+        break;
+      case 'page-text-box':
+        this.dropMarkAt(id, 'text', menu.x, menu.y);
+        break;
+    }
+  }
+
+  /**
+   * Searches for text selected in a page, in a new tab right after it, the way the address bar would in Search mode
+   * (the results page, or Google while the month's searches are used up). A no-op while the workspace is full.
+   * @param id The tab the text was selected in.
+   * @param text The selected text.
+   */
+  private searchInNewTab(id: string, text: string): void {
+    const query = text.trim().replace(/\s+/g, ' ');
+    const workspaceId = this.states.get(id)?.workspaceId ?? this.activeWorkspaceId;
+    if (!query || this.isWorkspaceFull(workspaceId)) {
+      return;
+    }
+    const exhausted = this.searchService.getQuota().exhausted;
+    const resolution = resolveAddressInput(query, 'search', exhausted ? 'google' : this.searchService.getEngine());
+    if (resolution.kind === 'reject' || !isNavigableUrl(resolution.url)) {
+      return;
+    }
+    if (resolution.kind === 'search') {
+      this.recentSearchStore.add(query);
+    }
+    this.createTab(resolution.url, workspaceId);
+    const created = this.activeTabId;
+    if (created && created !== id) {
+      this.placeTabAfter(created, id);
+      this.emitState();
+    }
+  }
+
+  /**
+   * Adds a comment or a text box where a page was right-clicked: the tool goes on, as picking it in the Tools sidebar
+   * does (its marks only show with it on), and a click is made there for it, so it lands exactly as one made by hand.
+   * @param id The tab.
+   * @param tool Which mark.
+   * @param x Where in the page, as the right-click gave it.
+   * @param y Where in the page.
+   */
+  private dropMarkAt(id: string, tool: 'comment' | 'text', x: number, y: number): void {
+    if (tool === 'comment') {
+      this.setCommentTool(true);
+    } else {
+      this.setTextTool(true);
+    }
+    const contents = this.views.get(id)?.webContents;
+    if (!contents) {
+      return;
+    }
+    contents.focus();
+    // Long enough for the page to have taken the tool on (a note's and a PDF's redraw with it) before the click.
+    setTimeout(() => {
+      if (contents.isDestroyed()) {
+        return;
+      }
+      const at = { x: Math.round(x), y: Math.round(y) };
+      contents.sendInputEvent({ type: 'mouseDown', ...at, button: 'left', clickCount: 1 });
+      contents.sendInputEvent({ type: 'mouseUp', ...at, button: 'left', clickCount: 1 });
+    }, DROP_MARK_DELAY_MS);
+  }
+
+
+  /**
+   * Tells the tab a copy came from — or, with none known, the active tab — how much was copied, for its stat bar's
+   * "Copied N bytes" (`CopyNotifier`). A note, PDF or terminal draws its own stat bar, so it's told directly; a web
+   * page's (or History's…) is the chrome's.
+   * @param tabId The tab whose page the copy happened in, or `null` when not known (the chrome, a site's script).
+   * @param bytes The size of what the clipboard now holds.
+   */
+  public showCopied(tabId: string | null, bytes: number): void {
+    const id = tabId ?? this.activeTabId;
+    if (!id) {
+      return;
+    }
+    const kind = this.states.get(id)?.kind;
+    const target =
+      kind === 'markdown' || kind === 'pdf' || kind === 'terminal' ? this.views.get(id)?.webContents : this.window.webContents;
+    target?.send(IpcChannel.TabCopied, bytes);
+  }
+
+  /**
+   * Copies what a tab's bar shows to the clipboard (the bar's copy button): a web page's address, or a note's or
+   * PDF's file name. Read from this side's own record rather than taken from the chrome, as History's and Bookmarks'
+   * copy buttons do, so nothing but what the bar shows can be put there. A no-op for a tab with nothing to copy (a
+   * note or PDF tab with no file open, History…).
+   * @param id The tab whose bar was clicked.
+   * @returns The browser state, unchanged.
+   */
+  public copyTabAddress(id: string): BrowserState {
+    const state = this.states.get(id);
+    const text =
+      state?.kind === 'browser' ? state.url : state?.kind === 'pdf' || state?.kind === 'markdown' ? state.fileName : null;
+    if (text) {
+      clipboard.writeText(text);
+      // Said here as well as by `CopyNotifier`, which only sees a change: copying the same address twice says so twice.
+      this.showCopied(id, Buffer.byteLength(text, 'utf8'));
+    }
+    return this.getState();
   }
 
   /**
@@ -8507,6 +8841,7 @@ export class TabManager {
     });
 
     wc.on('page-title-updated', (_event, title) => this.patchState(id, { title }));
+    // Right-click on a web page: its own menu of page actions (a native menu, so the arrow keys and Enter work in it).
     wc.on('page-favicon-updated', (_event, favicons) => {
       this.patchState(id, { favicon: favicons[0] ?? null });
     });
@@ -8687,6 +9022,9 @@ export class TabManager {
    * @param wc The view's own webContents.
    */
   private wireSharedInputHandling(id: string, wc: WebContents): void {
+    // Right-click on a web page, note or PDF: its own menu (`showPageMenu`). A note's editor in Edit mode keeps its
+    // formatting menu, and takes the click before it gets here.
+    wc.on('context-menu', (_event, params) => this.showPageMenu(id, params));
     // Resolved fresh on every event rather than captured as `this` — this
     // listener is attached once, at tab-creation time, but the tab itself
     // can outlive that: dragged into a workspace another window shows, it's
@@ -9273,6 +9611,35 @@ const NEW_TAB_MENU_ACTIONS: ReadonlySet<string> = new Set<NewTabMenuAction>([
   'new-secrets',
   'new-history',
 ]);
+
+/** A page's right-click menu's rows (`TabManager.showPageMenu`). */
+const PAGE_MENU_ACTIONS: ReadonlySet<string> = new Set<PageMenuAction>([
+  'page-back',
+  'page-forward',
+  'page-reload',
+  'page-qr',
+  'page-pdf',
+  'page-webfiles',
+  'page-markdown',
+  'page-text',
+  'page-inspect',
+  'page-copy',
+  'page-search',
+  'page-highlight',
+  'page-comment',
+  'page-text-box',
+]);
+
+/**
+ * How long after the right-click menu's Add Comment or Add Text Box switches the tool on its click is made: time for
+ * the page to take the tool on (a note's and a PDF's redraw with it).
+ */
+const DROP_MARK_DELAY_MS = 150;
+
+/** @returns Whether a row picked in a menu overlay is one of a web page's right-click menu's. */
+function isPageMenuAction(action: MenuOverlayAction): action is PageMenuAction {
+  return PAGE_MENU_ACTIONS.has(action);
+}
 
 /** @returns Whether a row picked in a menu overlay is one of the "+" menu's. */
 function isNewTabMenuAction(action: MenuOverlayAction): action is NewTabMenuAction {

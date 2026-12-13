@@ -1,9 +1,10 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-12
 
 import { useEffect, useRef, type ReactNode, type Ref } from 'react';
+import { CopiedNotice } from './CopiedNotice';
 
 interface StatusStripProps {
   /** The bar's own class (`md-status`, `pdf-status`, `terminal-status`, `web-status`), for its look. */
@@ -25,7 +26,7 @@ interface StatusStripProps {
 /**
  * The layout every stat bar shares: the pinned items at the left, a thin vertical line, then the rest, then the
  * focus hint at the far right. A narrow window can't show everything, so the middle part scrolls sideways between
- * the line and the hint. Its scroll bar is hidden, and an upright mouse wheel scrolls it sideways too.
+ * the line and the hint. A copy's "Copied N bytes" shows just left of the hint for a moment (`CopiedNotice`). Its scroll bar is hidden, and an upright mouse wheel scrolls it sideways too.
  *
  * Its wrappers' classes leave out `status__item`, so the items a page reads out for the split-screen bar
  * (`TabStatItems`) are the same as before.
@@ -67,6 +68,7 @@ export function StatusStrip({ className, label, pinned, children, hint, barRef, 
       <div ref={trackRef} className="status-strip__track">
         {children}
       </div>
+      <CopiedNotice />
       {hint}
     </footer>
   );

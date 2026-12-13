@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-21
+// Last Modified: 2026-12-12
 
 import { useEffect, useRef } from 'react';
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
@@ -71,8 +71,11 @@ interface MarkdownEditorProps {
   readonly onView: (view: EditorView | null, finalState?: EditorState) => void;
   /** The names of the notes in this note's vault, asked for the first time `[[` is typed. */
   readonly listNotes: () => Promise<readonly string[]>;
-  /** A right-click in the editor, at these page coordinates — opens the formatting menu. */
-  readonly onContextMenu: (x: number, y: number) => void;
+  /**
+   * A right-click in the editor, at these page coordinates. Returns whether it opened the formatting menu; when not
+   * (the note's View mode), the click goes on to the note's own right-click menu (main's).
+   */
+  readonly onContextMenu: (x: number, y: number) => boolean;
   /** The scroll position to start at, as a fraction of the document's height. */
   readonly initialScroll: number;
   /** View mode: the text can be read and selected but not changed. */
@@ -165,8 +168,10 @@ export function MarkdownEditor({
       editorFindField,
       EditorView.domEventHandlers({
         contextmenu: (event) => {
+          if (!onContextMenuRef.current(event.clientX, event.clientY)) {
+            return false;
+          }
           event.preventDefault();
-          onContextMenuRef.current(event.clientX, event.clientY);
           return true;
         },
       }),

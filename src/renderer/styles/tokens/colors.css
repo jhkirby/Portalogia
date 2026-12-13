@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-12-11 */
+   Last Modified: 2026-12-12 */
 
 /* `useTheme` sets `data-theme` on `<html>` before first paint (see its
    `useLayoutEffect`) reflecting either a stored choice or, on first ever
@@ -22,6 +22,11 @@
   --shadow-focus-glow:
     0 0 3px rgba(var(--color-accent-rgb), 0.75),
     0 0 10px rgba(var(--color-accent-rgb), 0.45);
+  /* A search field's border with the pointer over it: the focus glow's shape, in the hover glow's colour (the accent
+     on the light theme, white on the dark — `--color-hover-glow`), and softer, so focusing it still reads as more. */
+  --shadow-hover-glow:
+    0 0 3px var(--color-hover-glow),
+    0 0 9px color-mix(in srgb, var(--color-hover-glow) 50%, transparent);
 }
 
 /* The browser's own native text-selection highlight (dragging over a

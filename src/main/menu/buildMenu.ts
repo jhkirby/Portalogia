@@ -211,6 +211,18 @@ export function buildMenu(
           click: () => getTabManager()?.requestBookmarkPopup(),
         },
         {
+          label: 'Create QR Code',
+          accelerator: 'CmdOrCtrl+Shift+Q',
+          click: () => {
+            const id = getActiveTabId();
+            if (id) {
+              getTabManager()
+                ?.saveQrCode(id)
+                .catch((error: unknown) => console.error('[qr code] save failed:', error));
+            }
+          },
+        },
+        {
           label: 'Export Page to PDF…',
           click: () => {
             const id = getActiveTabId();

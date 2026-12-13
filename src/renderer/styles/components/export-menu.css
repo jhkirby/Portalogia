@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-10-29 */
+   Last Modified: 2026-12-12 */
 
 /* ── EXPORT MENU ──────────────────────────────────────────────────────── */
 /* `ExportMenu`'s dropdown page (`export-menu.html`) — a dedicated
@@ -126,4 +126,23 @@ body {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.02em;
+}
+
+/* ── PAGE MENU ────────────────────────────────────────────────────────── */
+/* A page's right-click menu (`TabManager.showPageMenu`) — a web page's, a note's or a PDF's — drawn by its own copy of
+   this page: the export menu's look, each row's key at its right, dimmer than its name. Main sizes it from its rows
+   (`pageMenuHeight`): 32px each, and the export menu's padding and border. */
+
+.page-menu__item {
+  justify-content: space-between;
+  gap: var(--size-spacing-md);
+}
+
+.page-menu__shortcut {
+  color: var(--color-tab-text);
+  white-space: nowrap;
+}
+
+.page-menu__item:disabled .page-menu__shortcut {
+  color: inherit;
 }

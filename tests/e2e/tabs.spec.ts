@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-12
 
 import { test, expect, openInActiveTab, pressInTab, pressInChrome, setTabState } from './fixtures';
 
@@ -21,6 +21,8 @@ test.describe('tabs', () => {
     await window.evaluate(() => window.portalogia.createTab());
     await expect(tabs).toHaveCount(2);
 
+    // The close button only takes a click while its tab is hovered.
+    await tabs.last().hover();
     await tabs.last().getByRole('button', { name: /Close/ }).click();
 
     await expect(tabs).toHaveCount(1);
@@ -30,11 +32,54 @@ test.describe('tabs', () => {
     const tabs = window.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab');
     await expect(tabs).toHaveCount(1);
 
+    // The close button only takes a click while its tab is hovered.
+    await tabs.first().hover();
     await tabs.first().getByRole('button', { name: /Close/ }).click();
 
     // Never zero tabs — TabManager.closeTab opens a fresh home tab instead.
     await expect(tabs).toHaveCount(1);
     await expect(window.getByLabel('Search the internet...')).toHaveValue('');
+  });
+
+  test('closing the only tab swaps it for the new one in place, with no shrink or grow; with two, it shrinks away', async ({
+    window,
+  }) => {
+    const tabs = window.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab');
+    await expect(tabs).toHaveCount(1);
+    // Records every class a tab in the strip takes on, from now on.
+    const watchStrip = (): Promise<void> =>
+      window.evaluate(() => {
+        const seen: string[] = [];
+        (window as unknown as { seenTabClasses: string[] }).seenTabClasses = seen;
+        new MutationObserver(() => {
+          document.querySelectorAll('.tab-bar__tab').forEach((tab) => seen.push(tab.className));
+        }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+      });
+    const seenAnimating = (): Promise<boolean> =>
+      window.evaluate(() =>
+        (window as unknown as { seenTabClasses: string[] }).seenTabClasses.some((name) =>
+          /tab-bar__tab--(exiting|entering)/.test(name),
+        ),
+      );
+
+    await watchStrip();
+    // The close button only takes a click while its tab is hovered.
+    await tabs.first().hover();
+    await tabs.first().getByRole('button', { name: /Close/ }).click();
+    await expect(tabs).toHaveCount(1);
+    await window.waitForTimeout(500);
+    expect(await seenAnimating()).toBe(false);
+    await expect(window.locator('.tab-bar__tab')).toHaveCount(1);
+
+    await window.evaluate(() => window.portalogia.createTab());
+    await expect(tabs).toHaveCount(2);
+    await window.waitForTimeout(500);
+    await watchStrip();
+    // The close button only takes a click while its tab is hovered.
+    await tabs.last().hover();
+    await tabs.last().getByRole('button', { name: /Close/ }).click();
+    await expect(tabs).toHaveCount(1);
+    await expect.poll(seenAnimating).toBe(true);
   });
 
   test('Ctrl+W closes only the tab, never the window, even with one tab left', async ({

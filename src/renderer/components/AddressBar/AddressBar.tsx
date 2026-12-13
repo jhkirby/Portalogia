@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-12
 
 import { SEARCH_SUGGESTIONS_LIMIT } from '@shared/constants';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
@@ -19,6 +19,7 @@ import { rankSuggestions } from '../../lib/suggestionRanking';
 import { showKeyboardTooltip } from '../../lib/chromeTooltips';
 import { formatShortcut } from '../../lib/shortcuts';
 import { AddressModeIcon, BookmarkStarIcon, ReloadIcon } from '../icons';
+import { CopyBarButton } from './CopyBarButton';
 
 interface AddressBarProps {
   /** The active tab's current URL; used to keep the field in sync with navigation. */
@@ -42,6 +43,8 @@ interface AddressBarProps {
   readonly onToggleBookmark: () => void;
   /** Whether there's a page to reload (or stop): a web tab. */
   readonly canReload: boolean;
+  /** The web tab the bar is for, whose address the copy button copies; `null` when it shows none. */
+  readonly tabId: string | null;
   /** Reloads the page, or stops it while it loads. */
   readonly onReloadOrStop: () => void;
   /** Stops the page's load: a click anywhere on the bar (but its buttons) while it loads. */
@@ -124,6 +127,7 @@ export function AddressBar({
   bookmarkName,
   onToggleBookmark,
   canReload,
+  tabId,
   onReloadOrStop,
   onStop,
   showModeToggle,
@@ -558,6 +562,8 @@ export function AddressBar({
           <ReloadIcon size={14} />
         </button>
       )}
+      {/* Copy, just left of Reload and shown with it: the address in the bar to the clipboard. */}
+      {canReload && !isLoading && !shownProgress && draft !== '' && tabId !== null && <CopyBarButton tabId={tabId} />}
       {/* After Enter on text that isn't an address in URL mode: how to search it instead. */}
       {showNotUrlHint && (
         <span className="address-bar__hint" role="status">

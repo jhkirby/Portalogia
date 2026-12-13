@@ -1,10 +1,11 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-12
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ExportMenuSyncPayload, NewTabMenuAction } from '@shared/ipc-contract';
+import { formatAltShortcut, formatShortcut } from '../../lib/shortcuts';
 import { useMenuFade } from '../../hooks/useMenuFade';
 import { BookmarksIcon, GlobeIcon, HistoryIcon, LockIcon } from '../icons';
 
@@ -84,6 +85,31 @@ export function ExportMenuOverlayView() {
     );
   }
 
+  // A page's right-click menu, opened by main at the pointer: the rows main chose for the page, each key on the right.
+  if (payload.kind === 'page') {
+    return (
+      <div ref={menuRef} className={`export-menu page-menu${fade}`} role="menu" aria-label="Page">
+        {(payload.pageRows ?? []).map((row) => (
+          <button
+            key={row.action}
+            type="button"
+            role="menuitem"
+            className="export-menu__item page-menu__item"
+            disabled={!row.enabled}
+            onClick={() => window.portalogiaExportMenu.select(row.action)}
+          >
+            {row.text}
+            {row.shortcut && (
+              <span className="page-menu__shortcut">
+                {row.shortcut.alt ? formatAltShortcut(row.shortcut.key) : formatShortcut(row.shortcut.key)}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+    );
+  }
+
   // The site trace's own exports, while its view is over the page: nothing of the page itself.
   if (payload.trace) {
     return (
@@ -138,7 +164,7 @@ export function ExportMenuOverlayView() {
           disabled={!payload.canExportDocuments}
           onClick={() => window.portalogiaExportMenu.select('documents')}
         >
-          HTML/CSS/JS
+          Webfiles
         </button>
       )}
     </div>

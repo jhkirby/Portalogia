@@ -6,7 +6,7 @@
 import { rm } from 'node:fs/promises';
 import { existsSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, Menu, net, protocol, safeStorage, session } from 'electron';
+import { app, BrowserWindow, clipboard as electronClipboard, ipcMain, Menu, net, protocol, safeStorage, session } from 'electron';
 import { MAX_WORKSPACES, PORTALOGIA_SCHEME } from '@shared/constants';
 import { IpcChannel } from '@shared/ipc-contract';
 import { AdBlocker } from './adblock/AdBlocker';
@@ -34,6 +34,7 @@ import { SharedTabRegistry } from './browser/SharedTabRegistry';
 import { SiteRequestLog } from './browser/SiteRequestLog';
 import { SiteTraceService } from './browser/SiteTraceService';
 import { TabManager } from './browser/TabManager';
+import { CopyNotifier } from './browser/CopyNotifier';
 import { registerAdBlockIpc } from './ipc/registerAdBlockIpc';
 import { registerAccentColorIpc } from './ipc/registerAccentColorIpc';
 import { registerMarkdownIpc } from './ipc/registerMarkdownIpc';
@@ -342,9 +343,11 @@ void app.whenReady().then(() => {
   // default. A future version should replace this with a per-origin
   // prompt; refusing everything is the safe default until that exists.
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback, details) => {
-    // Fullscreen is what a video's fullscreen button asks for; granted to web pages only.
+    // Granted to web pages only: fullscreen, what a video's fullscreen button asks for; and writing text to the
+    // clipboard, what a site's own "Copy" button asks for (`navigator.clipboard.writeText`). The write is sanitized
+    // and can't read anything back — reading the clipboard (`clipboard-read`) stays refused, as browsers ask first.
     const isWebPage = /^https?:/i.test(details.requestingUrl);
-    callback(permission === 'fullscreen' && isWebPage);
+    callback(isWebPage && (permission === 'fullscreen' || permission === 'clipboard-sanitized-write'));
   });
 
   protocol.handle(PORTALOGIA_SCHEME, (request) => {
@@ -391,6 +394,7 @@ void app.whenReady().then(() => {
     penController.broadcastColor((tabId) => sharedRegistry.mountOwners.get(tabId)?.isPenActive() ?? false);
   });
   registerOpenNewWindowIpc();
+  startCopyNotifier();
   buildMenu(
     () => activeTabManager,
     () => activeTabManager?.getState().activeTabId ?? null,
@@ -637,6 +641,47 @@ function cascadeFrom(sourceManager: TabManager): { x: number; y: number } | unde
   }
   const [x = 0, y = 0] = source.getPosition();
   return { x: x + CASCADE_OFFSET_PX, y: y + CASCADE_OFFSET_PX };
+}
+
+/**
+ * Starts watching for copies made in the app (`CopyNotifier`), each announced in the stat bar of the tab it came from
+ * as "Copied N bytes".
+ */
+function startCopyNotifier(): void {
+  const notifier = new CopyNotifier({
+    readClipboard: async () => {
+      const [text, items] = await Promise.all([electronClipboard.readText(), electronClipboard.read()]);
+      const types = items.flatMap((item) => item.types);
+      return {
+        signature: `${types.join(',')}\n${text}`,
+        // Text is counted as UTF-8; a picture with no text, as the PNG the clipboard gives it as.
+        bytes: async () => {
+          if (text !== '') {
+            return Buffer.byteLength(text, 'utf8');
+          }
+          const picture = items.find((item) => item.types.includes('image/png'));
+          return picture ? (await picture.getType('image/png')).size : 0;
+        },
+      };
+    },
+    isAppFocused: () => BrowserWindow.getFocusedWindow() !== null,
+    announce: (bytes, source) => {
+      const tab = source ? resolveTabForContents(source) : undefined;
+      if (tab) {
+        tab.manager.showCopied(tab.tabId, bytes);
+        return;
+      }
+      // The chrome, or no page known: the active tab of the window the copy happened in.
+      const window = (source && chromeWindowOf(source)) || BrowserWindow.getFocusedWindow();
+      const manager = window ? tabManagersByWindowId.get(window.id) : activeTabManager;
+      manager?.showCopied(null, bytes);
+    },
+    setInterval: (callback, ms) => setInterval(callback, ms),
+    setTimeout: (callback, ms) => setTimeout(callback, ms),
+  });
+  // A page's copy or cut, from its preload (or the chrome's): announced even when the text is the same as before.
+  ipcMain.on(IpcChannel.TabPageCopied, (event) => notifier.notePageCopy(event.sender));
+  notifier.start();
 }
 
 /**

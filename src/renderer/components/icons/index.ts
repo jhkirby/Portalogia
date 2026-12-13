@@ -5,6 +5,7 @@ export { CheckIcon } from './CheckIcon';
 export { ColorDropletIcon } from './ColorDropletIcon';
 export { CommentIcon } from './CommentIcon';
 export { CopyIcon } from './CopyIcon';
+export { QrCodeIcon } from './QrCodeIcon';
 export { CropIcon } from './CropIcon';
 export { ExportIcon } from './ExportIcon';
 export { FindIcon } from './FindIcon';

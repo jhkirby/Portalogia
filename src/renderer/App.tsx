@@ -586,6 +586,7 @@ export function App() {
     return (
       <AddressBar
         key={tab?.id ?? 'none'}
+        tabId={pageTab?.id ?? null}
         url={pageIsHome ? '' : (pageTab?.url ?? '')}
         isLoading={pageTab?.isLoading ?? false}
         loadProgress={pageTab?.loadProgress ?? null}
@@ -704,6 +705,7 @@ export function App() {
     const tablePage = tab?.kind === 'history' || tab?.kind === 'bookmarks' || tab?.kind === 'secrets';
     return (
       <TabActions
+        onSaveQrCode={pageTab && pageTab.url !== HOME_URL ? () => window.portalogia.saveQrCode(pageTab.id) : null}
         showAdBlock={site !== null && pageTab?.url !== HOME_URL}
         adBlockActive={adBlock.enabled && !siteAllowed}
         adBlockGloballyOff={!adBlock.enabled}
