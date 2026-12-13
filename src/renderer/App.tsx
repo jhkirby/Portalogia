@@ -207,6 +207,8 @@ export function App() {
     setPen,
     cropActive,
     setCrop,
+    elementSelectorActive,
+    setElementSelector,
     exportPdfFile,
     closePdfFile,
   } = useTabs();
@@ -309,7 +311,16 @@ export function App() {
   // (whose Escape only leaves it), no popup (whose own handler takes the key) — hands the keyboard to the active tab's
   // page, the other half of the page's Shift+Escape.
   useEffect(() => {
-    if (focusMode || laserPointerActive || highlighterActive || commentToolActive || textToolActive || penActive || cropActive) {
+    if (
+      focusMode ||
+      laserPointerActive ||
+      highlighterActive ||
+      commentToolActive ||
+      textToolActive ||
+      penActive ||
+      cropActive ||
+      elementSelectorActive
+    ) {
       return undefined;
     }
     const handleKeyDown = (event: KeyboardEvent): void => {
@@ -328,10 +339,28 @@ export function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [focusMode, laserPointerActive, highlighterActive, commentToolActive, textToolActive, penActive, cropActive]);
+  }, [
+    focusMode,
+    laserPointerActive,
+    highlighterActive,
+    commentToolActive,
+    textToolActive,
+    penActive,
+    cropActive,
+    elementSelectorActive,
+  ]);
 
   useEffect(() => {
-    if (!focusMode && !laserPointerActive && !highlighterActive && !commentToolActive && !textToolActive && !penActive && !cropActive) {
+    if (
+      !focusMode &&
+      !laserPointerActive &&
+      !highlighterActive &&
+      !commentToolActive &&
+      !textToolActive &&
+      !penActive &&
+      !cropActive &&
+      !elementSelectorActive
+    ) {
       return;
     }
     const handleKeyDown = (event: KeyboardEvent): void => {
@@ -368,6 +397,9 @@ export function App() {
       if (cropActive) {
         setCrop(false);
       }
+      if (elementSelectorActive) {
+        setElementSelector(false);
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
@@ -386,6 +418,8 @@ export function App() {
     setPen,
     cropActive,
     setCrop,
+    elementSelectorActive,
+    setElementSelector,
   ]);
 
   const browserTab = activeTab?.kind === 'browser' ? activeTab : null;
@@ -1552,6 +1586,9 @@ export function App() {
           showTextTool={!isAppPage && activeTab?.kind !== 'markdown'}
           textToolActive={textToolActive}
           onToggleTextTool={() => setTextTool(!textToolActive)}
+          showElementSelector={browserTab !== null}
+          elementSelectorActive={elementSelectorActive}
+          onToggleElementSelector={() => setElementSelector(!elementSelectorActive)}
           showCrop={activeTab?.kind === 'pdf'}
           cropActive={cropActive}
           onToggleCrop={() => setCrop(!cropActive)}

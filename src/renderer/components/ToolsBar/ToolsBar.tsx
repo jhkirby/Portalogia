@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-12
 
 import { Fragment, useRef, type ReactNode } from 'react';
 import type { PointerMode } from '@shared/tab-state';
@@ -11,6 +11,7 @@ import { formatAltShortcut, formatShortcut } from '../../lib/shortcuts';
 import {
   CommentIcon,
   CropIcon,
+  ElementSelectorIcon,
   ExportIcon,
   HandIcon,
   HighlighterIcon,
@@ -65,6 +66,10 @@ interface ToolsBarProps {
   readonly showTextTool: boolean;
   readonly textToolActive: boolean;
   readonly onToggleTextTool: () => void;
+  /** The Element Selector: a web page's own; picks one element at a time. */
+  readonly showElementSelector: boolean;
+  readonly elementSelectorActive: boolean;
+  readonly onToggleElementSelector: () => void;
   /** PDF tabs only, the one document type it applies to. */
   readonly showCrop: boolean;
   readonly cropActive: boolean;
@@ -168,7 +173,7 @@ interface Tool {
 /**
  * The Tools sidebar on the window's right edge: the page tools, in the order
  * the toolbar used to show them — Pan and Select, the laser
- * pointer, Pen, Highlighter, Comment, Text box, Crop and Revert — each only
+ * pointer, Pen, Highlighter, Comment, Text box, Element Selector, Crop and Revert — each only
  * where the active tab can use it. Each row is the tool's name, then its icon
  * at the right; a tool that's on is filled in, as the selected workspace is.
  *
@@ -378,9 +383,17 @@ function toolsFor(props: ToolsBarProps): readonly Tool[] {
     commentToolActive,
     textToolActive,
     cropActive,
+    elementSelectorActive,
   } = props;
   // The pointer modes are the tools' resting state: one of them is on exactly when no tool is.
-  const anyToolActive = laserPointerActive || penActive || highlighterActive || commentToolActive || textToolActive || cropActive;
+  const anyToolActive =
+    laserPointerActive ||
+    penActive ||
+    highlighterActive ||
+    commentToolActive ||
+    textToolActive ||
+    cropActive ||
+    elementSelectorActive;
   const marking = !canAnnotate || annotationToolsLocked;
   const toggle = (on: boolean, name: string): string => `Turn ${on ? 'off' : 'on'} ${name}`;
   const tools: Tool[] = [];
@@ -468,6 +481,18 @@ function toolsFor(props: ToolsBarProps): readonly Tool[] {
       disabled: marking,
       tooltip: `${toggle(textToolActive, 'text box')} (${formatShortcut('E')})`,
       onClick: props.onToggleTextTool,
+    });
+  }
+  if (props.showElementSelector) {
+    tools.push({
+      id: 'element-selector',
+      name: 'Element Selector',
+      label: toggle(elementSelectorActive, 'Element Selector'),
+      icon: <ElementSelectorIcon />,
+      pressed: elementSelectorActive,
+      disabled: marking,
+      tooltip: `${toggle(elementSelectorActive, 'Element Selector')}: pick an element on the page (${formatShortcut('Shift+Y')})`,
+      onClick: props.onToggleElementSelector,
     });
   }
   if (props.showCrop) {

@@ -490,6 +490,12 @@ export function buildMenu(
           click: () => getTabManager()?.toggleCrop(),
         },
         {
+          label: 'Toggle Element Selector',
+          accelerator: 'CmdOrCtrl+Shift+Y',
+          registerAccelerator: false,
+          click: () => getTabManager()?.toggleElementSelector(),
+        },
+        {
           label: 'Revert Annotations',
           accelerator: 'CmdOrCtrl+Shift+R',
           registerAccelerator: false,

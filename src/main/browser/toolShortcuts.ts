@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-12
 
 import type { MarkdownFormatAction } from '@shared/ipc-contract';
 import type { KeyChord } from './textEditingChords';
@@ -25,8 +25,8 @@ const POINTER_MODE_CODES: Readonly<Record<string, 'pan' | 'select'>> = { Digit1:
 /** The physical number keys 1 to 9, in order: each picks that tab (the number row and the keypad alike). */
 const TAB_NUMBER_CODES = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`Digit${n}`, `Numpad${n}`]);
 
-/** The Ctrl+Shift+letter keys that work a tool: Crop (X) and Revert Annotations (R). */
-const SHIFTED_TOOL_KEYS = new Set(['x', 'r']);
+/** The Ctrl+Shift+letter keys that work a tool: Crop (X), the Element Selector (Y) and Revert Annotations (R). */
+const SHIFTED_TOOL_KEYS = new Set(['x', 'y', 'r']);
 
 /**
  * Whether a key is one of the toolbar tools' shortcuts — pressed in the

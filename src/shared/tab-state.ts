@@ -361,4 +361,6 @@ export interface BrowserState {
   readonly penActive: boolean;
   /** Whether the PDF crop tool is currently on (Ctrl+Shift+X, or the toolbar button). */
   readonly cropActive: boolean;
+  /** Whether the Element Selector is on (Ctrl+Shift+Y, or the toolbar button) — see `ElementSelectorController`. */
+  readonly elementSelectorActive: boolean;
 }

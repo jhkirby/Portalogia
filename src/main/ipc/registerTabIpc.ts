@@ -43,6 +43,7 @@ import {
   splitEnterRequestSchema,
   textToolRequestSchema,
   cropRequestSchema,
+  elementSelectorRequestSchema,
   pdfGoToPageRequestSchema,
   pdfOpenLinkRequestSchema,
   pdfOpenBacklinkRequestSchema,
@@ -353,6 +354,9 @@ export function registerTabIpc(
   handle(IpcChannel.PenSet, penRequestSchema, (request, event) => resolveTabManager(event).setPen(request.enabled));
 
   handle(IpcChannel.CropSet, cropRequestSchema, (request, event) => resolveTabManager(event).setCrop(request.enabled));
+  handle(IpcChannel.ElementSelectorSet, elementSelectorRequestSchema, (request, event) =>
+    resolveTabManager(event).setElementSelector(request.enabled),
+  );
 
   ipcMain.handle(IpcChannel.PdfCloseFile, (event, rawRequest: unknown): IpcResult<null> => {
     const parsed = tabIdRequestSchema.safeParse(rawRequest);

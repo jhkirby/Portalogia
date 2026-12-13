@@ -184,6 +184,7 @@ const api: PortalogiaApi = {
   setTextTool: (enabled) => invoke(IpcChannel.TextToolSet, { enabled }),
   setPen: (enabled) => invoke(IpcChannel.PenSet, { enabled }),
   setCrop: (enabled) => invoke(IpcChannel.CropSet, { enabled }),
+  setElementSelector: (enabled) => invoke(IpcChannel.ElementSelectorSet, { enabled }),
   closePdfFile: (id) => invoke(IpcChannel.PdfCloseFile, { id }),
   deletePdfFile: (id) => invoke(IpcChannel.PdfDeleteFile, { id }),
   exportPdfFile: (id) => invoke(IpcChannel.PdfExport, { id }),

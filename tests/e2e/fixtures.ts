@@ -40,6 +40,13 @@ const PAGES: Record<string, string> = {
     '<!doctype html><title>Copy Button</title><button id="copy" style="font-size:24px;margin:40px">Copy</button>' +
     '<script>document.getElementById("copy").addEventListener("click",()=>navigator.clipboard' +
     '.writeText("copied by the page").then(()=>{window.copyResult="ok"},e=>{window.copyResult=String(e)}));</script>',
+  // Elements to pick: a card holding a heading, a link and a button. A click the page itself sees is counted in
+  // `window.clicks`, so a pick can be shown not to have reached it.
+  '/elements':
+    '<!doctype html><title>Elements</title><style>body{margin:0}#card{margin:80px;padding:20px;width:400px}</style>' +
+    '<div id="card" class="panel"><h2 id="title">A card</h2><a id="link" href="/widgets">a link</a> ' +
+    '<button id="press">Press</button></div>' +
+    '<script>window.clicks=0;addEventListener("click",()=>clicks++);</script>',
   // Much bigger than any window both ways, with a link to (not) follow while panning.
   '/tall':
     '<!doctype html><title>Tall Page</title><style>body{margin:0}</style>' +

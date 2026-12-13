@@ -175,6 +175,8 @@ export const IpcChannel = {
   PdfExport: 'pdf:export',
   /** Chrome → main: turn the crop tool on or off for this window. */
   CropSet: 'crop:set',
+  /** Chrome → main: turn the Element Selector on or off for this window. */
+  ElementSelectorSet: 'element-selector:set',
   /** Main → PDF page: whether the crop tool is on. */
   PdfCropState: 'pdf:crop-state',
   /** Chrome → main: jump the tab's PDF to a page. */
@@ -1102,6 +1104,8 @@ export interface PortalogiaApi {
   setPen(enabled: boolean): Promise<IpcResult<BrowserState>>;
   /** Turns the PDF crop tool on or off. */
   setCrop(enabled: boolean): Promise<IpcResult<BrowserState>>;
+  /** Turns the Element Selector (a web page's elements, picked one at a time) on or off. */
+  setElementSelector(enabled: boolean): Promise<IpcResult<BrowserState>>;
   /** Closes the tab's open PDF, leaving the tab empty. */
   closePdfFile(id: string): Promise<IpcResult<null>>;
   /** Moves a PDF tab's open file to the Recycle Bin and empties the tabs that had it open. The chrome confirms first. */

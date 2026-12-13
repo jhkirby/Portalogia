@@ -19,6 +19,8 @@ import { HighlighterController } from './browser/HighlighterController';
 import { HighlightStore } from './browser/HighlightStore';
 import { PenController } from './browser/PenController';
 import { TextBoxController } from './browser/TextBoxController';
+import { ElementEditStore } from './browser/ElementEditStore';
+import { ElementEditController } from './browser/ElementEditController';
 import { HistoryController } from './browser/HistoryController';
 import { HistoryStore } from './browser/HistoryStore';
 import { TextBoxStore } from './browser/TextBoxStore';
@@ -157,6 +159,12 @@ const commentController = new CommentController(sharedRegistry, commentStore);
 const textBoxStore = new TextBoxStore(join(app.getPath('userData'), 'text-boxes.json'));
 const textBoxController = new TextBoxController(sharedRegistry, textBoxStore);
 app.on('before-quit', () => textBoxController.flush());
+// The Element Selector's edits (hidden elements, styles, text), kept by page address for every window alike.
+const elementEditController = new ElementEditController(
+  sharedRegistry,
+  new ElementEditStore(join(app.getPath('userData'), 'element-edits.json')),
+);
+app.on('before-quit', () => elementEditController.flush());
 
 // The browsing history isn't scoped to a window either, and a History tab can move between them — same
 // reasoning as `commentStore`/`commentController` above. Recording starts once the app is ready (see below).
@@ -392,6 +400,9 @@ void app.whenReady().then(() => {
     commentController.broadcastColor((tabId) => sharedRegistry.mountOwners.get(tabId)?.isCommentToolActive() ?? false);
     textBoxController.broadcastColor((tabId) => sharedRegistry.mountOwners.get(tabId)?.isTextToolActive() ?? false);
     penController.broadcastColor((tabId) => sharedRegistry.mountOwners.get(tabId)?.isPenActive() ?? false);
+    for (const manager of new Set(sharedRegistry.mountOwners.values())) {
+      manager.refreshElementSelectorColor();
+    }
   });
   registerOpenNewWindowIpc();
   startCopyNotifier();
@@ -541,6 +552,7 @@ function launchWindow(
     siteTraceService,
     getSearchService(),
     recentSearchStore,
+    elementEditController,
   );
 
   tabManagersByWindowId.set(window.id, tabManager);

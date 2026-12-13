@@ -7,6 +7,7 @@ export { CommentIcon } from './CommentIcon';
 export { CopyIcon } from './CopyIcon';
 export { QrCodeIcon } from './QrCodeIcon';
 export { CropIcon } from './CropIcon';
+export { ElementSelectorIcon } from './ElementSelectorIcon';
 export { ExportIcon } from './ExportIcon';
 export { FindIcon } from './FindIcon';
 export { GlobeIcon } from './GlobeIcon';

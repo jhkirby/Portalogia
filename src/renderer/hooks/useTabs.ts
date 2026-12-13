@@ -43,6 +43,7 @@ const EMPTY_STATE: BrowserState = {
   findOpen: false,
   penActive: false,
   cropActive: false,
+  elementSelectorActive: false,
 };
 
 /**
@@ -373,6 +374,10 @@ export function useTabs() {
     void window.portalogia.setCrop(enabled).then(logIfFailed);
   }, []);
 
+  const setElementSelector = useCallback((enabled: boolean) => {
+    void window.portalogia.setElementSelector(enabled).then(logIfFailed);
+  }, []);
+
   const closePdfFile = useCallback((id: string) => {
     void window.portalogia.closePdfFile(id).then(logIfFailed);
   }, []);
@@ -517,6 +522,8 @@ export function useTabs() {
     setPen,
     cropActive: state.cropActive,
     setCrop,
+    elementSelectorActive: state.elementSelectorActive,
+    setElementSelector,
     exportPdfFile,
     closePdfFile,
   };

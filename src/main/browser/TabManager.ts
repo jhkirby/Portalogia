@@ -131,6 +131,7 @@ import type { SecretsController } from './SecretsController';
 import { SecretPromptOverlay } from './SecretPromptOverlay';
 import type { CommentController } from './CommentController';
 import type { TextBoxController } from './TextBoxController';
+import type { ElementEditController } from './ElementEditController';
 import { HistoryController } from './HistoryController';
 import type { RecentSearchStore } from '../search/RecentSearchStore';
 import type { AdBlocker } from '../adblock/AdBlocker';
@@ -252,7 +253,13 @@ const RECENT_SEARCH_SUGGESTIONS = 10;
 const QUICK_SWITCH_DELAY_MS = 150;
 
 /** A marking tool that a held Alt can set aside and bring back. */
-type QuickSwitchTool = 'laser' | 'pen' | 'highlighter' | 'comment' | 'text' | 'crop';
+/**
+ * Main → web page: whether the Element Selector is on, and the accent it draws in. Hardcoded on both sides, as the
+ * other page tools' channels are: `src/preload/tabElementSelector.ts` is in a sandboxed bundle. Keep in sync by hand.
+ */
+const ELEMENT_SELECTOR_STATE = 'element-selector:state';
+
+type QuickSwitchTool = 'laser' | 'pen' | 'highlighter' | 'comment' | 'text' | 'crop' | 'elements';
 
 /** The pictures the user picked in a note's image dialog (see `PickedImageStore`), made on first use — `app` must be ready. */
 let pickedImageStore: PickedImageStore | null = null;
@@ -466,6 +473,8 @@ export class TabManager {
   private readonly onFindResult = (event: IpcMainEvent, raw: unknown): void => this.handleFindResult(event.sender, raw);
   private penActive = false;
   private cropActive = false;
+  /** Whether the Element Selector is on: a web page's elements light up under the pointer and one can be picked. */
+  private elementSelectorActive = false;
   /** The tab grabbed for keyboard reordering (Ctrl+Space held); see `grabTabForReorder`. */
   private grabbedTabId: string | null = null;
   /** Armed while a tab is grabbed; see `armSpaceHoldTimeout`. */
@@ -601,6 +610,7 @@ export class TabManager {
     private readonly traceService: SiteTraceService,
     private readonly searchService: SearchService,
     private readonly recentSearchStore: RecentSearchStore,
+    private readonly elementEdits: ElementEditController,
   ) {
     this.views = registry.views;
     // The quota (the address bar's toggle) and the Google button's setting are drawn by every window.
@@ -797,7 +807,7 @@ export class TabManager {
       ) {
         return;
       }
-      if (this.handleTextSensitiveShortcut(event, input)) {
+      if (this.handleTextSensitiveShortcut(event, input) || this.handleElementEditHistoryKey(event, input)) {
         return;
       }
       if (
@@ -3101,6 +3111,9 @@ export class TabManager {
       case 'crop':
         this.setCrop(true);
         break;
+      case 'elements':
+        this.setElementSelector(true);
+        break;
     }
   }
 
@@ -3124,6 +3137,9 @@ export class TabManager {
     if (this.cropActive) {
       return 'crop';
     }
+    if (this.elementSelectorActive) {
+      return 'elements';
+    }
     return null;
   }
 
@@ -3146,6 +3162,9 @@ export class TabManager {
     }
     if (this.cropActive) {
       this.setCrop(false);
+    }
+    if (this.elementSelectorActive) {
+      this.setElementSelector(false);
     }
   }
 
@@ -3251,7 +3270,8 @@ export class TabManager {
       this.highlighterActive ||
       this.commentToolActive ||
       this.textToolActive ||
-      this.cropActive;
+      this.cropActive ||
+      this.elementSelectorActive;
     const message = { mode: state.pointerMode, toolActive };
     const key = JSON.stringify(message);
     if (pagePointerModesSent.get(contents.id) !== key) {
@@ -4055,6 +4075,7 @@ export class TabManager {
     this.pushTextToolState();
     this.pushPenState();
     this.pushCropState();
+    this.pushElementSelectorState(previousTabId);
     this.refreshFindAfterTabChange(previousTabId);
 
     const workspaceId = this.states.get(id)?.workspaceId;
@@ -5835,6 +5856,7 @@ export class TabManager {
     this.pushTextToolState();
     this.pushPenState();
     this.pushCropState();
+    this.pushElementSelectorState(previousTabId);
     this.refreshFindAfterTabChange(previousTabId);
     const workspaceId = this.states.get(id)?.workspaceId;
     if (workspaceId) {
@@ -6189,7 +6211,7 @@ export class TabManager {
    * @param tool Which tool is being switched on.
    * @returns Whether it may be.
    */
-  private canEnableTool(tool: 'laser' | 'highlighter' | 'pen' | 'comment' | 'text' | 'crop'): boolean {
+  private canEnableTool(tool: 'laser' | 'highlighter' | 'pen' | 'comment' | 'text' | 'crop' | 'elements'): boolean {
     const active = this.activeTabId ? this.states.get(this.activeTabId) : undefined;
     // The trace view covers the page: nothing on it to point at or mark until it closes.
     if (!active || (active.kind === 'browser' && active.isTraceOpen)) {
@@ -6198,6 +6220,10 @@ export class TabManager {
     // The annotation tools and the laser pointer are the editing state's (`ContentState`).
     if (this.contentState !== 'editing') {
       return false;
+    }
+    // Picking elements is a web page's: a note, PDF or terminal has no page of its own to pick from.
+    if (tool === 'elements') {
+      return active.kind === 'browser' && active.url !== HOME_URL;
     }
     if (tool === 'laser') {
       switch (active.kind) {
@@ -6248,6 +6274,9 @@ export class TabManager {
     if (this.cropActive && !this.canEnableTool('crop')) {
       this.setCrop(false);
     }
+    if (this.elementSelectorActive && !this.canEnableTool('elements')) {
+      this.setElementSelector(false);
+    }
   }
 
   // ── Laser pointer ────────────────────────────────────────────────────
@@ -6284,6 +6313,9 @@ export class TabManager {
     if (enabled && this.cropActive) {
       this.setCrop(false);
     }
+    if (enabled && this.elementSelectorActive) {
+      this.setElementSelector(false);
+    }
     this.laserPointerActive = enabled;
     this.syncLaserPointerOverlay();
     this.emitState();
@@ -6315,7 +6347,8 @@ export class TabManager {
       this.commentToolActive ||
       this.textToolActive ||
       this.penActive ||
-      this.cropActive;
+      this.cropActive ||
+      this.elementSelectorActive;
     if (this.laserPointerActive) {
       this.setLaserPointer(false);
     }
@@ -6333,6 +6366,9 @@ export class TabManager {
     }
     if (this.cropActive) {
       this.setCrop(false);
+    }
+    if (this.elementSelectorActive) {
+      this.setElementSelector(false);
     }
     return wasOn;
   }
@@ -6409,6 +6445,9 @@ export class TabManager {
     if (enabled && this.cropActive) {
       this.setCrop(false);
     }
+    if (enabled && this.elementSelectorActive) {
+      this.setElementSelector(false);
+    }
     this.highlighterActive = enabled;
     this.pushHighlighterState();
     this.nudgeActiveTabCursor();
@@ -6455,6 +6494,9 @@ export class TabManager {
     }
     if (enabled && this.cropActive) {
       this.setCrop(false);
+    }
+    if (enabled && this.elementSelectorActive) {
+      this.setElementSelector(false);
     }
     if (enabled && this.textToolActive) {
       this.setTextTool(false);
@@ -6518,6 +6560,9 @@ export class TabManager {
     }
     if (enabled && this.cropActive) {
       this.setCrop(false);
+    }
+    if (enabled && this.elementSelectorActive) {
+      this.setElementSelector(false);
     }
     this.textToolActive = enabled;
     this.pushTextToolState();
@@ -6727,6 +6772,9 @@ export class TabManager {
     if (enabled && this.cropActive) {
       this.setCrop(false);
     }
+    if (enabled && this.elementSelectorActive) {
+      this.setElementSelector(false);
+    }
     this.penActive = enabled;
     this.pushPenState();
     this.nudgeActiveTabCursor();
@@ -6787,6 +6835,9 @@ export class TabManager {
     if (enabled && this.penActive) {
       this.setPen(false);
     }
+    if (enabled && this.elementSelectorActive) {
+      this.setElementSelector(false);
+    }
     this.cropActive = enabled;
     this.pushCropState();
     // The page needs keyboard focus to see Shift (multi-crop) and Ctrl+Z; a toolbar click leaves it with the chrome.
@@ -6822,6 +6873,101 @@ export class TabManager {
     }
   }
 
+  // ── Element Selector ─────────────────────────────────────────────────
+
+  /**
+   * Turns the Element Selector on or off (Ctrl+Shift+Y, or the Tools sidebar) for this window: on a web page, the
+   * element under the pointer lights up, and a click picks it (one at a time). The page's own preload
+   * (`src/preload/tabElementSelector.ts`) does the lighting and picking; this only says whether it's on.
+   * @param enabled Whether the Element Selector should be on.
+   * @returns The full browser state after the change.
+   */
+  public setElementSelector(enabled: boolean): BrowserState {
+    // Same rule as the toolbar button's disabled state — see `canEnableTool`.
+    if (enabled && !this.canEnableTool('elements')) {
+      return this.getState();
+    }
+    // One pointer tool at a time — see `setLaserPointer`'s own comment.
+    if (enabled) {
+      this.turnOffPointerTools();
+    }
+    this.elementSelectorActive = enabled;
+    this.pushElementSelectorState();
+    // So the picking pointer and the hover box show at once, without waiting for the mouse to move.
+    this.nudgeActiveTabCursor();
+    this.emitState();
+    return this.getState();
+  }
+
+  /**
+   * Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) in the chrome while the Element Selector is on: undo and redo the page's element
+   * edits. Picking hands the keyboard back to the chrome, so these keys usually arrive here, not at the page.
+   * @param event The input event, so a handled key can `preventDefault`.
+   * @param input Electron's parsed key info.
+   * @returns Whether the key was taken.
+   */
+  private handleElementEditHistoryKey(event: Electron.Event, input: Electron.Input): boolean {
+    if (!this.elementSelectorActive || !this.activeTabId || input.type !== 'keyDown') {
+      return false;
+    }
+    if (!(input.control || input.meta) || input.alt) {
+      return false;
+    }
+    const key = input.key.toLowerCase();
+    // Ctrl+Shift+Y is the Element Selector's own toggle (`handleToolShortcut`), not redo.
+    if ((key !== 'z' && key !== 'y') || (key === 'y' && input.shift)) {
+      return false;
+    }
+    const redo = key === 'y' || input.shift;
+    event.preventDefault();
+    if (redo) {
+      this.elementEdits.redo(this.activeTabId);
+    } else {
+      this.elementEdits.undo(this.activeTabId);
+    }
+    return true;
+  }
+
+  /** Toggles the Element Selector; `setElementSelector` refuses it where there's no web page to pick from. */
+  public toggleElementSelector(): BrowserState {
+    return this.setElementSelector(!this.elementSelectorActive);
+  }
+
+  /**
+   * Pushes the Element Selector's on/off state (and the accent, its colour) to whichever tab is active.
+   * @param previousTabId The tab that was active until now, if the active tab just changed: it's told the tool is
+   *   off there, so its hover box and pick don't stay on a page that's no longer being picked from.
+   */
+  private pushElementSelectorState(previousTabId?: string | null): void {
+    if (previousTabId && previousTabId !== this.activeTabId) {
+      this.pushElementSelectorStateTo(previousTabId);
+    }
+    if (this.activeTabId) {
+      this.pushElementSelectorStateTo(this.activeTabId);
+    }
+  }
+
+  /**
+   * Pushes the Element Selector's state to one web tab — active or not, as a fresh document's preload has never been
+   * told. A tab that isn't active is told it's off: its pick is cleared when it's left.
+   * @param tabId The tab.
+   */
+  private pushElementSelectorStateTo(tabId: string): void {
+    const view = this.views.get(tabId);
+    if (!view || view.webContents.isDestroyed() || this.states.get(tabId)?.kind !== 'browser') {
+      return;
+    }
+    const active = this.elementSelectorActive && tabId === this.activeTabId;
+    view.webContents.send(ELEMENT_SELECTOR_STATE, { active, color: getCurrentAccent() });
+  }
+
+  /** Re-sends the Element Selector's colour after the accent changes — called by `main/index.ts`'s accent broadcast. */
+  public refreshElementSelectorColor(): void {
+    if (this.elementSelectorActive) {
+      this.pushElementSelectorState();
+    }
+  }
+
   // ── Revert page ──────────────────────────────────────────────────────
 
   /**
@@ -6852,6 +6998,7 @@ export class TabManager {
       this.commentController.clearTab(id);
       this.textBoxController.clearTab(id);
       this.penController.clearTab(id);
+      this.elementEdits.clearTab(id);
     } else if (this.states.get(id)?.kind === 'pdf') {
       // The page clears its own marks and reports the empty set back, which removes them from the store too.
       this.views.get(id)?.webContents.send(IpcChannel.PdfClear);
@@ -7649,6 +7796,9 @@ export class TabManager {
       case 'x':
         this.toggleCrop();
         break;
+      case 'y':
+        this.toggleElementSelector();
+        break;
       case 'r':
         // Confirmed first, as the Tools sidebar's Revert is: the chrome asks for "REVERT" to be typed, then reverts.
         if (tabId) {
@@ -7909,10 +8059,11 @@ export class TabManager {
       setImmediate(giveBack);
       return true;
     }
-    if (this.commentToolActive || this.textToolActive) {
+    // The Element Selector's style panel and an element's text being edited are typed into, as these tools' boxes are.
+    if (this.commentToolActive || this.textToolActive || this.elementSelectorActive) {
       // The box a press makes takes the caret a moment after the page gets the keyboard, and says so (`hasEditableFocus`).
       setTimeout(() => {
-        if ((this.commentToolActive || this.textToolActive) && !hasEditableFocus(wc.id)) {
+        if ((this.commentToolActive || this.textToolActive || this.elementSelectorActive) && !hasEditableFocus(wc.id)) {
           giveBack();
         }
       }, TOOL_BOX_FOCUS_SETTLE_MS);
@@ -8302,7 +8453,8 @@ export class TabManager {
         (this.highlighter.hasMarksFor(url) ||
           this.commentController.hasMarksFor(url) ||
           this.textBoxController.hasMarksFor(url) ||
-          this.penController.hasMarksFor(url))
+          this.penController.hasMarksFor(url) ||
+          this.elementEdits.hasMarksFor(url))
       );
     }
     if (state.kind === 'pdf') {
@@ -8422,6 +8574,7 @@ export class TabManager {
       findOpen: this.findOpen,
       penActive: this.penActive,
       cropActive: this.cropActive,
+      elementSelectorActive: this.elementSelectorActive,
     };
   }
 
@@ -8823,6 +8976,7 @@ export class TabManager {
       this.pushTextToolStateTo(id);
       this.penController.resetTab(id);
       this.pushPenStateTo(id);
+      this.pushElementSelectorStateTo(id);
       // A fresh document has a fresh preload that has never been told its pointer mode.
       pagePointerModesSent.delete(wc.id);
       this.syncPagePointerMode(id);
@@ -8835,6 +8989,7 @@ export class TabManager {
         this.commentController.restoreFor(id, state.url);
         this.textBoxController.restoreFor(id, state.url);
         this.penController.restoreFor(id, state.url);
+        this.elementEdits.restoreFor(id, state.url);
       }
       // The secrets saved for this site go into their boxes (the page fills only what's still empty).
       this.secretsController.fill(wc);
@@ -9454,6 +9609,9 @@ export class TabManager {
           } else if (owner.penActive) {
             event.preventDefault();
             owner.penController.undo(id);
+          } else if (owner.elementSelectorActive) {
+            event.preventDefault();
+            owner.elementEdits.undo(id);
           }
           return;
         case 'y':
@@ -9473,6 +9631,9 @@ export class TabManager {
           } else if (owner.penActive) {
             event.preventDefault();
             owner.penController.redo(id);
+          } else if (owner.elementSelectorActive) {
+            event.preventDefault();
+            owner.elementEdits.redo(id);
           }
           return;
         case 'f':
