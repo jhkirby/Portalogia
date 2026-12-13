@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-12
 
 import { contextBridge, ipcRenderer } from 'electron';
 import {
@@ -117,7 +117,7 @@ const api: PortalogiaApi = {
   openWorkspaceImage: (id) => invoke(IpcChannel.WorkspaceImagesOpen, { id }),
   removeWorkspaceImage: (id) => invoke(IpcChannel.WorkspaceImagesRemove, { id }),
   renameWorkspaceImage: (id, name) => invoke(IpcChannel.WorkspaceImagesRename, { id, name }),
-  openWorkspaceInNewWindow: () => ipcRenderer.send(IpcChannel.WorkspaceOpenInNewWindow),
+  openNewWindow: () => ipcRenderer.send(IpcChannel.WindowOpenNew),
 
   addBookmark: (title, url) => invoke(IpcChannel.BookmarksAdd, { title, url }),
   removeBookmark: (id) => invoke(IpcChannel.BookmarksRemove, { id }),

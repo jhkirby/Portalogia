@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-12
 
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import type { ZodType } from 'zod';
@@ -83,10 +83,10 @@ import { isChromeSender } from './senderGuards';
  *   window a request was actually sent from (`event.sender`) — not
  *   "whichever window is currently focused": a tab click, a URL
  *   navigation, closing a tab, all of it must act on the window the user
- *   is actually interacting with, which since `tearOffTab` (main/index.ts)
- *   made more than one window possible at once, is no longer guaranteed
- *   to be the focused one (clicking into a background window's tab is a
- *   perfectly ordinary thing to do). It throws for anything but a window's
+ *   is actually interacting with, which with more than one window open
+ *   (`openNewWindow`, main/index.ts) is not necessarily the focused one
+ *   (clicking into a background window's tab is a perfectly ordinary
+ *   thing to do). It throws for anything but a window's
  *   own chrome page — a tab's child `WebContentsView` is refused.
  * @param resolveTabManagerForTab Resolves whichever `TabManager` currently
  *   owns a specific tab id — for chrome channels that name a tab which may

@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-11
+// Last Modified: 2026-12-12
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HistoryClearRange, MarkdownFormatAction, PageStats } from '@shared/ipc-contract';
@@ -110,6 +110,7 @@ export function App() {
     activeTabId,
     workspaces,
     activeWorkspaceId,
+    takenWorkspaceIds,
     workspaceTabs,
     tabs,
     bookmarks,
@@ -177,7 +178,7 @@ export function App() {
     openWorkspaceImage,
     removeWorkspaceImage,
     renameWorkspaceImage,
-    openWorkspaceInNewWindow,
+    openNewWindow,
     addBookmark,
     removeBookmark,
     toggleBookmark,
@@ -1225,7 +1226,12 @@ export function App() {
             />
             <div className="titlebar__corner">
               <TitlebarClock />
-              <WindowControls />
+              <WindowControls
+                // A window per workspace: room for another only while some workspace is neither this window's nor
+                // another's.
+                canOpenNewWindow={workspaces.length - takenWorkspaceIds.length > 1}
+                onOpenNewWindow={openNewWindow}
+              />
             </div>
           </div>
           {/* In split screen too, only the active side's tools: the side whose stats the bottom bar shows. */}
@@ -1254,7 +1260,6 @@ export function App() {
               findOpen={findOpen}
               canFind={canFind}
               onToggleFind={() => setFind(!findOpen)}
-              onOpenWorkspaceInNewWindow={openWorkspaceInNewWindow}
               onToggleFocusMode={() => setFocusMode(!focusMode)}
               onToggleTheme={toggleTheme}
             />
@@ -1276,6 +1281,7 @@ export function App() {
           workspaces={workspaces}
           savedImageIds={savedWorkspaceImages}
           activeWorkspaceId={activeWorkspaceId}
+          takenWorkspaceIds={takenWorkspaceIds}
           sidebarVisible={sidebarVisible && !focusMode}
           focusMode={focusMode}
           selectedWorkspaceIds={selectedWorkspaceIds}
@@ -1483,7 +1489,8 @@ export function App() {
           {tabSearch && (
             <PopupTransition closing={closingPopups.has('tabSearch')} onExited={() => finishPopupClose('tabSearch')}>
               <TabSearchPopup
-                tabs={tabs}
+                // Only tabs this window can show: another window's workspace is its own (main refuses the jump too).
+                tabs={tabs.filter((tab) => !takenWorkspaceIds.includes(tab.workspaceId))}
                 workspaces={workspaces}
                 previewImage={tabSearch.previewImage}
                 onSelect={(tabId) => closeTabSearch(tabId)}

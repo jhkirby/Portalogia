@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-12
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_WORKSPACE_ID, ZOOM_PERCENT_DEFAULT } from '@shared/constants';
@@ -14,6 +14,7 @@ const EMPTY_STATE: BrowserState = {
   activeTabId: null,
   workspaces: [],
   activeWorkspaceId: DEFAULT_WORKSPACE_ID,
+  takenWorkspaceIds: [],
   bookmarks: [],
   workspaceImages: [],
   savedWorkspaceImages: {},
@@ -292,8 +293,8 @@ export function useTabs() {
   const removeWorkspace = useCallback((id: string) => {
     void window.portalogia.removeWorkspace(id).then(logIfFailed);
   }, []);
-  const openWorkspaceInNewWindow = useCallback(() => {
-    window.portalogia.openWorkspaceInNewWindow();
+  const openNewWindow = useCallback(() => {
+    window.portalogia.openNewWindow();
   }, []);
 
   const addBookmark = useCallback((title: string, url: string) => {
@@ -400,6 +401,7 @@ export function useTabs() {
     activeTabId: state.activeTabId,
     workspaces: state.workspaces,
     activeWorkspaceId: state.activeWorkspaceId,
+    takenWorkspaceIds: state.takenWorkspaceIds,
     workspaceTabs,
     bookmarks: state.bookmarks,
     workspaceImages: state.workspaceImages,
@@ -475,7 +477,7 @@ export function useTabs() {
     openWorkspaceImage,
     removeWorkspaceImage,
     renameWorkspaceImage,
-    openWorkspaceInNewWindow,
+    openNewWindow,
 
     addBookmark,
     removeBookmark,

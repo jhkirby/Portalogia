@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-12
 
 import type { AddressMode, SearchEngine, SearchQuota } from './search';
 
@@ -276,6 +276,11 @@ export interface BrowserState {
   readonly activeTabId: string | null;
   readonly workspaces: readonly WorkspaceState[];
   readonly activeWorkspaceId: string;
+  /**
+   * The workspaces other windows show, in no order. Each window shows a workspace of its own, so this window can't
+   * switch to one of these, and "Open new window" is hidden once every workspace is here or this window's.
+   */
+  readonly takenWorkspaceIds: readonly string[];
   readonly bookmarks: readonly BookmarkState[];
   /** The saved workspace images, in the order they were saved. */
   readonly workspaceImages: readonly WorkspaceImageState[];

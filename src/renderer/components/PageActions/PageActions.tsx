@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-12
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import { MAX_TABS_PER_WORKSPACE } from '@shared/constants';
@@ -12,7 +12,6 @@ import {
   DuplicateTabIcon,
   FindIcon,
   MoveToWorkspaceIcon,
-  OpenInNewWindowIcon,
   SearchIcon,
   GoogleIcon,
   SplitScreenIcon,
@@ -53,7 +52,6 @@ interface PageActionsProps {
   /** Whether find can search the active tab: a page, a terminal, or a PDF with a file open — not the History tab or an empty PDF. */
   readonly canFind: boolean;
   readonly onToggleFind: () => void;
-  readonly onOpenWorkspaceInNewWindow: () => void;
   readonly onToggleFocusMode: () => void;
   readonly onToggleTheme: () => void;
 }
@@ -84,7 +82,6 @@ export function PageActions({
   findOpen,
   canFind,
   onToggleFind,
-  onOpenWorkspaceInNewWindow,
   onToggleFocusMode,
   onToggleTheme,
 }: PageActionsProps) {
@@ -113,16 +110,6 @@ export function PageActions({
 
   const windowButtons = (
     <>
-        <button
-          type="button"
-          className="page-actions__button hover-glow icon-hop chrome-tooltip"
-          data-hop="pop-out"
-          onClick={onOpenWorkspaceInNewWindow}
-          aria-label="Open tab in new window"
-          data-tooltip={`Open tab in new window (${formatShortcut('Shift+O')})`}
-        >
-          <OpenInNewWindowIcon />
-        </button>
         <button
           type="button"
           className="page-actions__button hover-glow icon-hop chrome-tooltip"
@@ -234,7 +221,7 @@ export function PageActions({
       >
         <FindIcon />
       </button>
-      {/* New window and Focus Mode sit right after the ad blocker (`TabActions` places them), in the first group.
+      {/* Focus Mode sits right after the ad blocker (`TabActions` places them), in the first group.
           In split screen each half has its own ad blocker, so here they just follow Find. */}
       {tabActions ? (
         tabActions(windowButtons)

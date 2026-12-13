@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-12
 
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -224,9 +224,6 @@ const GRAB_MAX_DURATION_MS = 15_000;
 /** Largest PDF `openPdfFile` will read into memory and push over IPC. */
 const MAX_PDF_BYTES = 512 * 1024 * 1024;
 
-/** True while `moveTabToWorkspace` is relocating the rest of a linked group, so those nested calls don't expand the group again. */
-let relocatingLinkGroup = false;
-
 /** On-disk path of the file each PDF tab has open, by tab id. Module-level so it survives a tab moving between windows' managers. */
 const pdfFilePaths = new Map<string, string>();
 
@@ -385,7 +382,20 @@ export class TabManager {
   /** The search text each Secrets tab's table is filtered by — same reasoning as `historyQueries`. */
   private readonly secretsQueries = new Map<string, string>();
   private activeTabId: string | null = null;
-  private activeWorkspaceId: string;
+  /** The workspace this window shows, or `null` while it's still opening and hasn't picked one (see `activeWorkspaceId`). */
+  private claimedWorkspaceId: string | null = null;
+
+  /**
+   * The workspace this window shows. Until it picks one (its `onReady` in `main/index.ts` runs straight after it's
+   * made), the default workspace stands in — without claiming it, so other windows don't see it as taken.
+   */
+  private get activeWorkspaceId(): string {
+    return this.claimedWorkspaceId ?? DEFAULT_WORKSPACE_ID;
+  }
+
+  private set activeWorkspaceId(id: string) {
+    this.claimedWorkspaceId = id;
+  }
   private splitView: SplitViewState | null = null;
   /**
    * How far apart the split's two sides are, 0 (one screen, the left tab's) to 1 (side by side): below 1 only while
@@ -425,8 +435,6 @@ export class TabManager {
    */
   private rightInsetNow = TOOLS_SIDEBAR_WIDTH_PX;
   private laserPointerActive = false;
-  /** While true, `handleWorkspaceRemoved` doesn't mount a fallback tab — set on a window that's being dragged around as a whole and may be closed on release. */
-  private suppressWorkspaceFallback = false;
   /** Tabs multi-selected (Ctrl/Shift+click), active tab included. Read through `currentTabSelection`, which prunes stale entries. */
   private selectedTabIds = new Set<string>();
   /** Workspaces multi-selected (Ctrl/Shift+click), active one included. Read through `currentWorkspaceSelection`. */
@@ -598,12 +606,6 @@ export class TabManager {
         icon: DEFAULT_WORKSPACE_ICON,
       });
     }
-    // A transient default — whatever `main/index.ts` passes as this
-    // window's `onReady` (`restoreSession`, or `tearOffTab`'s own
-    // `activateTab` callback) always immediately sets this to the
-    // correct value before the window is ever shown.
-    this.activeWorkspaceId = DEFAULT_WORKSPACE_ID;
-
     // Every window opens with the sidebars as the last one closed left them.
     const sidebars = sessionStore.getSidebars();
     if (sidebars) {
@@ -614,20 +616,26 @@ export class TabManager {
 
     nativeTheme.on('updated', this.keepPagesSeeThrough);
 
-    this.unregisterFromRegistry = registry.registerWindow(window, () => {
-      // A window mid-close is still registered until its `closed` event.
-      if (window.isDestroyed()) {
-        return;
-      }
-      this.onStateChange(this.getState());
-      // A tool turned on or off, a tab switched, or a mode picked: the pages on show learn whether a press is the hand's.
-      this.syncMountedPagePointerModes();
-      // A hidden window (the spare, or a torn-off one mid-drag) has no active
-      // tab of its own worth recording — its snapshot would clobber the real one.
-      if (window.isVisible()) {
-        this.sessionStore.scheduleSave(this.buildSessionSnapshot());
-      }
-    }, (workspaceId) => this.handleWorkspaceRemoved(workspaceId), () => this.currentTabSelection());
+    this.unregisterFromRegistry = registry.registerWindow(
+      window,
+      () => {
+        // A window mid-close is still registered until its `closed` event.
+        if (window.isDestroyed()) {
+          return;
+        }
+        this.onStateChange(this.getState());
+        // A tool turned on or off, a tab switched, or a mode picked: the pages on show learn whether a press is the
+        // hand's.
+        this.syncMountedPagePointerModes();
+        // A window not yet shown has no active tab of its own worth recording — its snapshot would clobber the real one.
+        if (window.isVisible()) {
+          this.sessionStore.scheduleSave(this.buildSessionSnapshot());
+        }
+      },
+      (workspaceId) => this.handleWorkspaceRemoved(workspaceId),
+      () => this.currentTabSelection(),
+      () => this.claimedWorkspaceId,
+    );
 
     this.suggestionsOverlay = new SuggestionsOverlay(
       this.window,
@@ -872,31 +880,24 @@ export class TabManager {
   // ── Tabs ─────────────────────────────────────────────────────────────
 
   /**
-   * Whether a workspace already holds `MAX_TABS_PER_WORKSPACE` tabs. A tab
-   * shown from several windows (a link group) counts once.
+   * Whether a workspace already holds `MAX_TABS_PER_WORKSPACE` tabs.
    * @param workspaceId The workspace to check.
-   * @param excludingTabId A tab (and its link group) to leave out of the
-   *   count — for a tab that's about to move *into* this workspace, so it
-   *   (or a sibling already moved) doesn't count against itself.
+   * @param excludingTabId A tab to leave out of the count — for a tab that's about to move *into* this workspace, so
+   *   it doesn't count against itself.
    */
   private isWorkspaceFull(workspaceId: string, excludingTabId?: string): boolean {
-    const keyOf = (tabId: string): string => this.registry.getLinkGroup(tabId)?.[0] ?? tabId;
-    const excludedKey = excludingTabId === undefined ? null : keyOf(excludingTabId);
-    const keys = new Set<string>();
+    let count = 0;
     for (const [tabId, state] of this.states) {
-      if (state.workspaceId === workspaceId && keyOf(tabId) !== excludedKey) {
-        keys.add(keyOf(tabId));
+      if (state.workspaceId === workspaceId && tabId !== excludingTabId) {
+        count++;
       }
     }
-    return keys.size >= MAX_TABS_PER_WORKSPACE;
+    return count >= MAX_TABS_PER_WORKSPACE;
   }
 
   /**
    * Creates a browser tab's view/state/wiring and starts it loading, without
-   * activating (mounting) it anywhere — the shared half of `createTab`
-   * (which activates it in this window right after) and `createLinkedTwin`
-   * (which deliberately doesn't, so a twin meant for a *different* window
-   * never disrupts this one's currently active tab, even for a moment).
+   * activating (mounting) it anywhere — `createTab` activates it right after.
    * @param url Address to load; defaults to `DEFAULT_TAB_URL` when omitted.
    * @param workspaceId Workspace the new tab belongs to.
    * @returns The new tab's id.
@@ -1120,7 +1121,7 @@ export class TabManager {
     this.makePageSeeThrough(view);
     this.wireSharedInputHandling(id, view.webContents);
     // A fresh document starts at 100%; re-send whatever zoom this tab holds
-    // (a restored/torn-off tab may already have one).
+    // (a restored tab may already have one).
     view.webContents.on('did-finish-load', () => {
       this.applyZoom(id);
       // A fresh document has a fresh preload that's never been told which
@@ -3511,12 +3512,7 @@ export class TabManager {
    * @param beforeId The tab it should land before, or `null` to move it to the end of its workspace's tabs.
    * @returns The full browser state after the reorder.
    */
-  public moveTab(requestedId: string, requestedBeforeId: string | null): BrowserState {
-    // A linked group sits at its canonical member's position (`listedTabIds`),
-    // so reordering any member reorders that one.
-    const id = this.registry.getLinkGroup(requestedId)?.[0] ?? requestedId;
-    const beforeId =
-      requestedBeforeId === null ? null : (this.registry.getLinkGroup(requestedBeforeId)?.[0] ?? requestedBeforeId);
+  public moveTab(id: string, beforeId: string | null): BrowserState {
     const moving = this.states.get(id);
     if (!moving || id === beforeId) {
       return this.getState();
@@ -3568,15 +3564,16 @@ export class TabManager {
    * instead, exactly as if the tab had been closed rather than relocated;
    * dragging a tab to another workspace shouldn't also switch you into it.
    * Delegates entirely to the tab's actual owner (`SharedTabRegistry.mountOwners`)
-   * if that isn't `this` — a workspace pill can be clicked from *any*
-   * window now that workspaces are shared, but only the window actually
-   * showing the dragged tab can correctly answer "was this my active tab"
-   * and unmount it from the right place.
+   * if that isn't `this` — a tab dragged into another window's tab bar is
+   * moved by that window, but only the window showing the tab can answer
+   * "was this my active tab" and unmount it from the right place. Moved
+   * into a workspace another window shows, the tab joins that window's
+   * tabs in the background.
    * @param id The tab to move.
    * @param workspaceId The workspace to move it into.
    * @returns The full browser state after the move.
    */
-  public moveTabToWorkspace(id: string, workspaceId: string, discardEmptyWorkspace = true): BrowserState {
+  public moveTabToWorkspace(id: string, workspaceId: string): BrowserState {
     const state = this.states.get(id);
     if (!state || !this.workspaces.has(workspaceId) || state.workspaceId === workspaceId) {
       return this.getState();
@@ -3586,23 +3583,9 @@ export class TabManager {
       return this.getState();
     }
 
-    // Every window's view of a linked tab belongs to the same workspace, so
-    // relocate the whole group (the guard stops the recursion re-expanding it).
-    const group = this.registry.getLinkGroup(id);
-    if (group && !relocatingLinkGroup) {
-      relocatingLinkGroup = true;
-      try {
-        for (const memberId of group.filter((memberId) => memberId !== id)) {
-          this.moveTabToWorkspace(memberId, workspaceId, discardEmptyWorkspace);
-        }
-      } finally {
-        relocatingLinkGroup = false;
-      }
-    }
-
     const owner = this.registry.mountOwners.get(id);
     if (owner && owner !== this) {
-      return owner.moveTabToWorkspace(id, workspaceId, discardEmptyWorkspace);
+      return owner.moveTabToWorkspace(id, workspaceId);
     }
 
     const oldWorkspaceId = state.workspaceId;
@@ -3661,9 +3644,7 @@ export class TabManager {
     relocate();
 
     if (!wasActive) {
-      if (discardEmptyWorkspace) {
-        this.discardWorkspaceIfEmpty(oldWorkspaceId);
-      }
+      this.discardWorkspaceIfEmpty(oldWorkspaceId);
       this.emitState();
       return this.getState();
     }
@@ -3679,7 +3660,7 @@ export class TabManager {
     const next = remainingInOldWorkspace[remainingInOldWorkspace.length - 1];
     if (next) {
       this.activateTab(next);
-    } else if (!(discardEmptyWorkspace && this.discardWorkspaceIfEmpty(oldWorkspaceId))) {
+    } else if (!this.discardWorkspaceIfEmpty(oldWorkspaceId)) {
       this.createTab(undefined, oldWorkspaceId);
     }
     // Every window's tab list and workspace list may have changed (the moved
@@ -3708,26 +3689,43 @@ export class TabManager {
     return true;
   }
 
-  /** A workspace was deleted by some window: forget it, and if this window was showing it, switch to the first remaining one. */
+  /**
+   * A workspace was deleted by some window: forget it, and if this window was showing it, switch to the first
+   * workspace no other window shows. With none free there are more windows than workspaces, so this one closes.
+   */
   private handleWorkspaceRemoved(workspaceId: string): void {
     this.lastActiveTabIdByWorkspace.delete(workspaceId);
-    if (this.window.isDestroyed()) {
+    if (this.window.isDestroyed() || this.activeWorkspaceId !== workspaceId) {
       return;
     }
-    if (this.activeWorkspaceId !== workspaceId) {
-      return;
-    }
-    const fallbackId = this.workspaces.keys().next().value as string | undefined;
+    const fallbackId = this.firstFreeWorkspaceId();
     if (!fallbackId) {
+      this.claimedWorkspaceId = null;
+      this.activeTabId = null;
+      this.window.close();
       return;
     }
     this.activeWorkspaceId = fallbackId;
     this.activeTabId = null;
-    // A hidden window is a torn-off one about to be discarded (see
-    // `followCursor`) — don't mount anything in it just to throw it away.
-    if (this.window.isVisible() && !this.suppressWorkspaceFallback) {
-      this.focusWorkspaceDefaultTab(fallbackId);
-    }
+    this.focusWorkspaceDefaultTab(fallbackId);
+  }
+
+  /**
+   * Whether another window shows a workspace, so this one can't switch to it (`SharedTabRegistry`).
+   * @param workspaceId The workspace.
+   */
+  private isWorkspaceTaken(workspaceId: string): boolean {
+    return this.registry.workspaceTakenByOtherWindow(workspaceId, this.window);
+  }
+
+  /**
+   * The first workspace, in sidebar order, that no other window shows: where this window goes when it has to leave
+   * its own.
+   * @param except A workspace to pass over (the one being left).
+   * @returns Its id, or `undefined` if every other workspace is taken.
+   */
+  private firstFreeWorkspaceId(except?: string): string | undefined {
+    return Array.from(this.workspaces.keys()).find((id) => id !== except && !this.isWorkspaceTaken(id));
   }
 
   /**
@@ -3736,88 +3734,9 @@ export class TabManager {
    * workspace instead of jumping to an unrelated one. If the tab was part
    * of an active split view, the other pane simply takes over full width.
    * @param id The tab to close.
-   * @param options.recordClosed Whether a closed browser tab goes into
-   *   `closedTabs` for `restoreLastClosedTab` (Ctrl+Shift+T) to find.
-   *   Defaults to `true`; `tearOffTab` (main/index.ts) passes `false` — a
-   *   torn-off tab isn't gone, just relocated to a new window, so it
-   *   shouldn't be resurrectable as a duplicate back in this one.
    * @returns The full browser state after the tab is closed.
    */
-  public closeTab(id: string, options: { recordClosed?: boolean } = {}): BrowserState {
-    if (!this.states.has(id)) {
-      return this.getState();
-    }
-    // A tab shown from several windows is one tab (see `SharedTabRegistry`'s
-    // link groups): closing it closes every window's view of it. Left alone,
-    // the surviving views would simply be listed in its place and the tab
-    // would reappear the moment it was closed. The other windows pick a
-    // fallback only after this close is done, so none lands back on `id`.
-    const affected = this.discardOtherLinkedMembers(id);
-    const result = this.closeSingleTab(id, options);
-    for (const { manager, workspaceId } of affected) {
-      manager.recoverActiveTab(workspaceId);
-    }
-    return affected.length > 0 ? this.getState() : result;
-  }
-
-  /**
-   * Silently removes every other member of `id`'s link group — state, view,
-   * ownership, and per-tab controllers — without activating a fallback.
-   * @returns The windows that were showing one of them, to be given a
-   *   fallback tab (`recoverActiveTab`) once the caller's own close is done.
-   */
-  private discardOtherLinkedMembers(id: string): { manager: TabManager; workspaceId: string }[] {
-    const affected: { manager: TabManager; workspaceId: string }[] = [];
-    for (const memberId of [...(this.registry.getLinkGroup(id) ?? [])]) {
-      if (memberId === id) {
-        continue;
-      }
-      const memberState = this.states.get(memberId);
-      const showingWindow = this.registry.mountOwners.get(memberId);
-      const view = this.views.get(memberId);
-      if (view) {
-        retireView(view);
-        releaseView(view, (showingWindow ?? this).window);
-        this.views.delete(memberId);
-      }
-      this.states.delete(memberId);
-      this.registry.mountOwners.delete(memberId);
-      this.registry.zoomPercentByTabId.delete(memberId);
-      this.highlighter.disposeTab(memberId);
-      this.historyQueries.delete(memberId);
-      this.historyRanges.delete(memberId);
-      this.bookmarksQueries.delete(memberId);
-      this.secretsQueries.delete(memberId);
-      this.commentController.disposeTab(memberId);
-      this.textBoxController.disposeTab(memberId);
-      this.penController.disposeTab(memberId);
-      this.registry.removeFromLinkGroup(memberId);
-      if (showingWindow && memberState && showingWindow !== this && showingWindow.activeTabId === memberId) {
-        showingWindow.activeTabId = null;
-        affected.push({ manager: showingWindow, workspaceId: memberState.workspaceId });
-      }
-    }
-    return affected;
-  }
-
-  /** Gives a window that lost its active tab (see `discardOtherLinkedMembers`) a neighbor in its workspace, or a fresh home tab. */
-  private recoverActiveTab(workspaceId: string): void {
-    if (this.activeTabId !== null) {
-      return;
-    }
-    const remaining = Array.from(this.states.entries())
-      .filter(([, state]) => state.workspaceId === workspaceId)
-      .map(([tabId]) => tabId);
-    const next = remaining[remaining.length - 1];
-    if (next) {
-      this.activateTab(next);
-    } else {
-      this.createTab(undefined, workspaceId);
-    }
-  }
-
-  /** `closeTab` for exactly one tab id — the original single-tab close, without the link-group handling above. */
-  private closeSingleTab(id: string, options: { recordClosed?: boolean } = {}): BrowserState {
+  public closeTab(id: string): BrowserState {
     const closedState = this.states.get(id);
     if (!closedState) {
       return this.getState();
@@ -3829,7 +3748,7 @@ export class TabManager {
     // just whichever window happens to have it mounted right now.
     const owner = this.registry.mountOwners.get(id);
     if (owner && owner !== this) {
-      return owner.closeTab(id, options);
+      return owner.closeTab(id);
     }
     if (this.coveredTabId === id) {
       this.dropCover();
@@ -3856,7 +3775,6 @@ export class TabManager {
     fileLoads.delete(id);
     markdownCspRemovers.get(id)?.();
     markdownCspRemovers.delete(id);
-    this.unlinkTab(id);
 
     if (this.grabbedTabId === id) {
       this.grabbedTabId = null;
@@ -3864,7 +3782,7 @@ export class TabManager {
 
     if (closedState.kind === 'terminal') {
       this.terminals.dispose(id);
-    } else if (closedState.kind === 'browser' && (options.recordClosed ?? true)) {
+    } else if (closedState.kind === 'browser') {
       this.closedTabs.push({ url: closedState.url, workspaceId: closedState.workspaceId });
       if (this.closedTabs.length > CLOSED_TAB_HISTORY_LIMIT) {
         this.closedTabs.shift();
@@ -3956,11 +3874,7 @@ export class TabManager {
    * history and split-view handling. Closing the last of them trips
    * `closeTab`'s own last-tab reset, so this always ends with exactly one
    * fresh home tab in the workspace — the same place you'd land pressing
-   * plain Ctrl+W repeatedly. Only closes tabs this window's own tab bar
-   * actually lists (see `shouldListTabForThisWindow`) — a linked twin (see
-   * `createLinkedTwin`) that this window doesn't own is a different
-   * window's tab as far as "close all *my* tabs" is concerned, even though
-   * it shares this workspace.
+   * plain Ctrl+W repeatedly.
    * @returns The full browser state after the reset.
    */
   public closeAllTabs(): BrowserState {
@@ -3975,44 +3889,6 @@ export class TabManager {
   }
 
   /**
-   * Picks which actual view this window should show for a requested tab.
-   * A `WebContentsView` can only be attached to one window, so when a tab
-   * is already live in another window this window gets its own *twin*: a
-   * separate view loaded to the same URL (see `SharedTabRegistry`'s link
-   * groups) — any number of windows can show the same tab at once, each
-   * with its own scroll position, and navigation is kept in sync. Order of
-   * preference: a member this window already shows, then one nobody is
-   * showing (reusing a twin left behind when a window switched away), then
-   * a brand-new twin. A tab nobody else shows, and a terminal (whose
-   * process can't be duplicated), is used directly — the latter is
-   * relocated here, as before.
-   * @param id The tab the user asked for.
-   * @returns The tab id whose view to mount in this window.
-   */
-  private resolveViewForThisWindow(id: string): string {
-    const owners = this.registry.mountOwners;
-    const group = this.registry.getLinkGroup(id);
-    if (group) {
-      if (owners.get(id) === this) {
-        return id;
-      }
-      const mine = group.find((memberId) => owners.get(memberId) === this);
-      if (mine) {
-        return mine;
-      }
-      if (!owners.has(id)) {
-        return id;
-      }
-      return group.find((memberId) => !owners.has(memberId)) ?? this.createLinkedTwin(id) ?? id;
-    }
-    const owner = owners.get(id);
-    if (owner && owner !== this && this.states.get(id)?.kind === 'browser') {
-      return this.createLinkedTwin(id) ?? id;
-    }
-    return id;
-  }
-
-  /**
    * Makes a tab the visible one, swapping it into the window's content
    * view in place of whichever tab was previously active. Also switches
    * the active workspace to whichever one this tab belongs to — so
@@ -4020,22 +3896,16 @@ export class TabManager {
    * on a consistent workspace instead of showing a tab no visible pill
    * claims — and always exits split view first: a tab-bar click is treated
    * as "show exactly this tab," never as "keep the other split pane too."
-   * Also steals `id` away from whichever *other* window currently has it
-   * mounted, if any (`SharedTabRegistry.mountOwners`) — a `WebContentsView`
-   * can only ever be attached to one window's `contentView` at a time, so
-   * with tabs shared across every open window now, clicking a tab that's
-   * currently live in a different window has to relocate it here rather
-   * than mount a second copy. That other window falls back to a neighbor
-   * exactly as if the tab had been closed on it (`releaseTab`), without
-   * actually removing the tab anywhere.
+   * A no-op for a tab whose workspace another window shows: its tabs are
+   * that window's, and a view can only be on show in one window.
    * @param id The tab to bring to the front.
    * @returns The full browser state after the switch.
    */
-  public activateTab(requestedId: string): BrowserState {
-    if (!this.states.has(requestedId)) {
+  public activateTab(id: string): BrowserState {
+    const requested = this.states.get(id);
+    if (!requested || this.isWorkspaceTaken(requested.workspaceId)) {
       return this.getState();
     }
-    const id = this.resolveViewForThisWindow(requestedId);
     // Selecting the tab already in view leaves it as it is held; any other tab starts afresh (`startContentState`):
     // focused if its creator just opened it, else unfocused. Read once, so no early return below leaves it set.
     const opening = this.openingTab;
@@ -4048,11 +3918,6 @@ export class TabManager {
     // The save prompt belongs to the page it offers a login from: going to another tab lets it go.
     if (this.secretPrompt.tabId !== null && this.secretPrompt.tabId !== id) {
       this.dismissSecretPrompt();
-    }
-
-    const owner = this.registry.mountOwners.get(id);
-    if (owner && owner !== this) {
-      owner.releaseTab(id);
     }
 
     if (this.splitView && !this.splitClosing && (id === this.splitView.primaryTabId || id === this.splitView.secondaryTabId)) {
@@ -4124,8 +3989,7 @@ export class TabManager {
         clearTimeout(this.leavingTab.timer);
         this.leavingTab = null;
       }
-      this.registry.detachViewFromAllWindows(view);
-      // Left hidden under another window's (or an earlier) unfocused picture: shown, before it may be covered again.
+      // Left hidden under an earlier unfocused picture: shown, before it may be covered again.
       view.setVisible(true);
       this.window.contentView.addChildView(view, 0);
       this.pushFocusModeTo(id);
@@ -4181,80 +4045,6 @@ export class TabManager {
     }
     this.emitState();
     return this.getState();
-  }
-
-  /**
-   * Unmounts a tab from this window if it's currently the one showing it
-   * (the active tab, or either half of split view), activating a
-   * fallback in its place exactly as `closeTab` would — without removing
-   * the tab itself from the shared registry, since it isn't gone, just
-   * being taken over by a different window. Called on whichever window's
-   * `TabManager` actually owns a tab (`SharedTabRegistry.mountOwners`)
-   * right before a *different* window claims it via `activateTab`. A
-   * no-op if this window isn't currently displaying `id` anywhere.
-   * @param id The tab being taken over by a different window.
-   */
-  public releaseTab(id: string): void {
-    // Another window takes it: its page must come out from under this window's picture.
-    if (this.coveredTabId === id) {
-      this.dropCover();
-    }
-    if (this.splitView && this.splitOtherTabId() === id) {
-      const view = this.views.get(id);
-      if (view) {
-        this.window.contentView.removeChildView(view);
-      }
-      this.registry.mountOwners.delete(id);
-      this.restoreSplitMargins();
-      this.showAllStatBars();
-      this.splitView = null;
-      this.updateBounds();
-      this.emitState();
-      return;
-    }
-
-    if (this.splitView && this.activeTabId === id) {
-      const secondaryId = this.splitOtherTabId() ?? this.splitView.secondaryTabId;
-      const view = this.views.get(id);
-      if (view) {
-        this.window.contentView.removeChildView(view);
-      }
-      this.registry.mountOwners.delete(id);
-      this.restoreSplitMargins();
-      this.showAllStatBars();
-      this.splitView = null;
-      this.activeTabId = null;
-      if (this.states.has(secondaryId)) {
-        this.activateTab(secondaryId);
-      } else {
-        this.createTab(undefined, this.states.get(id)?.workspaceId);
-      }
-      return;
-    }
-
-    if (this.activeTabId !== id) {
-      return;
-    }
-
-    const view = this.views.get(id);
-    if (view) {
-      this.window.contentView.removeChildView(view);
-    }
-    this.registry.mountOwners.delete(id);
-    this.activeTabId = null;
-
-    const workspaceId = this.states.get(id)?.workspaceId;
-    const remaining = Array.from(this.states.entries())
-      .filter(([tabId, tabState]) => tabId !== id && tabState.workspaceId === workspaceId)
-      .map(([tabId]) => tabId);
-    const next = remaining[remaining.length - 1];
-    if (next) {
-      this.activateTab(next);
-    } else if (workspaceId) {
-      this.createTab(undefined, workspaceId);
-    } else {
-      this.emitState();
-    }
   }
 
   /**
@@ -4750,35 +4540,6 @@ export class TabManager {
     return target;
   }
 
-  /**
-   * Takes a tab's view off this window without activating anything in its
-   * place (unlike `releaseTab`, which falls back to a neighbor or a fresh
-   * home tab). For a window that's about to be closed while its tab lives
-   * on elsewhere — see `main/index.ts`'s `closeTearOffWindow`.
-   */
-  public unmountTabWithoutFallback(tabId: string): void {
-    const view = this.views.get(tabId);
-    if (view) {
-      this.window.contentView.removeChildView(view);
-    }
-    if (this.registry.mountOwners.get(tabId) === this) {
-      this.registry.mountOwners.delete(tabId);
-    }
-    if (this.activeTabId === tabId) {
-      this.activeTabId = null;
-    }
-  }
-
-  /** Marks this window as one being dragged around whole (see `suppressWorkspaceFallback`). */
-  public setSuppressWorkspaceFallback(suppress: boolean): void {
-    this.suppressWorkspaceFallback = suppress;
-  }
-
-  /** @returns The workspace a tab currently belongs to, or `undefined` if it no longer exists. */
-  public getTabWorkspaceId(tabId: string): string | undefined {
-    return this.states.get(tabId)?.workspaceId;
-  }
-
   // ── Multi-selection ──────────────────────────────────────────────────
 
   /**
@@ -4930,19 +4691,15 @@ export class TabManager {
     return this.getState();
   }
 
-  /** Whether moving `tabIds` into `workspaceId` would push it past `MAX_TABS_PER_WORKSPACE` (link groups count once). */
+  /** Whether moving `tabIds` into `workspaceId` would push it past `MAX_TABS_PER_WORKSPACE`. */
   private wouldExceedTabLimit(workspaceId: string, tabIds: readonly string[]): boolean {
-    const keyOf = (tabId: string): string => this.registry.getLinkGroup(tabId)?.[0] ?? tabId;
-    const keys = new Set<string>();
+    const ids = new Set(tabIds);
     for (const [tabId, state] of this.states) {
       if (state.workspaceId === workspaceId) {
-        keys.add(keyOf(tabId));
+        ids.add(tabId);
       }
     }
-    for (const tabId of tabIds) {
-      keys.add(keyOf(tabId));
-    }
-    return keys.size > MAX_TABS_PER_WORKSPACE;
+    return ids.size > MAX_TABS_PER_WORKSPACE;
   }
 
   /**
@@ -5012,11 +4769,12 @@ export class TabManager {
   public createWorkspace(name?: string): BrowserState {
     if (this.workspaces.size >= MAX_WORKSPACES) {
       // A brand-new, tabless window (File > New Window) has nothing else to
-      // show, so it lands on the first existing workspace instead.
-      if (this.activeTabId === null) {
-        const firstId = this.workspaces.keys().next().value as string;
-        this.activeWorkspaceId = firstId;
-        this.focusWorkspaceDefaultTab(firstId);
+      // show, so it lands on the first workspace no other window shows
+      // (`main/index.ts` opens no window when there's none).
+      const freeId = this.activeTabId === null ? this.firstFreeWorkspaceId() : undefined;
+      if (freeId !== undefined) {
+        this.activeWorkspaceId = freeId;
+        this.focusWorkspaceDefaultTab(freeId);
       }
       return this.getState();
     }
@@ -5221,58 +4979,17 @@ export class TabManager {
   }
 
   /**
-   * Creates a new workspace and reassigns one tab into it, like
-   * `createWorkspaceWithTab`, but doesn't switch *this* window to it or
-   * activate anything here — `tearOffTab`'s (main/index.ts) own
-   * workspace half. The tab is about to be shown in a brand-new window
-   * that doesn't exist yet, not this one, so this only needs to (a) give
-   * it a fresh, standalone workspace of its own rather than colliding
-   * with the real, now-shared "Home" (see `SharedTabRegistry`'s own doc
-   * comment for why tearing off used to create a second, unrelated "Home"
-   * before workspaces were shared), and (b) release it from wherever it's
-   * currently mounted (`moveTabToWorkspace` already does this) — the new
-   * window's own `activateTab` call handles actually mounting it once it
-   * exists.
-   * @param tabId The tab to give its own new workspace.
-   * @returns The new workspace's id, or `null` if `tabId` doesn't exist.
-   */
-  public createStandaloneWorkspaceFor(tabId: string): string | null {
-    if (!this.states.has(tabId) || this.workspaces.size >= MAX_WORKSPACES) {
-      return null;
-    }
-    // A multi-selection is torn off together. Each one's view is detached
-    // from its linked group first: the torn-off tabs become independent, and
-    // the other windows' views of them stay where they are.
-    const tornIds = this.registry.selectionContainingTab(tabId) ?? [tabId];
-    for (const memberId of tornIds) {
-      this.unlinkTab(memberId);
-    }
-    const id = randomUUID();
-    const color = WORKSPACE_COLORS[this.workspaces.size % WORKSPACE_COLORS.length]!;
-    this.workspaces.set(id, {
-      id,
-      name: `Workspace ${this.workspaces.size + 1}`,
-      color,
-      icon: DEFAULT_WORKSPACE_ICON,
-    });
-    // The source workspace keeps a fresh home tab if this was its last, rather
-    // than being deleted: the tab is still mid-drag and has no window yet.
-    this.moveTabToWorkspace(tabId, id, false);
-    for (const memberId of tornIds.filter((memberId) => memberId !== tabId)) {
-      this.moveTabToWorkspace(memberId, id, false);
-    }
-    return id;
-  }
-
-  /**
    * Switches which workspace's tabs are visible, restoring whichever tab
    * was last active there (or its first tab, or a fresh home tab if it has
-   * none).
+   * none). A no-op for a workspace another window shows: each window has a
+   * workspace of its own, so no tab is ever wanted in two windows at once.
    * @param id The workspace to switch to.
    * @returns The full browser state after the switch.
    */
   public switchWorkspace(id: string): BrowserState {
-    if (!this.workspaces.has(id) || id === this.activeWorkspaceId) {
+    // Against the claim, not `activeWorkspaceId`: a window still opening stands on the default workspace without
+    // having claimed it, and switching to that one has to claim it.
+    if (!this.workspaces.has(id) || id === this.claimedWorkspaceId || this.isWorkspaceTaken(id)) {
       return this.getState();
     }
     // A split stays with its workspace (`pairByWorkspace`): put away on leaving, and shown again on coming back when
@@ -5284,120 +5001,13 @@ export class TabManager {
   }
 
   /**
-   * Creates an independent "linked twin" of a browser tab — a brand-new
-   * `WebContentsView` loaded to the same URL, in the same (shared, not
-   * duplicated) workspace, but with its own separate scroll position, DOM
-   * state, and navigation history from this point forward. This is what
-   * "Open Workspace in New Window" (Ctrl+Shift+O) actually creates for
-   * whichever tab is active: rather than relocating that tab's own view
-   * (impossible for *every* tab in a workspace at once without leaving this
-   * window's workspace empty — a `WebContentsView` can only ever be mounted
-   * in one window at a time) or duplicating the whole workspace into a
-   * separate one, this lets the very same page be viewed from two windows
-   * simultaneously, each independently scrollable/interactive.
-   *
-   * The two stay *linked* on one axis only: navigating either one (typing a
-   * new address, following a link) also navigates the other to match — see
-   * `propagateLinkedNavigation`, wired into `wireEvents`'s own
-   * `did-navigate`/`did-navigate-in-page` handlers — so they always agree on
-   * *which page* even though each can be scrolled to a different part of
-   * it. Highlights and comments need no extra wiring at all for this: both
-   * already synchronize between any two tabs open to the same URL regardless
-   * of any link (`HighlighterController`/`CommentController` key their sync
-   * by URL string, not tab id).
-   *
-   * Deliberately does not activate the new tab in this window — it's meant
-   * to be picked up by a *different* one via the ordinary cross-window
-   * `activateTab` steal, so leaving it unmounted here means this window's
-   * own currently active tab is never disrupted, not even for a moment.
-   * @param tabId The browser tab to create a linked twin of.
-   * @returns The new tab's id, or `null` if `tabId` isn't a live browser tab.
-   */
-  public createLinkedTwin(tabId: string): string | null {
-    const state = this.states.get(tabId);
-    if (!state || state.kind !== 'browser') {
-      return null;
-    }
-    const twinId = this.createBrowserTabState(state.url, state.workspaceId);
-    this.registry.addToLinkGroup(tabId, twinId);
-    this.emitState();
-    return twinId;
-  }
-
-  /**
-   * Navigates a tab's linked twin (see `createLinkedTwin`) to match, if it
-   * has one and isn't already there — called from every place a browser
-   * tab's own URL actually changes (`wireEvents`'s `did-navigate`/
-   * `did-navigate-in-page`). The "isn't already there" check is what stops
-   * this from ping-ponging forever: navigating the twin triggers its own
-   * `did-navigate`, which calls back in here for the *original* tab, but by
-   * then the original's own state was already patched to the same URL
-   * (synchronously, before this runs), so that second call is a no-op.
-   * `navigate()` itself needs no window-ownership resolution to call
-   * here — it only touches the shared `views`/`states` maps, so it works
-   * identically regardless of which window currently has the twin mounted,
-   * same as calling it on `this` always would for any tab id.
-   * @param tabId The tab whose URL just changed.
-   * @param url Its new URL.
-   */
-  private propagateLinkedNavigation(tabId: string, url: string): void {
-    for (const memberId of this.registry.getLinkGroup(tabId) ?? []) {
-      const memberState = this.states.get(memberId);
-      if (memberId === tabId || !memberState || memberState.kind !== 'browser' || memberState.url === url) {
-        continue;
-      }
-      this.navigate(memberId, url);
-    }
-  }
-
-  /** Removes a tab's link to its twin (see `createLinkedTwin`), if it has one — call when either tab closes, so the survivor goes back to being an ordinary, unlinked tab rather than pointing at a partner that no longer exists. */
-  private unlinkTab(tabId: string): void {
-    this.registry.removeFromLinkGroup(tabId);
-  }
-
-  /**
-   * Whether a tab belongs in *this* window's own tab bar — `getState`'s own
-   * per-window filter. An ordinary (unlinked) tab always does; a linked pair
-   * (see `createLinkedTwin`) is meant to read as a single tab, so only one
-   * half of it is ever listed for a given window: whichever half this
-   * window actually owns (`registry.mountOwners`), so each window's tab bar
-   * reflects its own live view rather than always showing the original.
-   * Neither half owned by this window at all (both currently backgrounded
-   * elsewhere) falls back to always listing the original — the one
-   * `createLinkedTwin` was called *on*, not the one it created — so the pair
-   * never both vanish from a window's tab bar and never show two rows for
-   * what only ever reads as one tab. This only ever hides at most one entry
-   * per window; every other window still lists whichever half it owns.
-   */
-  private shouldListTabForThisWindow(tabId: string): boolean {
-    const group = this.registry.getLinkGroup(tabId);
-    if (!group) {
-      return true;
-    }
-    if (this.registry.mountOwners.get(tabId) === this) {
-      return true;
-    }
-    if (group.some((memberId) => memberId !== tabId && this.registry.mountOwners.get(memberId) === this)) {
-      return false;
-    }
-    return group[0] === tabId;
-  }
-
-  /**
-   * Ids of the tabs this window's tab bar lists, in tab-strip order. A
-   * linked group sits where its canonical (original) member is, no matter
-   * which member this window actually shows, so switching between windows
-   * never makes a tab jump to the end of the strip.
+   * Ids of the tabs the tab bar lists, in tab-strip order.
    * @param workspaceId Restrict to one workspace, or omit for every workspace.
    */
   private listedTabIds(workspaceId?: string): string[] {
-    const order = new Map<string, number>();
-    Array.from(this.states.keys()).forEach((tabId, index) => order.set(tabId, index));
-    const position = (tabId: string): number => order.get(this.registry.getLinkGroup(tabId)?.[0] ?? tabId) ?? 0;
     return Array.from(this.states.entries())
-      .filter(([tabId, state]) => (workspaceId === undefined || state.workspaceId === workspaceId) && this.shouldListTabForThisWindow(tabId))
-      .map(([tabId]) => tabId)
-      .sort((a, b) => position(a) - position(b));
+      .filter(([, state]) => workspaceId === undefined || state.workspaceId === workspaceId)
+      .map(([tabId]) => tabId);
   }
 
   /**
@@ -5473,12 +5083,19 @@ export class TabManager {
 
   /**
    * Removes a workspace and closes every tab in it. Refuses to remove the
-   * last remaining workspace — there must always be at least one.
+   * last remaining workspace — there must always be at least one — and a
+   * workspace another window shows. Refuses to remove this window's own too
+   * when every other workspace is shown elsewhere: it would leave this
+   * window with nothing to show, more windows than workspaces.
    * @param id The workspace to remove.
    * @returns The full browser state after the change.
    */
   public removeWorkspace(id: string): BrowserState {
-    if (this.workspaces.size <= 1 || !this.workspaces.has(id)) {
+    if (this.workspaces.size <= 1 || !this.workspaces.has(id) || this.isWorkspaceTaken(id)) {
+      return this.getState();
+    }
+    const fallbackId = this.activeWorkspaceId === id ? this.firstFreeWorkspaceId(id) : undefined;
+    if (this.activeWorkspaceId === id && fallbackId === undefined) {
       return this.getState();
     }
 
@@ -5501,7 +5118,6 @@ export class TabManager {
       this.commentController.disposeTab(tabId);
       this.textBoxController.disposeTab(tabId);
       this.penController.disposeTab(tabId);
-      this.unlinkTab(tabId);
       if (this.grabbedTabId === tabId) {
         this.grabbedTabId = null;
       }
@@ -5509,8 +5125,7 @@ export class TabManager {
     this.workspaces.delete(id);
     this.lastActiveTabIdByWorkspace.delete(id);
 
-    if (this.activeWorkspaceId === id) {
-      const fallbackId = this.workspaces.keys().next().value as string;
+    if (fallbackId !== undefined) {
       this.activeWorkspaceId = fallbackId;
       this.activeTabId = null;
       this.focusWorkspaceDefaultTab(fallbackId);
@@ -5521,13 +5136,13 @@ export class TabManager {
   }
 
   /**
-   * Closes every workspace except the active one (Ctrl+Shift+Alt+W), then
-   * resets that survivor's own tabs via `closeAllTabs` — the workspace
+   * Closes every workspace except the active one and those other windows
+   * show (Ctrl+Shift+Alt+W), then resets this window's own tabs via
+   * `closeAllTabs` — the workspace
    * equivalent of `closeAllTabs` itself, and routed through the same two
    * methods so it inherits their tab/workspace teardown instead of
-   * duplicating it. Always ends with exactly one workspace containing
-   * exactly one fresh home tab, same as pressing Ctrl+Alt+W repeatedly
-   * until only one workspace is left, then Ctrl+Shift+W.
+   * duplicating it. With no other windows open, ends with exactly one
+   * workspace containing exactly one fresh home tab.
    * @returns The full browser state after the reset.
    */
   public closeAllWorkspaces(): BrowserState {
@@ -6052,9 +5667,8 @@ export class TabManager {
    * Puts the active tab (the left) and one other tab (the right) side by side, each in a frame of its own
    * (`computeSplitPanes`). Any kind of tab may go on either side. A no-op if either id is invalid or they're the
    * same tab.
-   * @param secondaryId The tab to show alongside the current active tab —
-   *   stolen from whichever other window currently has it mounted, if
-   *   any, same as `activateTab`.
+   * @param secondaryId The tab to show alongside the current active tab. A no-op if its workspace is another
+   *   window's (`activateTab`).
    * @returns The full browser state after the change.
    */
   public enterSplitView(secondaryId: string): BrowserState {
@@ -6063,12 +5677,9 @@ export class TabManager {
       return this.getState();
     }
     const secondaryView = this.views.get(secondaryId);
-    if (!secondaryView || !this.views.has(primaryId)) {
+    const secondaryState = this.states.get(secondaryId);
+    if (!secondaryView || !secondaryState || !this.views.has(primaryId) || this.isWorkspaceTaken(secondaryState.workspaceId)) {
       return this.getState();
-    }
-    const owner = this.registry.mountOwners.get(secondaryId);
-    if (owner && owner !== this) {
-      owner.releaseTab(secondaryId);
     }
 
     this.teardownSplitView();
@@ -6081,7 +5692,6 @@ export class TabManager {
     }
     // Side by side in the row too, the right one just after the left, so the two read as one tab.
     this.placeTabAfter(secondaryId, primaryId);
-    this.registry.detachViewFromAllWindows(secondaryView);
     // Index 0 — see `activateTab`'s own `addChildView` call for why.
     this.window.contentView.addChildView(secondaryView, 0);
     this.registry.mountOwners.set(secondaryId, this);
@@ -7306,11 +6916,7 @@ export class TabManager {
 
   /**
    * Cycles the active tab within the active workspace, wrapping around at
-   * either end. A no-op with zero or one tab in the workspace. Only cycles
-   * through tabs this window's own tab bar actually lists (see
-   * `shouldListTabForThisWindow`) — otherwise Ctrl+Right/Left could land on
-   * a linked twin (see `createLinkedTwin`) this window doesn't even show a
-   * row for, stealing it away from wherever it's actually mounted.
+   * either end. A no-op with zero or one tab in the workspace.
    *
    * The workspace's split pair (`pairByWorkspace`) is one stop, as the row
    * draws it as one tab: from either of its two the step goes to the tab
@@ -7333,19 +6939,21 @@ export class TabManager {
   }
 
   /**
-   * Cycles the active workspace, wrapping around at either end. A no-op
-   * with only one workspace.
+   * Cycles the active workspace, wrapping around at either end, past any
+   * workspace another window shows. A no-op when no other workspace is free.
    * @param direction `1` for the next workspace, `-1` for the previous one.
    * @returns The full browser state after the change.
    */
   public cycleWorkspace(direction: 1 | -1): BrowserState {
     const workspaceIds = Array.from(this.workspaces.keys());
-    if (workspaceIds.length <= 1) {
-      return this.getState();
-    }
     const currentIndex = workspaceIds.indexOf(this.activeWorkspaceId);
-    const nextIndex = (currentIndex + direction + workspaceIds.length) % workspaceIds.length;
-    return this.switchWorkspace(workspaceIds[nextIndex]!);
+    for (let step = 1; step < workspaceIds.length; step++) {
+      const candidate = workspaceIds[(currentIndex + direction * step + workspaceIds.length * step) % workspaceIds.length]!;
+      if (!this.isWorkspaceTaken(candidate)) {
+        return this.switchWorkspace(candidate);
+      }
+    }
+    return this.getState();
   }
 
   /**
@@ -8447,6 +8055,7 @@ export class TabManager {
       activeTabId: this.activeTabId,
       workspaces: Array.from(this.workspaces.values()),
       activeWorkspaceId: this.activeWorkspaceId,
+      takenWorkspaceIds: Array.from(this.workspaces.keys()).filter((id) => this.isWorkspaceTaken(id)),
       bookmarks: this.bookmarkStore.list(),
       workspaceImages: this.workspaceImages.listStates(),
       savedWorkspaceImages: this.savedWorkspaceImages(),
@@ -8833,17 +8442,13 @@ export class TabManager {
   private buildSessionSnapshot(): SessionContents {
     return {
       workspaces: Array.from(this.workspaces.values()),
-      // Twins are per-window views of a tab that's already saved via its
-      // canonical member; persisting them too would restore duplicates.
-      tabs: Array.from(this.states.values())
-        .filter((state) => (this.registry.getLinkGroup(state.id)?.[0] ?? state.id) === state.id)
-        .map((state) => ({
-          kind: state.kind,
-          // A note's or PDF's tab comes back with the file it had open.
-          url: state.kind === 'browser' ? state.url : state.kind === 'markdown' || state.kind === 'pdf' ? (state.filePath ?? '') : '',
-          workspaceId: state.workspaceId,
-          active: (this.registry.getLinkGroup(state.id) ?? [state.id]).includes(this.activeTabId ?? ''),
-        })),
+      tabs: Array.from(this.states.values()).map((state) => ({
+        kind: state.kind,
+        // A note's or PDF's tab comes back with the file it had open.
+        url: state.kind === 'browser' ? state.url : state.kind === 'markdown' || state.kind === 'pdf' ? (state.filePath ?? '') : '',
+        workspaceId: state.workspaceId,
+        active: state.id === this.activeTabId,
+      })),
       activeWorkspaceId: this.activeWorkspaceId,
     };
   }
@@ -8965,11 +8570,9 @@ export class TabManager {
         // Navigating to the home page leaves nothing to mark, so any tool left on turns off.
         this.releaseUnavailableTools();
       }
-      this.propagateLinkedNavigation(id, url);
     });
     wc.on('did-navigate-in-page', (_event, url) => {
       this.patchState(id, { url });
-      this.propagateLinkedNavigation(id, url);
     });
     // A fresh navigation is a fresh document, which resets `webFrame`'s own
     // frame-local zoom back to 0 — reapply whatever this tab's own zoom
@@ -9086,14 +8689,11 @@ export class TabManager {
   private wireSharedInputHandling(id: string, wc: WebContents): void {
     // Resolved fresh on every event rather than captured as `this` — this
     // listener is attached once, at tab-creation time, but the tab itself
-    // can outlive that: `activateTab` lets any window steal it away (a
-    // shared-workspace tab click, or `tearOffTab` mounting it into a brand
-    // new window) without ever re-wiring its input handling. Without this,
-    // every shortcut below would keep acting on whichever window happened
-    // to create the tab, even after a different window is the one actually
-    // showing it and holding OS focus on it — e.g. Ctrl+L toggling the
-    // *origin* window's sidebar while the torn-off window's own content
-    // fills the screen. Falls back to `this` for a tab that's currently
+    // can outlive that: dragged into a workspace another window shows, it's
+    // that window that shows it from then on, without its input handling
+    // ever being re-wired. Without this, every shortcut below would keep
+    // acting on whichever window happened to create the tab — e.g. Ctrl+L
+    // toggling the *origin* window's sidebar. Falls back to `this` for a tab that's currently
     // unmounted everywhere (`mountOwners` has no entry), which can't
     // actually receive input anyway but keeps this total.
     const owningManager = (): TabManager => this.registry.mountOwners.get(id) ?? this;

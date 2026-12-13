@@ -8,7 +8,7 @@ interface OpenInNewWindowIconProps {
   readonly size?: number;
 }
 
-/** A box open at its top-right corner with an arrow pointing out through the gap — `PageActions`' toolbar button for opening the active workspace in a new window. */
+/** A box open at its top-right corner with an arrow pointing out through the gap — `PageActions`' toolbar button for opening a new window. */
 export function OpenInNewWindowIcon({ size = 16 }: OpenInNewWindowIconProps) {
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">

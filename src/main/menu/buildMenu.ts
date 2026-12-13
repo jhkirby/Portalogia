@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-12
 
 import { BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron';
 import type { AdBlocker } from '../adblock/AdBlocker';
@@ -26,17 +26,19 @@ import type { TabManager } from '../browser/TabManager';
  *   workspace (and that workspace's fresh home tab) rather than the
  *   restored session `launchWindow`'s default `onReady` would otherwise
  *   give it — see "New Window" below.
- * @param onOpenWorkspaceInNewWindow Opens an independent, navigation-linked
- *   twin of the frontmost window's active tab in a brand-new window, leaving
- *   that tab (and everything else about the frontmost window) untouched —
- *   see "Open Tab in New Window" below.
+ * @param onOpenNewWindow Opens a new window on the next workspace no window
+ *   shows yet, leaving the frontmost window untouched — see "Open New Window"
+ *   below.
  * @param adBlocker The app-wide ad blocker, for the View menu's on/off switch.
  */
+/** The "Open New Window" item's id, for `main/index.ts` to enable it only while some workspace is open in no window. */
+export const OPEN_NEW_WINDOW_MENU_ID = 'open-new-window';
+
 export function buildMenu(
   getTabManager: () => TabManager | null,
   getActiveTabId: () => string | null,
   onNewWindow: () => void,
-  onOpenWorkspaceInNewWindow: () => void,
+  onOpenNewWindow: () => void,
   adBlocker: AdBlocker,
 ): void {
   const template: MenuItemConstructorOptions[] = [
@@ -58,9 +60,11 @@ export function buildMenu(
           click: () => onNewWindow(),
         },
         {
-          label: 'Open Tab in New Window',
+          // Greyed out, its shortcut with it, while every workspace is open in a window (`main/index.ts`).
+          id: OPEN_NEW_WINDOW_MENU_ID,
+          label: 'Open New Window',
           accelerator: 'CmdOrCtrl+Shift+O',
-          click: () => onOpenWorkspaceInNewWindow(),
+          click: () => onOpenNewWindow(),
         },
         {
           label: 'New Terminal',

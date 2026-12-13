@@ -1,13 +1,13 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-09
+// Last Modified: 2026-12-12
 
 import { rm } from 'node:fs/promises';
 import { existsSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, net, protocol, safeStorage, session } from 'electron';
-import { PORTALOGIA_SCHEME } from '@shared/constants';
+import { app, BrowserWindow, ipcMain, Menu, net, protocol, safeStorage, session } from 'electron';
+import { MAX_WORKSPACES, PORTALOGIA_SCHEME } from '@shared/constants';
 import { IpcChannel } from '@shared/ipc-contract';
 import { AdBlocker } from './adblock/AdBlocker';
 import { AdBlockStore } from './adblock/AdBlockStore';
@@ -44,7 +44,7 @@ import { requestFinished, requestStarted, responseStarted } from './browser/load
 import { registerStatusIpc } from './ipc/registerStatusIpc';
 import { registerWindowIpc } from './ipc/registerWindowIpc';
 import { chromeWindowOf } from './ipc/senderGuards';
-import { buildMenu } from './menu/buildMenu';
+import { buildMenu, OPEN_NEW_WINDOW_MENU_ID } from './menu/buildMenu';
 import { GeoLookup } from './net/GeoLookup';
 import { replayTraceFile, spawnTracert, TraceRunner } from './net/TraceRunner';
 import { buildHomePageHtml } from './protocol/homePage';
@@ -112,7 +112,7 @@ let activeTabManager: TabManager | null = null;
 
 // Every open window's own `TabManager`, keyed by `BrowserWindow.id` —
 // resolves a *specific* window regardless of focus, which `registerTabIpc`
-// and `tearOffTab` need: a request's sending window
+// and `openNewWindow` need: a request's sending window
 // (`BrowserWindow.fromWebContents(event.sender)`) isn't necessarily
 // whichever window last had OS focus (clicking into a background window is
 // ordinary, not a focus-stealing gesture).
@@ -390,7 +390,7 @@ void app.whenReady().then(() => {
     textBoxController.broadcastColor((tabId) => sharedRegistry.mountOwners.get(tabId)?.isTextToolActive() ?? false);
     penController.broadcastColor((tabId) => sharedRegistry.mountOwners.get(tabId)?.isPenActive() ?? false);
   });
-  registerOpenWorkspaceInNewWindowIpc();
+  registerOpenNewWindowIpc();
   buildMenu(
     () => activeTabManager,
     () => activeTabManager?.getState().activeTabId ?? null,
@@ -398,8 +398,8 @@ void app.whenReady().then(() => {
     // session `launchWindow`'s default `onReady` gives the ordinary
     // launch path — this window is meant to start empty, not replay
     // whatever was already open elsewhere.
-    () => launchWindow((tabManager) => tabManager.createWorkspace()),
-    () => openWorkspaceInNewWindow(activeTabManager),
+    openWindowWithNewWorkspace,
+    () => openNewWindow(activeTabManager),
     adBlocker,
   );
 
@@ -494,21 +494,19 @@ function resolveTabManagerForTab(tabId: string): TabManager | undefined {
 
 /**
  * Creates a window and its `TabManager`, and makes it the active one.
- * @param onReady What the window's first tab(s) should be, once its own
- *   chrome page has finished loading — defaults to restoring the last
- *   saved session (the ordinary launch path). `tearOffTab` below passes
- *   something that seeds it with one specific tab instead.
+ * @param onReady What the window shows first — it picks the window's
+ *   workspace. Defaults to restoring the last saved session (the ordinary
+ *   launch path); `openNewWindow` and `openWindowWithNewWorkspace` pass a
+ *   workspace of the window's own instead.
  * @param position Screen position to open the window at. Omitted for the
- *   ordinary launch path, which lets the OS place it; `tearOffTab` passes
- *   the drag's release point, so the new window lands where the tab was
- *   actually dropped instead of wherever the OS would otherwise put it.
+ *   ordinary launch path, which lets the OS place it; a window opened from
+ *   another lands just off it (`cascadeFrom`).
  */
 function launchWindow(
   onReady: (tabManager: TabManager) => void = (tabManager) => tabManager.restoreSession(),
   position?: { x: number; y: number },
-  options: { hidden?: boolean } = {},
 ): BrowserWindow {
-  const window = createMainWindow(adBlocker, { showWhenReady: !options.hidden });
+  const window = createMainWindow(adBlocker);
   watchTitlebarHover(window);
   if (position) {
     window.setPosition(Math.round(position.x), Math.round(position.y));
@@ -520,6 +518,8 @@ function launchWindow(
       if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
         window.webContents.send(IpcChannel.TabsStateChanged, state);
       }
+      // Every change any window makes reaches here (workspaces added, removed or switched, windows closing).
+      syncOpenNewWindowMenu();
     },
     bookmarkStore,
     sessionStore,
@@ -544,17 +544,10 @@ function launchWindow(
   window.on('focus', () => {
     activeTabManager = tabManager;
   });
-  // A hidden spare window must not become "the" active window: the menu
-  // accelerators (Ctrl+W, Ctrl+Alt+W, ...) act on `activeTabManager`, and the
-  // user's own window — already focused, so it fires no new `focus` event —
-  // would never take it back, leaving every shortcut aimed at an empty window.
-  if (!options.hidden) {
-    activeTabManager = tabManager;
-  }
+  activeTabManager = tabManager;
 
   window.on('resize', () => tabManager.updateBounds());
-  // Before it's gone, while a hidden one (the spare, a tear-off mid-drag) can still be told apart: only a window the
-  // user could see leaves its sidebars for the next launch. Last one closed wins.
+  // Only a window the user could see leaves its sidebars for the next launch. Last one closed wins.
   window.on('close', () => {
     if (window.isVisible()) {
       sessionStore.recordSidebars(tabManager.getSidebarLayout());
@@ -583,44 +576,77 @@ function launchWindow(
 }
 
 /**
- * Opens a brand-new window onto a window's active tab — the actual work
- * behind `PortalogiaApi.openWorkspaceInNewWindow` (via
- * `registerOpenWorkspaceInNewWindowIpc`, below) and the "Open Workspace in
- * New Window" menu accelerator (`buildMenu`'s own callback), which need the
- * same thing done from two different starting points: a specific window
- * (resolved from the IPC sender) versus whichever window is currently
- * frontmost (`activeTabManager`, the same resolution `getActiveTabId`
- * already uses for other menu actions). See
- * `TabManager.createLinkedTwin`'s own doc comment for what actually gets
- * created (an independent, navigation-linked twin of the active tab, in the
- * same shared workspace) and why — `sourceManager`'s own active tab,
- * workspace, and every other tab are left completely untouched either way.
- * A no-op if `sourceManager` is `null`, has no active tab, or that tab isn't
- * a browser tab (a terminal has no URL for a twin to share).
- * @param sourceManager The window whose active tab to open a linked twin of.
+ * Opens a new window on a workspace no window shows yet — the work behind the toolbar's "Open new window" button
+ * (`PortalogiaApi.openNewWindow`, via `registerOpenNewWindowIpc`) and the "Open New Window" menu item. Each window
+ * shows a workspace of its own, so there are never more windows than workspaces: it picks the first free one after
+ * the source window's, wrapping round, and does nothing when every workspace is already open somewhere.
+ * @param sourceManager The window it's opened from, or `null` (the new window then takes the first free workspace).
  */
-function openWorkspaceInNewWindow(sourceManager: TabManager | null): void {
-  const activeTabId = sourceManager?.getState().activeTabId;
-  if (!sourceManager || !activeTabId) {
+function openNewWindow(sourceManager: TabManager | null): void {
+  const freeIds = sharedRegistry.freeWorkspaceIds();
+  if (freeIds.length === 0) {
     return;
   }
-  const twinId = sourceManager.createLinkedTwin(activeTabId);
-  if (!twinId) {
+  const order = Array.from(sharedRegistry.workspaces.keys());
+  const sourceIndex = sourceManager ? order.indexOf(sourceManager.getState().activeWorkspaceId) : -1;
+  const after = (id: string): number => (order.indexOf(id) - sourceIndex + order.length) % order.length;
+  const [workspaceId] = [...freeIds].sort((a, b) => after(a) - after(b));
+  if (workspaceId === undefined) {
     return;
   }
-  launchWindow((tabManager) => tabManager.activateTab(twinId));
+  launchWindow((tabManager) => tabManager.switchWorkspace(workspaceId), sourceManager ? cascadeFrom(sourceManager) : undefined);
 }
 
 /**
- * Registers the renderer-facing half of `openWorkspaceInNewWindow` — see its
- * own doc comment. Fire-and-forget: the only meaningful result is a brand new
- * window appearing — the sending window's own state never changes, so there's
- * no `onStateChanged` push to wait for on this side either.
+ * Enables "Open New Window" in the menu — and so its Ctrl+Shift+O, which a disabled item doesn't fire — only while
+ * some workspace is open in no window: there must be more workspaces than windows for a new one to have its own.
  */
-function registerOpenWorkspaceInNewWindowIpc(): void {
-  ipcMain.on(IpcChannel.WorkspaceOpenInNewWindow, (event) => {
+function syncOpenNewWindowMenu(): void {
+  const item = Menu.getApplicationMenu()?.getMenuItemById(OPEN_NEW_WINDOW_MENU_ID);
+  if (item) {
+    item.enabled = sharedRegistry.freeWorkspaceIds().length > 0;
+  }
+}
+
+/**
+ * Opens a new window with a new workspace of its own (File > New Window). With the workspaces at their limit it
+ * shows a free one instead (`TabManager.createWorkspace`), and with none free it doesn't open at all: there'd be
+ * nothing for it to show.
+ */
+function openWindowWithNewWorkspace(): void {
+  if (sharedRegistry.workspaces.size >= MAX_WORKSPACES && sharedRegistry.freeWorkspaceIds().length === 0) {
+    return;
+  }
+  launchWindow((tabManager) => tabManager.createWorkspace(), activeTabManager ? cascadeFrom(activeTabManager) : undefined);
+}
+
+/** How far down and right of its source window a window opened from it lands. */
+const CASCADE_OFFSET_PX = 32;
+
+/**
+ * Where a window opened from another should go: a little down and right of it, so it doesn't land exactly on top
+ * (left to the OS, a new window is centred, which is just where an unmoved source window already is) and look as if
+ * nothing opened. `undefined`, for the OS to place, when the source is maximized or full screen.
+ * @param sourceManager The window it's opened from.
+ * @returns The new window's position, or `undefined`.
+ */
+function cascadeFrom(sourceManager: TabManager): { x: number; y: number } | undefined {
+  const source = BrowserWindow.getAllWindows().find((window) => tabManagersByWindowId.get(window.id) === sourceManager);
+  if (!source || source.isDestroyed() || source.isMaximized() || source.isFullScreen()) {
+    return undefined;
+  }
+  const [x = 0, y = 0] = source.getPosition();
+  return { x: x + CASCADE_OFFSET_PX, y: y + CASCADE_OFFSET_PX };
+}
+
+/**
+ * Registers the renderer-facing half of `openNewWindow` — see its own doc comment. Fire-and-forget: the only result is
+ * a new window appearing (or not, with every workspace open).
+ */
+function registerOpenNewWindowIpc(): void {
+  ipcMain.on(IpcChannel.WindowOpenNew, (event) => {
     const sourceWindow = chromeWindowOf(event.sender);
     const sourceManager = sourceWindow ? tabManagersByWindowId.get(sourceWindow.id) : undefined;
-    openWorkspaceInNewWindow(sourceManager ?? null);
+    openNewWindow(sourceManager ?? null);
   });
 }

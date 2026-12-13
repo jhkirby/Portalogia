@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-12
 
 /**
  * Height, in CSS pixels, of the browser chrome (titlebar row + toolbar) at
@@ -332,8 +332,8 @@ export const MAX_TABS_PER_WORKSPACE = 7;
 
 /**
  * The most workspaces that can exist at once. Enforced in the main process
- * (`TabManager.createWorkspace`, `createWorkspaceWithTab`,
- * `createStandaloneWorkspaceFor`) and mirrored in the sidebar, which hides
+ * (`TabManager.createWorkspace`, `createWorkspaceWithTab`, and File > New
+ * Window in `main/index.ts`) and mirrored in the sidebar, which hides
  * its "New workspace" button at the limit and brings it back once one is
  * removed.
  */

@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-12
 
 import { useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { MAX_WORKSPACES } from '@shared/constants';
@@ -21,6 +21,11 @@ interface WorkspaceBarProps {
   /** For each workspace whose tabs match a saved image exactly, that image's id: it shows a filled star, and the star's click removes the image. */
   readonly savedImageIds: Readonly<Record<string, string>>;
   readonly activeWorkspaceId: string;
+  /**
+   * The workspaces other windows show: drawn italic with a dimmer icon, and without a remove button — this window
+   * can't switch to them or close them (main refuses both).
+   */
+  readonly takenWorkspaceIds: readonly string[];
   /** Whether the sidebar is shown or slid away (toggled via Ctrl+L) — stays mounted either way so the slide can animate. */
   readonly sidebarVisible: boolean;
   /**
@@ -66,6 +71,7 @@ export function WorkspaceBar({
   workspaces,
   savedImageIds,
   activeWorkspaceId,
+  takenWorkspaceIds,
   sidebarVisible,
   focusMode,
   selectedWorkspaceIds,
@@ -177,6 +183,7 @@ export function WorkspaceBar({
         >
           {workspaces.map((workspace) => {
             const isActive = workspace.id === activeWorkspaceId;
+            const isTaken = takenWorkspaceIds.includes(workspace.id);
             const isEditing = editingId === workspace.id;
             const isDragged = reorder.draggedId === workspace.id;
             const order = reorder.displayIds.indexOf(workspace.id);
@@ -188,7 +195,8 @@ export function WorkspaceBar({
                 tabIndex={0}
                 aria-selected={isActive || selectedWorkspaceIds.includes(workspace.id)}
                 data-workspace-id={workspace.id}
-                className={`workspace-bar__pill hover-glow${isActive ? ' workspace-bar__pill--active' : ''}${selectedWorkspaceIds.includes(workspace.id) ? ' workspace-bar__pill--selected' : ''}${isDragged ? ' workspace-bar__pill--dragging' : ''}${enteringIds.has(workspace.id) ? ' workspace-bar__pill--entering' : ''}`}
+                aria-description={isTaken ? 'Open in another window' : undefined}
+                className={`workspace-bar__pill hover-glow${isActive ? ' workspace-bar__pill--active' : ''}${isTaken ? ' workspace-bar__pill--taken' : ''}${selectedWorkspaceIds.includes(workspace.id) ? ' workspace-bar__pill--selected' : ''}${isDragged ? ' workspace-bar__pill--dragging' : ''}${enteringIds.has(workspace.id) ? ' workspace-bar__pill--entering' : ''}`}
                 onAnimationEnd={(event) => {
                   // Bubbled up from the ripples and the selected colour too; only the slide-in ends the opening.
                   if (event.animationName === 'workspace-pill-slide-in') {
@@ -292,7 +300,7 @@ export function WorkspaceBar({
                     <PencilIcon size={12} />
                   </button>
                 )}
-                {workspaces.length > 1 && !isEditing && (
+                {workspaces.length > 1 && !isEditing && !isTaken && (
                   <button
                     type="button"
                     className="workspace-bar__remove hover-glow chrome-tooltip"

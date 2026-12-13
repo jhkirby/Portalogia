@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-12
 
 import type { RGB } from '@shared/color';
 import type { TracePageState } from '@shared/trace';
@@ -305,7 +305,8 @@ export const IpcChannel = {
   WorkspacesMove: 'workspaces:move',
   WorkspacesUpdate: 'workspaces:update',
   WorkspacesRemove: 'workspaces:remove',
-  WorkspaceOpenInNewWindow: 'workspaces:open-in-new-window',
+  /** Chrome → main: open a new window on a workspace no window shows yet (`openNewWindow`). */
+  WindowOpenNew: 'window:open-new',
   /** Chrome → main: save a workspace (its name, color, icon and tabs in order) as a workspace image. */
   WorkspaceImagesSave: 'workspace-images:save',
   /** Chrome → main: open a saved image as a new workspace with its tabs. */
@@ -897,22 +898,14 @@ export interface PortalogiaApi {
   renameWorkspaceImage(id: string, name: string): Promise<IpcResult<BrowserState>>;
 
   /**
-   * Opens the active tab in a brand-new window (Ctrl+Shift+O, or the
-   * toolbar button next to Focus Mode) — creates an independent "linked
-   * twin" of it (same URL, same shared workspace, but its own scroll
-   * position and DOM state) and shows that in the new window, so the same
-   * page can be read from two windows at once, each scrolled to a different
-   * part of it. The twin stays linked on navigation only: typing a new
-   * address or following a link in either window navigates the other to
-   * match, so they always agree on *which page* even while independently
-   * scrolled. Highlights and comments need no special handling for this —
-   * they already synchronize between any two tabs open to the same URL.
-   * This window's own active tab, workspace, and every other tab are left
-   * completely untouched. Fire-and-forget: there's no meaningful reply, and
-   * this window's own state never changes, so there's nothing to wait for
-   * even locally.
+   * Opens a new window (Ctrl+Shift+O, or the toolbar button next to Focus
+   * Mode) on the next workspace no window shows yet. Each window shows a
+   * workspace of its own, so a tab is only ever in one window; with every
+   * workspace already open somewhere, nothing opens
+   * (`BrowserState.takenWorkspaceIds`). This window is left untouched.
+   * Fire-and-forget: there's no reply.
    */
-  openWorkspaceInNewWindow(): void;
+  openNewWindow(): void;
 
   addBookmark(title: string, url: string): Promise<IpcResult<BrowserState>>;
   removeBookmark(id: string): Promise<IpcResult<BrowserState>>;

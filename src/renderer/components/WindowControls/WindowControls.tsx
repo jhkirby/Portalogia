@@ -1,18 +1,28 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-12
 
 import { useEffect, useState } from 'react';
 import { formatShortcut } from '../../lib/shortcuts';
+import { OpenInNewWindowIcon } from '../icons';
+
+interface WindowControlsProps {
+  /** Whether some workspace is open in no window, for "Open new window" to open one on; otherwise it isn't shown. */
+  readonly canOpenNewWindow: boolean;
+  readonly onOpenNewWindow: () => void;
+}
 
 /**
- * The three window-control buttons (minimize, maximize/restore, close)
- * that live at the right edge of `.titlebar`, standing in for the OS
+ * The window-control buttons (minimize, open new window, maximize/restore,
+ * close) that live at the right edge of `.titlebar`, standing in for the OS
  * titlebar's own now that the window runs frameless (see MainWindow.ts).
  * No app icon or title text sits alongside them — by design, not omission.
+ * "Open new window" sits with them, just right of minimize: it's about
+ * windows, not the page. It's only there while there are more workspaces
+ * than windows, since each window needs a workspace of its own.
  */
-export function WindowControls() {
+export function WindowControls({ canOpenNewWindow, onOpenNewWindow }: WindowControlsProps) {
   const [isMaximized, setIsMaximized] = useState(false);
 
   useEffect(
@@ -33,6 +43,17 @@ export function WindowControls() {
           <path d="M0 5H10" stroke="currentColor" strokeWidth="1" />
         </svg>
       </button>
+      {canOpenNewWindow && (
+        <button
+          type="button"
+          className="window-controls__button hover-glow chrome-tooltip"
+          onClick={onOpenNewWindow}
+          aria-label="Open new window"
+          data-tooltip={`Open new window (${formatShortcut('Shift+O')})`}
+        >
+          <OpenInNewWindowIcon size={14} />
+        </button>
+      )}
       <button
         type="button"
         className="window-controls__button hover-glow chrome-tooltip"
