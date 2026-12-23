@@ -7,8 +7,9 @@
  * Starts a built Portalogia.exe on a throwaway profile and checks it comes up whole: the window, then a tab of every
  * kind, each page loaded with no refusal to load its own files, and the terminal's shell started (node-pty runs from
  * outside app.asar, so this is the check that its native parts were left unpacked), and the ad blocker stops an ad
- * network's request (its engine ships inside app.asar, SEC-012). This is the hardened build's own test: its fuses turn
- * off `--inspect`, which the e2e suite's launcher needs, so it's reached through Chromium's DevTools port instead.
+ * network's request from a web page (its engine ships inside app.asar, SEC-012; this check needs the internet).
+ * This is the hardened build's own test: its fuses turn off `--inspect`, which the e2e suite's launcher needs, so
+ * it's reached through Chromium's DevTools port instead.
  *
  * Usage: node scripts/windows/smoke.mjs <path to Portalogia.exe>
  * Exits 0 when every check passes, 1 otherwise. Never touches the real profile in %APPDATA%.
@@ -107,6 +108,48 @@ try {
   const chrome = await waitFor(() => context.pages().find((page) => /\/index\.html(?:[?#].*)?$/.test(page.url())), STARTUP_MS, 'the window');
   await chrome.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab').first().waitFor({ timeout: STARTUP_MS });
   check(true, 'the window opened with its first tab');
+  // A web page asks an ad network for a picture; the blocker must stop it. It has to be a web page: the app's own
+  // pages may load no web pictures at all (SEC-026), so a request from one never reaches the blocker. A page on this
+  // computer won't do either (the built app doesn't open `http://127.0.0.1` pages, nor `about:blank` from the
+  // address bar), so the first tab opens example.com, the domain kept for examples: this check needs the internet.
+  const pageUrl = 'https://example.com/';
+  try {
+    const went = await chrome.evaluate(async (url) => {
+      const state = await window.portalogia.getState();
+      return state.ok && state.data.activeTabId
+        ? window.portalogia.navigate(state.data.activeTabId, url)
+        : { ok: false, message: 'no active tab' };
+    }, pageUrl);
+    if (!went.ok) {
+      throw new Error(`the page wasn't opened: ${went.message}`);
+    }
+    const web = await waitFor(
+      () => context.pages().find((candidate) => candidate.url() === pageUrl),
+      15_000,
+      `${pageUrl} (is this computer online?)`,
+    );
+    await web.waitForLoadState('load');
+    const adFailures = [];
+    web.on('requestfailed', (request) => {
+      if (request.url().includes('googlesyndication.com')) {
+        adFailures.push(request.failure()?.errorText ?? '');
+      }
+    });
+    const blocked = await waitFor(
+      async () => {
+        await web.evaluate(() => {
+          new Image().src = `https://pagead2.googlesyndication.com/pagead/show_ads.js?${Math.random()}`;
+        });
+        await sleep(300);
+        return adFailures.includes('net::ERR_BLOCKED_BY_CLIENT');
+      },
+      20_000,
+      'the ad blocker',
+    ).catch(() => false);
+    check(blocked, 'the ad blocker stopped an ad network’s request');
+  } catch (error) {
+    check(false, `the ad blocker: ${error.message}`);
+  }
 
   for (const { kind, create, page } of TAB_KINDS) {
     try {
@@ -127,25 +170,6 @@ try {
       check(false, `a ${kind} tab: ${error.message}`);
     }
   }
-  // The window's own page may show web pictures, so it can ask for one from an ad network; the blocker must stop it.
-  const adFailures = [];
-  chrome.on('requestfailed', (request) => {
-    if (request.url().includes('googlesyndication.com')) {
-      adFailures.push(request.failure()?.errorText ?? '');
-    }
-  });
-  const blocked = await waitFor(
-    async () => {
-      await chrome.evaluate(() => {
-        new Image().src = `https://pagead2.googlesyndication.com/pagead/show_ads.js?${Math.random()}`;
-      });
-      await sleep(300);
-      return adFailures.includes('net::ERR_BLOCKED_BY_CLIENT');
-    },
-    20_000,
-    'the ad blocker',
-  ).catch(() => false);
-  check(blocked, 'the ad blocker stopped an ad network’s request');
   check(refused.length === 0, refused.length === 0 ? 'no page was refused its own files' : `pages were refused files:\n    ${refused.join('\n    ')}`);
 } catch (error) {
   check(false, error.message);
