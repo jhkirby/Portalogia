@@ -5,7 +5,7 @@
 
 import { useState } from 'react';
 import type { BookmarkState, MarkdownTabState } from '@shared/tab-state';
-import { formatAltShortcut } from '../../lib/shortcuts';
+import { shortcutOf } from '../../lib/shortcuts';
 import { FileBar } from '../FileBar';
 import { PdfSearchBox } from '../PdfToolbar/PdfSearchBox';
 
@@ -76,7 +76,7 @@ export function MarkdownToolbar({
           onClick={() => onNavigate(tab.id, -1)}
           disabled={!tab.canGoBack}
           aria-label="Back"
-          data-tooltip={`Back (${formatAltShortcut('←')})`}
+          data-tooltip={`Back (${shortcutOf('back')})`}
         >
           ‹
         </button>
@@ -86,7 +86,7 @@ export function MarkdownToolbar({
           onClick={() => onNavigate(tab.id, 1)}
           disabled={!tab.canGoForward}
           aria-label="Forward"
-          data-tooltip={`Forward (${formatAltShortcut('→')})`}
+          data-tooltip={`Forward (${shortcutOf('forward')})`}
         >
           ›
         </button>

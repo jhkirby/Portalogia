@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-21
 
 import { useEffect, useRef, useState } from 'react';
 import { FitAddon } from '@xterm/addon-fit';
@@ -670,7 +670,7 @@ export function Terminal({ id }: TerminalProps) {
       termRef.current = null;
       fitAddonRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally runs once; `id` is this page's own, fixed at load.
+    // Runs once: `id` is this page's own, fixed at load.
   }, [id]);
 
   // Pan mode (`TerminalTabState.pointerMode`): a drag moves the scrollback like a hand on paper, a row at a time,

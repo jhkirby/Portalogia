@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { ZOOM_PERCENT_MAX, ZOOM_PERCENT_MIN } from '@shared/constants';
-import { formatShortcut } from '../../lib/shortcuts';
+import { shortcutOf } from '../../lib/shortcuts';
 
 interface ZoomControlProps {
   /** The active tab's current zoom, already clamped by main to `ZOOM_PERCENT_MIN`–`ZOOM_PERCENT_MAX`. */
@@ -111,13 +111,13 @@ export function ZoomControl({ percent, canZoom, onZoomOut, onZoomIn, onSetZoom }
         onClick={onZoomOut}
         disabled={!canZoom}
         aria-label="Zoom out"
-        data-tooltip={`Zoom out (${formatShortcut('-')})`}
+        data-tooltip={`Zoom out (${shortcutOf('zoomOut')})`}
       >
         <span className="icon-hop__glyph">−</span>
       </button>
       <div
         className="zoom-control__bubble hover-glow chrome-tooltip"
-        data-tooltip={`Zoom percent (${formatShortcut('Shift+0')}) — ${ZOOM_PERCENT_MIN}–${ZOOM_PERCENT_MAX}%`}
+        data-tooltip={`Zoom percent (${shortcutOf('focusZoom')}) — ${ZOOM_PERCENT_MIN}–${ZOOM_PERCENT_MAX}%`}
       >
         <input
           ref={inputRef}
@@ -144,7 +144,7 @@ export function ZoomControl({ percent, canZoom, onZoomOut, onZoomIn, onSetZoom }
         onClick={onZoomIn}
         disabled={!canZoom}
         aria-label="Zoom in"
-        data-tooltip={`Zoom in (${formatShortcut('=')})`}
+        data-tooltip={`Zoom in (${shortcutOf('zoomIn')})`}
       >
         <span className="icon-hop__glyph">+</span>
       </button>

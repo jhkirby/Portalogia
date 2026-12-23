@@ -11,11 +11,11 @@ import { setPageSelectionAccent } from '../browser/pageSelectionAccent';
 import { isChromeSender } from './senderGuards';
 
 /**
- * Mirrors the renderer's `useAccentColor` state into
+ * Mirrors the renderer's `useThemeColors` state into
  * `pageSelectionAccent`'s own module-level store — a fire-and-forget
  * `ipcMain.on` channel, same shape as `registerThemeIpc` (and for the
  * same reason: nothing here is scoped to *which* window sent it, since
- * every window already shows the same accent — see `useAccentColor`'s
+ * every window already shows the same accent — see `useThemeColors`'s
  * own cross-window sync — so there's nothing to resolve a specific
  * `TabManager` for, unlike `registerTabIpc`'s channels).
  *

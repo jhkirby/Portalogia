@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HistoryClearRange, MarkdownFormatAction, PageStats, SecretDeleteRequest } from '@shared/ipc-contract';
-import { HOME_URL, MAX_TABS_PER_WORKSPACE } from '@shared/constants';
+import { HOME_URL } from '@shared/constants';
 import type { TabState } from '@shared/tab-state';
 import { isLocalPageUrl } from '@shared/url';
 import { AddressBar } from './components/AddressBar';
@@ -41,7 +41,7 @@ import {
   HtmlIcon,
   TrashIcon,
 } from './components/icons';
-import { formatShortcut } from './lib/shortcuts';
+import { setKeyOverrides, shortcutOf } from './lib/shortcuts';
 import { ContentSnapshot } from './components/ContentSnapshot';
 import { UnfocusCover } from './components/UnfocusCover';
 import { NavControls } from './components/NavControls';
@@ -66,6 +66,8 @@ import { SettingsPopup } from './components/SettingsPopup';
 import { hostOfUrl, useAdBlock } from './hooks/useAdBlock';
 import { useTabs } from './hooks/useTabs';
 import { useTheme } from './hooks/useTheme';
+import { useThemeColors } from './hooks/useThemeColors';
+import { useSettings } from './hooks/useSettings';
 import { usePointerGlow } from './hooks/usePointerGlow';
 import { isSettingsOpen } from './lib/settingsOpen';
 
@@ -305,6 +307,12 @@ export function App() {
   /** The workspace editor while open: which workspace, and the still of the tab standing in behind it. */
   const [workspaceEdit, setWorkspaceEdit] = useState<{ readonly workspaceId: string; readonly tabId: string | null; readonly previewImage: string | null } | null>(null);
   const { theme, toggleTheme } = useTheme();
+  useThemeColors();
+  const { settings } = useSettings();
+  // Settings → Keybindings: every tooltip's keys, taken before the components below render them.
+  setKeyOverrides(settings.keybindings.overrides);
+  // Settings → Layout: the most tabs a workspace holds. Main enforces it; the chrome only greys out what it refuses.
+  const maxTabs = settings.layout.maxTabsPerWorkspace;
   const adBlock = useAdBlock();
 
   // Belt-and-suspenders for the chrome-focused case, same reasoning as
@@ -842,7 +850,7 @@ export function App() {
           name: 'Open',
           icon: <FileOpenIcon />,
           disabled: false,
-          tooltip: `Open a web page saved on this computer (${formatShortcut('O')})`,
+          tooltip: `Open a web page saved on this computer (${shortcutOf('openFile')})`,
           onClick: () => openLocalPage(id),
         },
         {
@@ -850,7 +858,7 @@ export function App() {
           name: 'Home',
           icon: <HomeIcon />,
           disabled: isHome,
-          tooltip: `Home (${formatShortcut('H')})`,
+          tooltip: `Home (${shortcutOf('home')})`,
           onClick: () => navigate(id, HOME_URL),
         },
         {
@@ -859,7 +867,7 @@ export function App() {
           label: traceLabel,
           icon: <TraceIcon />,
           disabled: !canToggleTrace,
-          tooltip: `${traceLabel} (${formatShortcut('Alt+T')})`,
+          tooltip: `${traceLabel} (${shortcutOf('traceSite')})`,
           onClick: () => toggleTrace(id),
         },
       ];
@@ -887,7 +895,7 @@ export function App() {
         name: 'Open',
         icon: <FileOpenIcon />,
         disabled: false,
-        tooltip: `Open a ${what} (${formatShortcut('O')})`,
+        tooltip: `Open a ${what} (${shortcutOf('openFile')})`,
         onClick: () => (kind === 'pdf' ? openPdfFile(id) : openMarkdownFile(id)),
       },
       {
@@ -895,7 +903,7 @@ export function App() {
         name: 'Close',
         icon: <FileCloseIcon />,
         disabled: noFile,
-        tooltip: `Close the open ${what} (${formatShortcut('Shift+C')})`,
+        tooltip: `Close the open ${what} (${shortcutOf('closeFile')})`,
         onClick: () => (kind === 'pdf' ? closePdfFile(id) : closeMarkdownFile(id)),
       },
       {
@@ -938,7 +946,7 @@ export function App() {
         label: editing ? 'Switch to viewing' : 'Switch to editing',
         icon: editing ? <NoteEditIcon /> : <EyeIcon />,
         disabled: noFile,
-        tooltip: `${editing ? 'Editing: switch to viewing, read-only' : 'Viewing: switch to editing'} (${formatShortcut('Shift+G')})`,
+        tooltip: `${editing ? 'Editing: switch to viewing, read-only' : 'Viewing: switch to editing'} (${shortcutOf('toggleNoteMode')})`,
         onClick: () => setMarkdownMode(id, editing ? 'view' : 'edit'),
       },
       {
@@ -961,20 +969,20 @@ export function App() {
       onClick: () => formatMarkdown(id, action),
     });
     const formatting: ToolsBarAction[] = [
-      format('heading', 'Heading', <HeadingIcon />, `Heading size: pick one (${formatShortcut('Alt+1')} to ${formatShortcut('Alt+6')}; ${formatShortcut('Alt+0')} for text)`),
-      format('bold', 'Bold', <BoldIcon />, `Bold (${formatShortcut('B')})`),
-      format('italic', 'Italic', <ItalicIcon />, `Italic (${formatShortcut('I')})`),
-      format('link', 'Link', <LinkIcon />, `Make a link (${formatShortcut('Shift+U')})`),
-      format('bulletList', 'Bullets', <BulletListIcon />, `Bulleted list (${formatShortcut('Shift+8')})`),
-      format('orderedList', 'Numbered', <NumberedListIcon />, `Numbered list (${formatShortcut('Shift+7')})`),
-      format('taskList', 'Checklist', <ChecklistIcon />, `Checklist (${formatShortcut('Shift+9')})`),
-      format('callout', 'Callout', <CalloutIcon />, `Callout: pick a type (${formatShortcut('Alt+C')})`),
-      format('divider', 'Divider', <DividerIcon />, `Horizontal divider (${formatShortcut('Alt+D')})`),
-      format('code', 'Code block', <CodeBlockIcon />, `Code block (${formatShortcut('Shift+K')})`),
-      format('latex', 'LaTeX block', <LatexIcon />, `LaTeX block (${formatShortcut('Shift+L')})`),
+      format('heading', 'Heading', <HeadingIcon />, `Heading size: pick one (${shortcutOf('heading1')} to ${shortcutOf('heading6')}; ${shortcutOf('heading0')} for text)`),
+      format('bold', 'Bold', <BoldIcon />, `Bold (${shortcutOf('bold')})`),
+      format('italic', 'Italic', <ItalicIcon />, `Italic (${shortcutOf('italic')})`),
+      format('link', 'Link', <LinkIcon />, `Make a link (${shortcutOf('link')})`),
+      format('bulletList', 'Bullets', <BulletListIcon />, `Bulleted list (${shortcutOf('bulletList')})`),
+      format('orderedList', 'Numbered', <NumberedListIcon />, `Numbered list (${shortcutOf('orderedList')})`),
+      format('taskList', 'Checklist', <ChecklistIcon />, `Checklist (${shortcutOf('taskList')})`),
+      format('callout', 'Callout', <CalloutIcon />, `Callout: pick a type (${shortcutOf('callout')})`),
+      format('divider', 'Divider', <DividerIcon />, `Horizontal divider (${shortcutOf('divider')})`),
+      format('code', 'Code block', <CodeBlockIcon />, `Code block (${shortcutOf('code')})`),
+      format('latex', 'LaTeX block', <LatexIcon />, `LaTeX block (${shortcutOf('latex')})`),
       format('table', 'Table', <TableIcon />, 'Insert a table at the caret'),
-      format('image', 'Picture', <ImageIcon />, `Insert a picture from a file (${formatShortcut('Alt+I')})`),
-      format('html', 'Raw HTML', <HtmlIcon />, `Raw HTML block (${formatShortcut('Alt+H')})`),
+      format('image', 'Picture', <ImageIcon />, `Insert a picture from a file (${shortcutOf('image')})`),
+      format('html', 'Raw HTML', <HtmlIcon />, `Raw HTML block (${shortcutOf('html')})`),
     ];
     return [
       { title: 'Mode', actions: modes },
@@ -1246,7 +1254,7 @@ export function App() {
     return workspaces
       .filter((workspace) => workspace.id !== own)
       .map((workspace) => ({ workspace, tabCount: tabs.filter((tab) => tab.workspaceId === workspace.id).length }))
-      .filter(({ tabCount }) => tabCount < MAX_TABS_PER_WORKSPACE);
+      .filter(({ tabCount }) => tabCount < maxTabs);
   })();
 
   // Opens like the workspace images: the active tab's view comes off the window and a blurred still of it stands in.
@@ -1384,8 +1392,8 @@ export function App() {
               splitActive={splitView !== null}
               canSplit={tabSelectionOrder.length === 2}
               onToggleSplit={toggleSplitScreen}
-              // Main refuses a tab past the workspace's limit, as the tab row's "+" button does (`MAX_TABS_PER_WORKSPACE`).
-              canDuplicate={activeTabId !== null && workspaceTabs.length < MAX_TABS_PER_WORKSPACE}
+              // Main refuses a tab past the workspace's limit, as the tab row's "+" button does (Settings → Layout).
+              canDuplicate={activeTabId !== null && workspaceTabs.length < maxTabs}
               canMoveTab={activeTabId !== null && moveDestinations.length > 0}
               onMoveTab={openMoveTab}
               onDuplicateTab={() => {
@@ -1408,11 +1416,12 @@ export function App() {
           </div>
         </div>
       </div>
-      <div className="main-row">
+      <div className={`main-row${settings.layout.sidebarsSwapped ? ' main-row--swapped' : ''}`}>
         {/* The metal flowing behind every tab, seen in the margin around its frame (and behind the stat bar's strip).
             It spans the whole row, under both sidebars, rather than just the tab area: a sidebar's slide then only
             uncovers or covers more of it, where sizing it to the tab area redrew and rescaled it every frame. */}
-        <MetalBackground />
+        {/* Settings → Color → Moving backgrounds: off leaves the plain toolbar colour. */}
+        {settings.color.backgroundsEnabled && <MetalBackground speed={settings.color.backgroundSpeed} />}
         {/* Stays mounted (same reasoning as `.app__bar` above) so Focus
             Mode's slide-away reuses the sidebar's existing Ctrl+L
             transition (see `.sidebar--hidden` in workspace-bar.css)
@@ -1492,7 +1501,7 @@ export function App() {
               screen, where this one bar runs the whole way across with the stats of the side used last, and while the
               tab is unfocused, when its page (bar and all) is hidden under its blurred still. Focus Mode shows none. */}
           {activeTab?.kind === 'browser' && !focusMode && (
-            <WebStatusBar stats={pageStats?.tabId === activeTab.id ? pageStats.stats : null} contentState={contentState} contentHasStates={contentHasStates} />
+            <WebStatusBar stats={!settings.layout.statusHidden.includes('pageStats') && pageStats?.tabId === activeTab.id ? pageStats.stats : null} contentState={contentState} contentHasStates={contentHasStates} />
           )}
           {activeTab &&
             (activeTab.kind === 'pdf' || activeTab.kind === 'markdown' || activeTab.kind === 'terminal') &&
@@ -1543,7 +1552,7 @@ export function App() {
             <PopupTransition closing={closingPopups.has('moveTab')} onExited={() => finishPopupClose('moveTab')}>
               <MoveTabPopup
                 destinations={moveDestinations}
-                maxTabs={MAX_TABS_PER_WORKSPACE}
+                maxTabs={maxTabs}
                 tabTitle={tabs.find((tab) => tab.id === movePopup.tabId)?.title || 'New Tab'}
                 previewImage={movePopup.previewImage}
                 onMove={(workspaceId) => closeMoveTab(workspaceId)}

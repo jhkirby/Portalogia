@@ -16,8 +16,8 @@ import { gateBackgroundColor, type GateService } from '../windows/GateWindow';
 const RAISE_EVERY_MS = 400;
 
 /**
- * The password screen laid over every window of a running app: when it's locked after being idle (app login), and
- * after Forgot password from a Secrets tab or Settings, which leaves no password until a new one is set. Each window
+ * The password screen laid over every window of a running app: when it's locked (Lock, or idle), and, with no
+ * password yet (only when tests skip the first-start screen), to have one set. Each window
  * gets a view of the password screen (`setup.html`) over its whole content, above every tab; the tabs keep running
  * underneath but can't be seen, clicked or typed into, and the menu (every shortcut) is off until it's done.
  */

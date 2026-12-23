@@ -1,13 +1,14 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-18
+// Last Modified: 2026-12-21
 
 import type { ReactNode } from 'react';
-import { formatShortcut } from '../../lib/shortcuts';
+import { shortcutOf } from '../../lib/shortcuts';
 import { AutofillIcon, GlobeIcon, QrCodeIcon, ShieldIcon } from '../icons';
 import { NoteWidthControl } from '../NoteWidthControl';
 import { ZoomControl } from '../ZoomControl';
+import { useSettings } from '../../hooks/useSettings';
 
 interface TabActionsProps {
   /** Saves a QR code of the web page's address, asking where; `null` hides the button (not a web page, or home). */
@@ -79,6 +80,8 @@ export function TabActions({
   inStrip,
   afterAdBlock,
 }: TabActionsProps) {
+  // Settings → Layout → Toolbar buttons: the zoom can be hidden (a note's width stays).
+  const zoomHidden = useSettings().settings.layout.toolbarHidden.includes('zoom');
   return (
     <>
       {onSaveQrCode && (
@@ -88,7 +91,7 @@ export function TabActions({
           data-hop="pop"
           onClick={onSaveQrCode}
           aria-label="Create QR code for this page"
-          data-tooltip={`Create QR code for this page (${formatShortcut('Shift+Q')})`}
+          data-tooltip={`Create QR code for this page (${shortcutOf('qrCode')})`}
         >
           <QrCodeIcon />
         </button>
@@ -139,8 +142,8 @@ export function TabActions({
             adBlockGloballyOff
               ? 'Ad blocker is off (View menu)'
               : adBlockActive
-                ? `${adBlockBlockedCount} ${adBlockBlockedCount === 1 ? 'ad' : 'ads'} blocked (${formatShortcut('Shift+B')})`
-                : `Ads allowed on this site (${formatShortcut('Shift+B')})`
+                ? `${adBlockBlockedCount} ${adBlockBlockedCount === 1 ? 'ad' : 'ads'} blocked (${shortcutOf('adBlockSite')})`
+                : `Ads allowed on this site (${shortcutOf('adBlockSite')})`
           }
         >
           <ShieldIcon off={!adBlockActive} />
@@ -151,7 +154,7 @@ export function TabActions({
       {showZoom && (
         <>
           {noteWidth && <NoteWidthControl {...noteWidth} />}
-          <ZoomControl percent={zoomPercent} canZoom={canZoom} onZoomOut={onZoomOut} onZoomIn={onZoomIn} onSetZoom={onSetZoom} />
+          {!zoomHidden && <ZoomControl percent={zoomPercent} canZoom={canZoom} onZoomOut={onZoomOut} onZoomIn={onZoomIn} onSetZoom={onSetZoom} />}
           {inStrip && <span className="page-actions__divider" role="separator" aria-hidden="true" />}
         </>
       )}

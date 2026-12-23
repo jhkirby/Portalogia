@@ -8,7 +8,7 @@ interface SidebarIconProps {
   readonly open: boolean;
   /** Edge length in px — the workspace icons' size, so it lines up with them in the collapsed rail. */
   readonly size?: number;
-  /** Which side of the window the sidebar is on: its pane is drawn on that side (the Tools sidebar is on the right). */
+  /** Which side of the window the sidebar is on: its pane is drawn on that side (Settings → Layout can swap them). */
   readonly side?: 'left' | 'right';
 }
 

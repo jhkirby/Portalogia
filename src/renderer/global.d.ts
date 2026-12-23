@@ -6,7 +6,6 @@
 import type {
   PortalogiaAddressSuggestionsApi,
   PortalogiaApi,
-  PortalogiaColorPickerApi,
   PortalogiaExportMenuApi,
   PortalogiaFindApi,
   PortalogiaGateApi,
@@ -31,8 +30,6 @@ declare global {
     readonly portalogiaSuggestions: PortalogiaAddressSuggestionsApi;
     /** The bridge exposed by the tooltip overlay's own preload script (`src/preload/tooltip.ts`). Only present in `tooltip.html`'s page. */
     readonly portalogiaTooltip: PortalogiaTooltipApi;
-    /** The bridge exposed by the color picker overlay's own preload script (`src/preload/colorPicker.ts`). Only present in `color-picker.html`'s page. */
-    readonly portalogiaColorPicker: PortalogiaColorPickerApi;
     /** The bridge exposed by the export menu overlay's own preload script (`src/preload/exportMenu.ts`). Only present in `export-menu.html`'s page. */
     readonly portalogiaExportMenu: PortalogiaExportMenuApi;
     /** The bridge exposed by a PDF tab's own preload script (`src/preload/pdf.ts`). Only present in `pdf.html`'s page. */

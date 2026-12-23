@@ -4,7 +4,7 @@
 // Last Modified: 2026-12-12
 
 import { useEffect, useState } from 'react';
-import { formatShortcut } from '../../lib/shortcuts';
+import { shortcutOf } from '../../lib/shortcuts';
 import { OpenInNewWindowIcon } from '../icons';
 
 interface WindowControlsProps {
@@ -37,7 +37,7 @@ export function WindowControls({ canOpenNewWindow, onOpenNewWindow }: WindowCont
         className="window-controls__button hover-glow chrome-tooltip"
         onClick={() => window.portalogia.minimizeWindow()}
         aria-label="Minimize"
-        data-tooltip={`Minimize (${formatShortcut('Alt+M')})`}
+        data-tooltip={`Minimize (${shortcutOf('minimize')})`}
       >
         <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">
           <path d="M0 5H10" stroke="currentColor" strokeWidth="1" />
@@ -49,7 +49,7 @@ export function WindowControls({ canOpenNewWindow, onOpenNewWindow }: WindowCont
           className="window-controls__button hover-glow chrome-tooltip"
           onClick={onOpenNewWindow}
           aria-label="Open new window"
-          data-tooltip={`Open new window (${formatShortcut('Shift+O')})`}
+          data-tooltip={`Open new window (${shortcutOf('openNewWindow')})`}
         >
           <OpenInNewWindowIcon size={14} />
         </button>
@@ -59,7 +59,7 @@ export function WindowControls({ canOpenNewWindow, onOpenNewWindow }: WindowCont
         className="window-controls__button hover-glow chrome-tooltip"
         onClick={() => window.portalogia.toggleMaximizeWindow()}
         aria-label={isMaximized ? 'Restore' : 'Maximize'}
-        data-tooltip={`${isMaximized ? 'Restore' : 'Maximize'} (${formatShortcut('Alt+Enter')})`}
+        data-tooltip={`${isMaximized ? 'Restore' : 'Maximize'} (${shortcutOf('maximize')})`}
       >
         {isMaximized ? (
           <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">

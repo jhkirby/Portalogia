@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-12-11 */
+   Last Modified: 2026-12-21 */
 
 /* ── APP SHELL ────────────────────────────────────────────────────────── */
 
@@ -89,6 +89,69 @@ body {
   display: flex;
   flex: 1;
   min-height: 0;
+}
+
+/* Settings → Layout → Swap Sidebars: the workspaces on the right, the tools on the left. Main lays the pages out
+   to match (TabManager.areaLeftEdge). Each sidebar's dividing line goes with it, to the side facing the page. */
+.main-row--swapped {
+  flex-direction: row-reverse;
+}
+
+/* By width only: every side is already the line's colour, so nothing fades in from white. */
+.main-row--swapped .sidebar {
+  border-right-width: 0;
+  border-left-width: 1px;
+}
+
+.main-row--swapped .sidebar--hidden.sidebar--focus-mode {
+  border-left-color: transparent;
+}
+
+.main-row--swapped .tools-sidebar {
+  border-left-width: 0;
+  border-right-width: 1px;
+}
+
+.main-row--swapped .tools-sidebar--focus-mode {
+  border-right-color: transparent;
+}
+
+/* Swapped, each heading takes the other side's layout, so the show/hide buttons (whose icons stand for the window's
+   sides) stay where they were: the left sidebar's at its heading's right end, the right one's at its left end. */
+.main-row--swapped :is(.sidebar, .tools-sidebar) .sidebar__header {
+  flex-direction: row-reverse;
+}
+
+.main-row--swapped .sidebar .sidebar__title {
+  padding-left: 0;
+  padding-right: var(--size-spacing-sm);
+  text-align: right;
+  transition:
+    padding-right var(--size-sidebar-toggle-duration) cubic-bezier(0.33, 1, 0.68, 1),
+    opacity var(--size-sidebar-label-fade-in) ease-out var(--size-sidebar-label-fade-in-delay);
+}
+
+.main-row--swapped .sidebar--hidden .sidebar__title {
+  padding-right: 0;
+  transition:
+    padding-right var(--size-sidebar-toggle-duration) cubic-bezier(0.33, 1, 0.68, 1),
+    opacity var(--size-sidebar-label-fade-out) ease-in;
+}
+
+.main-row--swapped .tools-sidebar__header .sidebar__title {
+  padding-right: 0;
+  padding-left: var(--size-spacing-sm);
+  text-align: left;
+  transition:
+    padding-left var(--size-sidebar-toggle-duration) cubic-bezier(0.33, 1, 0.68, 1),
+    opacity var(--size-sidebar-label-fade-in) ease-out var(--size-sidebar-label-fade-in-delay);
+}
+
+.main-row--swapped .tools-sidebar--hidden .tools-sidebar__header .sidebar__title {
+  padding-left: 0;
+  transition:
+    padding-left var(--size-sidebar-toggle-duration) cubic-bezier(0.33, 1, 0.68, 1),
+    opacity var(--size-sidebar-label-fade-out) ease-in;
 }
 
 .tab-content {

@@ -20,6 +20,7 @@ import './tabEditableFocus';
 import './tabPan';
 import './tabStats';
 import './tabLoadBlur';
+import './tabPrivacy';
 import './tabHomeFluid';
 import './tabSecrets';
 import './tabSearch';

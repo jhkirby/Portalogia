@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import type { LoadBytes } from '@shared/tab-state';
 import { useFadingProgress, useFadingValue } from '../../hooks/useFadingProgress';
 import { formatByteCount } from '../../lib/formatBytes';
-import { formatShortcut } from '../../lib/shortcuts';
+import { shortcutOf } from '../../lib/shortcuts';
 import { CopyBarButton } from '../AddressBar/CopyBarButton';
 import { BookmarkStarIcon } from '../icons';
 
@@ -71,7 +71,7 @@ export function FileBar({
         disabled={!canBookmark}
         aria-pressed={isBookmarked}
         aria-label={starLabel}
-        data-tooltip={`${starLabel} (${formatShortcut('B')})`}
+        data-tooltip={`${starLabel} (${shortcutOf('bookmarkPage')})`}
       >
         <BookmarkStarIcon filled={isBookmarked} size={14} />
       </button>

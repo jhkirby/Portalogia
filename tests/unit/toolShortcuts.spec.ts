@@ -1,15 +1,46 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-23
 
 import { test, expect } from '@playwright/test';
 import {
-  isToolShortcut,
-  pointerModeShortcut,
-  tabNumberIndex,
-  type PhysicalKeyChord,
-} from '../../src/main/browser/toolShortcuts';
+  chordOfInput,
+  commandForChord,
+  effectiveBindings,
+  type ChordInput,
+  type CommandScope,
+} from '../../src/shared/keybindings';
+
+type PhysicalKeyChord = ChordInput;
+
+// The default keys (`@shared/keybindings`), which main matches key presses by (`KeyBindings`).
+const DEFAULTS = effectiveBindings({});
+
+/** The command a key press runs with the default keys, where it's pressed. */
+function commandOf(input: ChordInput, scopes: readonly CommandScope[]): string | null {
+  const chord = chordOfInput(input);
+  return chord === null ? null : commandForChord(DEFAULTS, chord, scopes);
+}
+
+const TOOLS = ['laserPointer', 'pen', 'highlighter', 'comments', 'textBox', 'crop', 'elementSelector', 'revertAnnotations'];
+
+/** Whether a key press is one of the toolbar tools' (Pan and Select aside). */
+function isToolShortcut(input: ChordInput): boolean {
+  return TOOLS.includes(commandOf(input, ['app']) ?? '');
+}
+
+/** Pan or Select, for Alt+1 and Alt+2. */
+function pointerModeShortcut(input: ChordInput): 'pan' | 'select' | null {
+  const command = commandOf(input, ['app']);
+  return command === 'panTool' ? 'pan' : command === 'selectTool' ? 'select' : null;
+}
+
+/** Which tab (from 0) a number key picks, in the chrome. */
+function tabNumberIndex(input: ChordInput): number | null {
+  const command = commandOf(input, ['chrome']);
+  return command?.startsWith('goToTab') ? Number(command.slice('goToTab'.length)) - 1 : null;
+}
 
 /** A key with the modifiers named in `held` down, the way Electron's `before-input-event` reports it. */
 function chord(key: string, code: string, ...held: ('control' | 'meta' | 'alt' | 'shift')[]): PhysicalKeyChord {

@@ -26,7 +26,7 @@ const TRAIL_MAX_WIDTH_PX = 9;
 
 /**
  * Reads the app's current accent color and keeps it live, for the canvas
- * below to draw the dot/streak in — the read-only half of `useAccentColor`
+ * below to draw the dot/streak in — the read-only half of `useThemeColors`
  * (this overlay never edits it), same mechanism `watchAccentColor` uses for
  * every other overlay page, just kept as `RGB` numbers here instead of a
  * `--color-accent-rgb` CSS custom property, since a `<canvas>` fillStyle

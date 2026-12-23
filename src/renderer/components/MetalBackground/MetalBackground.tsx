@@ -1,11 +1,25 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-24
+// Last Modified: 2026-12-21
 
 import { useEffect, useRef } from 'react';
+import { BUILTIN_DARK, BUILTIN_LIGHT, type RGB } from '@shared/color';
 import { THEME_FADE_MS } from '@shared/constants';
 import { MetalFluid } from '../../lib/metalFluid';
+
+/** An `r, g, b` custom property's colour, or `fallback` when it's unset or doesn't read. */
+function rgbOf(value: string, fallback: RGB): RGB {
+  const parts = value.split(',').map((part) => Number(part.trim()));
+  const [r, g, b] = parts;
+  return parts.length === 3 &&
+    parts.every((part) => Number.isFinite(part)) &&
+    r !== undefined &&
+    g !== undefined &&
+    b !== undefined
+    ? { r, g, b }
+    : fallback;
+}
 
 /** Whether the chrome's theme (`<html data-theme>`, see `useTheme`) is dark now. */
 function isDark(): boolean {
@@ -24,9 +38,13 @@ function isDark(): boolean {
  * metal turns to the new theme's under the cover, and the cover fades away
  * again (as long again) to show it flowing on.
  */
-export function MetalBackground() {
+export function MetalBackground({ speed = 1 }: { readonly speed?: number }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const coverRef = useRef<HTMLDivElement>(null);
+  const fluidRef = useRef<MetalFluid | null>(null);
+  useEffect(() => {
+    fluidRef.current?.setSpeed(speed);
+  }, [speed]);
   useEffect(() => {
     const canvas = canvasRef.current;
     const cover = coverRef.current;
@@ -35,9 +53,27 @@ export function MetalBackground() {
     }
     let dark = isDark();
     const fluid = new MetalFluid(canvas, dark);
+    fluidRef.current = fluid;
+    // The theme's backgrounds, as the chrome puts them on <html> (`applyThemeColors`), even while one is being
+    // dragged in Settings: the metal takes them at once.
+    let backgrounds = '';
+    const followBackgrounds = (): void => {
+      const style = document.documentElement.style;
+      const next = `${style.getPropertyValue('--theme-light-rgb')}|${style.getPropertyValue('--theme-dark-rgb')}`;
+      if (next === backgrounds) {
+        return;
+      }
+      backgrounds = next;
+      fluid.setBackgrounds(
+        rgbOf(style.getPropertyValue('--theme-light-rgb'), BUILTIN_LIGHT),
+        rgbOf(style.getPropertyValue('--theme-dark-rgb'), BUILTIN_DARK),
+      );
+    };
+    followBackgrounds();
     let timer = 0;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const observer = new MutationObserver(() => {
+      followBackgrounds();
       const next = isDark();
       if (next === dark) {
         return;
@@ -57,11 +93,12 @@ export function MetalBackground() {
         cover.style.opacity = '0';
       }, THEME_FADE_MS);
     });
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] });
     return () => {
       observer.disconnect();
       window.clearTimeout(timer);
       fluid.stop();
+      fluidRef.current = null;
     };
   }, []);
   return (

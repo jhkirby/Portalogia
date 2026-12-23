@@ -21,7 +21,7 @@ const MISMATCH = "The passwords didn't match. Start again.";
  * - **setup**: one box used twice: *Set Password*, then *Retype Password*. Two that don't match shake the box and go
  *   back to the first step; the first entry is only held until it's compared.
  * - **login** (app login at start) and **lock** (an idle app's cover): one *Enter Password* box. There is no
- *   Forgot password here: a Secrets tab's unlock box keeps that one.
+ *   Forgot password, here or anywhere: a forgotten password is recovered from by deleting `secrets.json` (settings.md).
  *
  * Main does what each step asks, and checks the rules again; once it's done, it closes this window (or removes the
  * cover) itself.

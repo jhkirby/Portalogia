@@ -15,10 +15,10 @@ import {
 } from 'react';
 import type { BookmarkState, TabState } from '@shared/tab-state';
 import { pageLabel } from '../../lib/pageLabel';
-import { MAX_TABS_PER_WORKSPACE } from '@shared/constants';
+import { useSettings } from '../../hooks/useSettings';
 import { previewTabOrder } from '../../lib/previewTabOrder';
 import { tabDropTargetAt } from '../../lib/tabDropTarget';
-import { formatShortcut } from '../../lib/shortcuts';
+import { shortcutOf } from '../../lib/shortcuts';
 import { BookmarksIcon, GlobeIcon, HistoryIcon, LockIcon } from '../icons';
 import { SHIMMER_PERIOD_MS, useShimmerTick } from '../../hooks/useShimmerTick';
 import { useTabTransitions } from './useTabTransitions';
@@ -114,6 +114,8 @@ export function TabBar({
   pairTabIds,
   splitTabIds,
 }: TabBarProps) {
+  // Settings → Layout: the "+" button goes once the workspace holds as many tabs as it may.
+  const maxTabs = useSettings().settings.layout.maxTabsPerWorkspace;
   const [draggedId, setDraggedId] = useState<string | null>(null);
   /**
    * The order a drag was dropped in, drawn until main's reordered tabs arrive (`handleDrop`). Dropped as soon as the
@@ -477,7 +479,7 @@ export function TabBar({
       ))}
       {/* At the per-workspace limit the "+" goes away entirely (main enforces it too) and returns once a tab closes. It
           opens the menu of what a new tab can be (`NewTabMenu`). */}
-      {tabs.length < MAX_TABS_PER_WORKSPACE && <NewTabMenu style={{ order: slotOrder(displayIds.length + 2) }} />}
+      {tabs.length < maxTabs && <NewTabMenu style={{ order: slotOrder(displayIds.length + 2) }} />}
     </div>
   );
 }
@@ -626,7 +628,7 @@ function Tab({
         className="tab-bar__close hover-glow chrome-tooltip"
         aria-label={`Close ${tab.title || 'tab'}`}
         onClick={handleClose}
-        data-tooltip={isActive ? `Close tab (${formatShortcut('W')})` : 'Close tab'}
+        data-tooltip={isActive ? `Close tab (${shortcutOf('closeTab')})` : 'Close tab'}
       >
         ×
       </button>

@@ -16,7 +16,7 @@ import { useRecentSearches } from '../../hooks/useRecentSearches';
 import { pageLabel } from '../../lib/pageLabel';
 import { rankSuggestions } from '../../lib/suggestionRanking';
 import { showKeyboardTooltip } from '../../lib/chromeTooltips';
-import { formatShortcut } from '../../lib/shortcuts';
+import { shortcutOf } from '../../lib/shortcuts';
 import { AddressModeIcon, BookmarkStarIcon, NotSecureIcon, ReloadIcon } from '../icons';
 import { useSettings } from '../../hooks/useSettings';
 import { CopyBarButton } from './CopyBarButton';
@@ -446,8 +446,8 @@ export function AddressBar({
   const modeTooltip = searchesExhausted
     ? `Search quota used up.${searchesResetAt ? ` Resets ${shortDate(searchesResetAt)}.` : ''} Searches go to Google until then.`
     : addressMode === 'search'
-      ? `Search mode (${formatShortcut('Shift+L')} for URLs only)`
-      : `URL mode: type an address (${formatShortcut('Shift+L')} to search)`;
+      ? `Search mode (${shortcutOf('toggleAddressMode')} for URLs only)`
+      : `URL mode: type an address (${shortcutOf('toggleAddressMode')} to search)`;
   // A plain http: page is marked as Settings → Security says (SEC-015): an open padlock in the bubble, "Not secure" in
   // it, or no bubble at all, so the full address shows.
   const httpMarking = /^http:/i.test(url) ? settings.security.httpMarking : null;
@@ -487,7 +487,7 @@ export function AddressBar({
         disabled={!canBookmark}
         aria-pressed={isBookmarked}
         aria-label={isBookmarked ? 'Remove bookmark' : 'Bookmark this page'}
-        data-tooltip={`${isBookmarked ? 'Remove bookmark' : 'Bookmark this page'} (${formatShortcut('B')})`}
+        data-tooltip={`${isBookmarked ? 'Remove bookmark' : 'Bookmark this page'} (${shortcutOf('bookmarkPage')})`}
       >
         <BookmarkStarIcon filled={isBookmarked} size={14} />
       </button>
@@ -579,7 +579,7 @@ export function AddressBar({
           onMouseDown={(event) => event.preventDefault()}
           onClick={onReloadOrStop}
           aria-label="Reload"
-          data-tooltip={`Reload (${formatShortcut('R')})`}
+          data-tooltip={`Reload (${shortcutOf('reload')})`}
         >
           <ReloadIcon size={14} />
         </button>
@@ -589,7 +589,7 @@ export function AddressBar({
       {/* After Enter on text that isn't an address in URL mode: how to search it instead. */}
       {showNotUrlHint && (
         <span className="address-bar__hint" role="status">
-          Not a URL. Press {formatShortcut('Shift+L')} to search
+          Not a URL. Press {shortcutOf('toggleAddressMode')} to search
         </span>
       )}
       {/* The URL/Search toggle, at the bar's very end and always shown on a web tab (unlike Reload). */}

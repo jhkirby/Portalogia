@@ -1,0 +1,151 @@
+/* Project: Portalogia
+   Owner: Joshua H. Kirby
+   Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
+   Last Modified: 2026-12-23 */
+
+/* ── Settings → Color ────────────────────────────────────────────────── */
+
+/* The themes as tiles: each a small toolbar in its own colours (`ThemePreview`), with its name under it. */
+.theme-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: var(--size-spacing-md);
+  padding: var(--size-spacing-sm) 0;
+}
+
+.theme-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--size-spacing-xs);
+  padding: var(--size-spacing-xs);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--size-radius-sm);
+  color: var(--color-tab-text-active);
+  cursor: pointer;
+}
+
+/* The theme being edited: outlined in the accent. */
+.theme-tile--editing {
+  border-color: var(--color-accent-text);
+  box-shadow: var(--shadow-focus-glow);
+}
+
+.theme-tile__name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-spacing-xs);
+  min-width: 0;
+  font-size: var(--size-font-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The theme in use. */
+.theme-tile__in-use {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--size-radius-pill);
+  background: var(--color-selection-bg);
+  font-size: 11px;
+  color: var(--color-accent-text);
+}
+
+.theme-tile--new .theme-tile__plus {
+  display: grid;
+  place-items: center;
+  height: 72px;
+  border: 1px dashed var(--color-address-border);
+  border-radius: var(--size-radius-sm);
+  font-size: 28px;
+  font-weight: 300;
+  color: var(--color-tab-text);
+}
+
+/* A theme in small: two tabs over a toolbar with an address box, in its background, and a strip of its primary along
+   the bottom (where the app's accent shows most: a focused frame). The colours come in as custom properties. */
+.theme-preview {
+  display: flex;
+  flex-direction: column;
+  height: 72px;
+  overflow: hidden;
+  background: var(--preview-bg);
+  border: 1px solid color-mix(in srgb, var(--preview-bg), var(--preview-text) 18%);
+  border-radius: var(--size-radius-sm);
+}
+
+.theme-preview__tabs {
+  display: flex;
+  gap: 3px;
+  padding: 6px 6px 0;
+}
+
+.theme-preview__tab {
+  width: 38%;
+  height: 14px;
+  background: var(--preview-tab);
+  border-radius: 4px 4px 0 0;
+}
+
+.theme-preview__tab--off {
+  width: 26%;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--preview-bg), var(--preview-text) 15%);
+  border-bottom: none;
+}
+
+.theme-preview__toolbar {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  padding: 0 6px;
+  background: var(--preview-tab);
+}
+
+.theme-preview__address {
+  width: 100%;
+  height: 10px;
+  border: 1px solid var(--preview-primary);
+  border-radius: var(--size-radius-pill);
+}
+
+.theme-preview__strip {
+  height: 6px;
+  background: var(--preview-primary);
+}
+
+/* A colour of the theme: a chip of it with its hex, which opens the wheel and fields under the row. */
+.theme-swatch__chip {
+  display: flex;
+  align-items: center;
+  gap: var(--size-spacing-sm);
+  height: 30px;
+  padding: 0 var(--size-spacing-sm) 0 4px;
+  background: var(--color-address-bg);
+  border: 1px solid var(--color-address-border);
+  border-radius: var(--size-radius-sm);
+  color: var(--color-tab-text-active);
+  cursor: pointer;
+}
+
+.theme-swatch__color {
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--color-chrome-border);
+  border-radius: 4px;
+}
+
+.theme-swatch__hex {
+  font-size: var(--size-font-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.theme-swatch__editor {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--size-spacing-lg);
+  padding: var(--size-spacing-sm) 0 var(--size-spacing-md);
+}

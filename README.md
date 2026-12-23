@@ -181,10 +181,27 @@ in page, ad blocking, a PDF viewer, Markdown notes, a terminal, and
 annotation tools that work across all of them. The full list, and which
 features have tests, is in [docs/features.md](docs/features.md).
 
-Not yet implemented: downloads, a settings page, a way to start split view
-from the interface, a permission-request prompt (all site permission
+Not yet implemented: a permission-request prompt (all site permission
 requests except full-screen are denied for now), code signing, and
 installers for macOS and Linux.
+
+## Settings and the app password
+
+The wheel at the end of the toolbar opens **Settings**, a popup with six
+categories: General, Security, Privacy, Color, Layout and Keybindings. Every
+change applies at once and is saved in `settings.json` in the profile folder;
+General can export the settings to a file and import them again. The plan
+they were built from is [settings.md](settings.md), and
+[SETTINGS_CHECKLIST.md](SETTINGS_CHECKLIST.md) records what was built.
+
+On first start Portalogia shows only a password screen: the app password must
+be set (typed twice) before any tab, toolbar, menu or shortcut is available.
+The password seals the Secrets tab's secrets, and Security can also ask for it
+at every start and lock the app when idle. There is no "Forgot password" and
+no recovery: deleting `secrets.json` from the profile folder
+(`%APPDATA%\Portalogia`) while the app is closed erases the password **and
+every secret**, and the next start asks for a new password. Bookmarks, history
+and settings are kept.
 
 ## Testing
 

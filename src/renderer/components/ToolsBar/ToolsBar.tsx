@@ -7,7 +7,7 @@ import { Fragment, useRef, type ReactNode } from 'react';
 import type { PointerMode } from '@shared/tab-state';
 import { useClickRipples } from '../../hooks/useClickRipples';
 import { usePointerGlow } from '../../hooks/usePointerGlow';
-import { formatAltShortcut, formatShortcut } from '../../lib/shortcuts';
+import { shortcutOf } from '../../lib/shortcuts';
 import {
   CommentIcon,
   CropIcon,
@@ -23,6 +23,7 @@ import {
   TextSelectIcon,
 } from '../icons';
 import { Mist } from '../Mist';
+import { useSettings } from '../../hooks/useSettings';
 import { useExportMenu } from '../ExportMenu';
 
 interface ToolsBarProps {
@@ -186,6 +187,8 @@ interface Tool {
  */
 export function ToolsBar(props: ToolsBarProps) {
   const { visible, focusMode, absent, onToggleVisible } = props;
+  // The button's icon stands for the window's side, not for these tools: swapped to the left, it's the left side's.
+  const side = useSettings().settings.layout.sidebarsSwapped ? 'left' : 'right';
   // Gone entirely, rail and all: in Focus Mode, or for a tab with no tools.
   const gone = focusMode || absent;
   const sidebarRef = useRef<HTMLElement>(null);
@@ -256,7 +259,7 @@ export function ToolsBar(props: ToolsBarProps) {
               aria-expanded={visible}
               data-tooltip={visible ? 'Hide tools' : 'Show tools'}
             >
-              <SidebarIcon open={visible} side="right" />
+              <SidebarIcon open={visible} side={side} />
             </button>
           )}
           <span className="sidebar__title">Tools</span>
@@ -408,7 +411,7 @@ function toolsFor(props: ToolsBarProps): readonly Tool[] {
         icon: <HandIcon />,
         pressed: !anyToolActive && pointerMode === 'pan',
         disabled: pointerModesLocked,
-        tooltip: `Pan: drag to move the document (${formatAltShortcut('1')})`,
+        tooltip: `Pan: drag to move the document (${shortcutOf('panTool')})`,
         onClick: () => props.onSetPointerMode('pan'),
       },
       {
@@ -418,7 +421,7 @@ function toolsFor(props: ToolsBarProps): readonly Tool[] {
         icon: <TextSelectIcon />,
         pressed: !anyToolActive && pointerMode === 'select',
         disabled: pointerModesLocked,
-        tooltip: `Select: drag to select text; links can be clicked (${formatAltShortcut('2')})`,
+        tooltip: `Select: drag to select text; links can be clicked (${shortcutOf('selectTool')})`,
         onClick: () => props.onSetPointerMode('select'),
       },
     );
@@ -431,7 +434,7 @@ function toolsFor(props: ToolsBarProps): readonly Tool[] {
       icon: <LaserPointerIcon />,
       pressed: laserPointerActive,
       disabled: !canPoint,
-      tooltip: `${toggle(laserPointerActive, 'laser pointer')} (${formatShortcut('I')})`,
+      tooltip: `${toggle(laserPointerActive, 'laser pointer')} (${shortcutOf('laserPointer')})`,
       onClick: props.onToggleLaserPointer,
     });
   }
@@ -443,7 +446,7 @@ function toolsFor(props: ToolsBarProps): readonly Tool[] {
       icon: <PenIcon />,
       pressed: penActive,
       disabled: marking,
-      tooltip: `${toggle(penActive, 'pen')} (${formatShortcut('P')})`,
+      tooltip: `${toggle(penActive, 'pen')} (${shortcutOf('pen')})`,
       onClick: props.onTogglePen,
     });
   }
@@ -455,7 +458,7 @@ function toolsFor(props: ToolsBarProps): readonly Tool[] {
       icon: <HighlighterIcon />,
       pressed: highlighterActive,
       disabled: !canPoint || annotationToolsLocked,
-      tooltip: `${toggle(highlighterActive, 'highlighter')} (${formatShortcut('J')})`,
+      tooltip: `${toggle(highlighterActive, 'highlighter')} (${shortcutOf('highlighter')})`,
       onClick: props.onToggleHighlighter,
     });
   }
@@ -467,7 +470,7 @@ function toolsFor(props: ToolsBarProps): readonly Tool[] {
       icon: <CommentIcon />,
       pressed: commentToolActive,
       disabled: marking,
-      tooltip: `${toggle(commentToolActive, 'comments')} (${formatShortcut('M')})`,
+      tooltip: `${toggle(commentToolActive, 'comments')} (${shortcutOf('comments')})`,
       onClick: props.onToggleCommentTool,
     });
   }
@@ -479,7 +482,7 @@ function toolsFor(props: ToolsBarProps): readonly Tool[] {
       icon: <TextBoxIcon />,
       pressed: textToolActive,
       disabled: marking,
-      tooltip: `${toggle(textToolActive, 'text box')} (${formatShortcut('E')})`,
+      tooltip: `${toggle(textToolActive, 'text box')} (${shortcutOf('textBox')})`,
       onClick: props.onToggleTextTool,
     });
   }
@@ -491,7 +494,7 @@ function toolsFor(props: ToolsBarProps): readonly Tool[] {
       icon: <ElementSelectorIcon />,
       pressed: elementSelectorActive,
       disabled: marking,
-      tooltip: `${toggle(elementSelectorActive, 'Element Selector')}: pick an element on the page (${formatShortcut('Shift+Y')})`,
+      tooltip: `${toggle(elementSelectorActive, 'Element Selector')}: pick an element on the page (${shortcutOf('elementSelector')})`,
       onClick: props.onToggleElementSelector,
     });
   }
@@ -503,7 +506,7 @@ function toolsFor(props: ToolsBarProps): readonly Tool[] {
       icon: <CropIcon />,
       pressed: cropActive,
       disabled: annotationToolsLocked,
-      tooltip: `${toggle(cropActive, 'crop')} (${formatShortcut('Shift+X')})`,
+      tooltip: `${toggle(cropActive, 'crop')} (${shortcutOf('crop')})`,
       onClick: props.onToggleCrop,
     });
   }
@@ -516,7 +519,7 @@ function toolsFor(props: ToolsBarProps): readonly Tool[] {
       pressed: null,
       // Only with something to take off the page.
       disabled: marking || !props.canRevert,
-      tooltip: `Revert annotations (${formatShortcut('Shift+R')})`,
+      tooltip: `Revert annotations (${shortcutOf('revertAnnotations')})`,
       onClick: props.onRevertPage,
     });
   }

@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-12-12 */
+   Last Modified: 2026-12-21 */
 
 /* ── SIDEBAR ──────────────────────────────────────────────────────────── */
 /* Rail on the left edge of the window, beneath the top bar (see app.css's
@@ -25,7 +25,10 @@
   box-sizing: border-box;
 
   background: var(--color-chrome-bg);
-  border-right: 1px solid var(--color-chrome-border);
+  /* Every side in the line's colour, only the right one drawn: swapping the sidebars (app.css) moves the line by
+     width alone, so the colour transition below never fades a new edge in from the text colour (a white flash). */
+  border: 0 solid var(--color-chrome-border);
+  border-right-width: 1px;
 
   /* Ctrl+L (TabManager.toggleSidebar) toggles `.sidebar--hidden`, driving
      this same slide; the main process animates the native tab content's

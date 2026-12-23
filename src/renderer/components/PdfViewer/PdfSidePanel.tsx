@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { MarkdownBacklink } from '@shared/ipc-contract';
 import { findSectionProblems, sortSections, type PdfSection } from '@shared/pdf/sections';
 import { PencilIcon } from '../icons';
-import { formatShortcut } from '../../lib/shortcuts';
+import { shortcutOf } from '../../lib/shortcuts';
 import { CornerButton, SidePanel, type SidePanelTab } from '../SidePanel';
 import type { PdfOutboundLink } from './readPdfStructure';
 
@@ -19,9 +19,6 @@ const PANEL_TABS: readonly SidePanelTab<PanelTab>[] = [
   { tab: 'backlinks', label: 'Backlinks' },
   { tab: 'outbound', label: 'Outbound' },
 ];
-
-/** The sections' edit shortcut, after Ctrl (the menu's `CmdOrCtrl+Alt+E`, see `buildMenu.ts`). */
-const EDIT_SECTIONS_KEYS = 'Alt+E';
 
 /** The longest section name that can be typed (the store's cap, see `ipc-schemas.ts`). */
 const MAX_TITLE_CHARS = 500;
@@ -304,7 +301,7 @@ export function PdfSidePanel({
         <CornerButton
           className="side-panel-toggle--edit"
           label={editing ? 'Finish editing sections' : 'Edit section names and pages'}
-          shortcut={formatShortcut(EDIT_SECTIONS_KEYS)}
+          shortcut={shortcutOf('editPdfSections')}
           pressed={editing}
           onClick={toggleEditing}
         >

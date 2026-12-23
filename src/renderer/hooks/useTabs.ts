@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-17
+// Last Modified: 2026-12-21
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_WORKSPACE_ID, ZOOM_PERCENT_DEFAULT } from '@shared/constants';
@@ -93,12 +93,17 @@ export function useTabs() {
       }
     });
 
-    return window.portalogia.onStateChanged((next) => {
+    const unsubscribe = window.portalogia.onStateChanged((next) => {
       if (!cancelled) {
         setState(next);
         endStatePending();
       }
     });
+    // A first answer that arrives after unmount is dropped too, not only later pushes.
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
 
   const activeTab = useMemo(

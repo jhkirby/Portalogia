@@ -84,21 +84,26 @@ test.describe('settings popup', () => {
     await window.keyboard.press('Escape');
   });
 
-  test('search lists matching rows from every category, and Enter opens the first', async ({ window }) => {
+  test('search matches only the rows\' own labels, and Enter opens the first', async ({ window }) => {
     await window.getByRole('button', { name: 'Settings', exact: true }).click();
     const popup = window.getByRole('dialog', { name: 'Settings' });
     const search = popup.getByRole('searchbox', { name: 'Search settings' });
     await expect(search).toBeFocused();
     await search.fill('zoom');
     const results = popup.getByRole('list', { name: 'Matching settings' }).getByRole('button');
-    await expect(results).toHaveText([/Toolbar buttons\s*Layout/, /Keyboard shortcuts\s*Keybindings/]);
+    // Actual Size is a zoom command, but its label doesn't say so; nor does Layout's toolbar row, which has a zoom button.
+    await expect(results).toHaveText([
+      /Zoom In\s*Keybindings/,
+      /Zoom Out\s*Keybindings/,
+      /Focus Zoom\s*Keybindings/,
+    ]);
     await search.fill('nothing-matches-this');
     await expect(popup.getByText('No setting matches')).toBeVisible();
     await search.fill('zoom');
     await search.press('Enter');
     await expect(search).toHaveValue('');
-    await expect(popup.getByRole('tabpanel', { name: 'Layout' })).toBeVisible();
-    await expect(popup.getByRole('tab', { name: 'Layout' })).toHaveAttribute('aria-selected', 'true');
+    await expect(popup.getByRole('tabpanel', { name: 'Keybindings' })).toBeVisible();
+    await expect(popup.getByRole('tab', { name: 'Keybindings' })).toHaveAttribute('aria-selected', 'true');
     await popup.getByRole('tab', { name: 'General' }).click();
     await window.keyboard.press('Escape');
   });

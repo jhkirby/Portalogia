@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-10-29 */
+   Last Modified: 2026-12-21 */
 
 /* ── TOOLTIP ──────────────────────────────────────────────────────────── */
 
@@ -9,7 +9,11 @@
    every tooltip is drawn by `TooltipOverlay`, a native view above everything in the window (the tab's own page
    included), placed by `installChromeTooltips` so it always stays inside the window — see there. A self-drawn tooltip
    rather than the native `title`, which Electron shows late and unreliably over this custom chrome, and never on a
-   `:disabled` button. */
-.chrome-tooltip {
+   `:disabled` button.
+
+   `:where()` takes this rule's specificity to zero, so a button positioned itself (the address bar's Reload and
+   Copy are `absolute`) keeps its own `position` whichever order the stylesheets load in: the production build
+   moves this shared file after the pages' own CSS. */
+:where(.chrome-tooltip) {
   position: relative;
 }

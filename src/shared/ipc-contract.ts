@@ -342,9 +342,6 @@ export const IpcChannel = {
   AddressSuggestionsSync: 'address-suggestions:sync',
   AddressSuggestionsSelect: 'address-suggestions:select',
   TooltipSync: 'tooltip:sync',
-  ColorPickerSync: 'color-picker:sync',
-  ColorPickerColorChanged: 'color-picker:color-changed',
-  ColorPickerCloseRequested: 'color-picker:close-requested',
   ExportMenuSync: 'export-menu:sync',
   ExportMenuSelect: 'export-menu:select',
   /** Chrome → main: the tab row's "+" menu opened, moved or closed (drawn by a second menu overlay). */
@@ -518,6 +515,23 @@ export const IpcChannel = {
   /** General → Export settings / Import settings: through the system's file dialogs. */
   SettingsExport: 'settings:export',
   SettingsImport: 'settings:import',
+  /** Keybindings: the user's keys alone, to a file and back. */
+  SettingsKeysExport: 'settings:keys-export',
+  SettingsKeysImport: 'settings:keys-import',
+  /** Keybindings: a key is being recorded, so the menu and main's own key handling stand aside until it's done. */
+  SettingsKeyRecording: 'settings:key-recording',
+  /** Privacy: the ad block lists' pin and last refresh, and the sites' granted permissions. */
+  SettingsPrivacyInfo: 'settings:privacy-info',
+  /** Privacy → Ad blocker → Refresh Now. */
+  SettingsAdBlockRefresh: 'settings:adblock-refresh',
+  /** Privacy → Weather: places matching what was typed (Open-Meteo geocoding). */
+  SettingsFindCity: 'settings:find-city',
+  /** Privacy → Clear browsing data. */
+  SettingsClearData: 'settings:clear-data',
+  /** Privacy → Site permissions → Revoke. */
+  SettingsRevokePermission: 'settings:revoke-permission',
+  /** A web tab's preload → main, synchronously: whether to show `navigator.globalPrivacyControl` (`tabPrivacy.ts`). */
+  TabGlobalPrivacyControl: 'tab:global-privacy-control',
   /** Main → every chrome window and overlay: the settings changed. */
   SettingsChanged: 'settings:changed',
 } as const;
@@ -539,6 +553,43 @@ export interface AboutInfo {
   /** Whether build.ps1 signed it. */
   readonly signed: boolean;
   readonly packaged: boolean;
+}
+
+/** A permission a site was given, for Privacy → Site permissions. */
+export interface SitePermission {
+  readonly origin: string;
+  /** `fullscreen` or `clipboard-sanitized-write`. */
+  readonly permission: string;
+  /** When it was last granted (ms since the epoch). */
+  readonly grantedAt: number;
+}
+
+/** What Privacy shows that isn't a setting. */
+export interface PrivacyInfo {
+  /** The commit of the filter lists the app ships, and the day it was pinned; `null` if unknown. */
+  readonly listsCommit: string | null;
+  readonly listsPinned: string | null;
+  /** When the lists were last refreshed on this computer (ms since the epoch), or `null` if never. */
+  readonly listsRefreshedAt: number | null;
+  readonly permissions: readonly SitePermission[];
+}
+
+/** One place a typed city name matched. */
+export interface CityMatch {
+  /** "Lafayette, Indiana, United States". */
+  readonly name: string;
+  readonly latitude: number;
+  readonly longitude: number;
+}
+
+/** What Privacy → Clear browsing data clears. */
+export interface ClearDataRequest {
+  readonly history: boolean;
+  readonly cookies: boolean;
+  readonly cache: boolean;
+  readonly searches: boolean;
+  /** For history and recent searches; cookies, site data and the cache are cleared in full. */
+  readonly range: HistoryClearRange;
 }
 
 export type IpcResult<T> =
@@ -678,8 +729,16 @@ export interface BluetoothStatus {
 
 /** The outside temperature where the computer is, for the titlebar. */
 export interface WeatherState {
-  /** Whole degrees Fahrenheit, or `null` until it has been fetched once. */
+  /** The first place's temperature in whole degrees Fahrenheit, or `null` until it has been fetched once. */
   readonly temperatureF: number | null;
+  /** Every place's: one per city in Privacy → Weather, or one (no name) for where the computer is. */
+  readonly readings: readonly WeatherReading[];
+}
+
+export interface WeatherReading {
+  /** The city's name, or `null` for the computer's own location. */
+  readonly place: string | null;
+  readonly temperatureF: number;
 }
 
 /** One bookmark match shown as a row in the address bar's suggestions dropdown. */
@@ -726,22 +785,6 @@ export interface TooltipSyncPayload {
   readonly visible: boolean;
   readonly text: string;
   readonly rect: { readonly top: number; readonly left: number; readonly width: number; readonly height: number } | null;
-}
-
-/**
- * What `ColorPicker` pushes to its dedicated overlay `WebContentsView`
- * every time its own state changes — see `syncColorPicker` and
- * `ColorPickerOverlay`. `rect` is `null` whenever `open` is `false`, same
- * relationship `AddressSuggestionsSyncPayload.rect` has with `open`.
- * Unlike that payload, there's no `width`/`height` here: the panel's size
- * never varies (`COLOR_PICKER_PANEL_WIDTH_PX`/`COLOR_PICKER_PANEL_HEIGHT_PX`
- * in `@shared/constants`), only its position does.
- */
-export interface ColorPickerSyncPayload {
-  readonly open: boolean;
-  readonly rect: { readonly top: number; readonly left: number } | null;
-  readonly accent: RGB;
-  readonly recentColors: readonly RGB[];
 }
 
 /** What a row in the export dropdown does: save the page as a PDF, save its HTML/CSS/JS files ("Webfiles"), or (Markdown tabs) save the note as `.md` or `.txt`. */
@@ -811,21 +854,6 @@ export interface ExportMenuSyncPayload {
   readonly trace?: boolean;
   /** The right-click menu's rows, in order (`kind: 'page'` only). */
   readonly pageRows?: readonly PageMenuRow[];
-}
-
-/**
- * Reported back from the color picker's own overlay page on every drag
- * pixel, keystroke, or swatch click — see `ColorPickerOverlay`'s own doc
- * comment for why it's the overlay, not the chrome, that owns the actual
- * square/ring/fields interaction. `commit` mirrors the same "settle
- * point" `ColorPicker` used to decide for itself before this became an
- * overlay: `true` at a pointerup, a field blur/Enter, or a swatch click —
- * the chrome only files a color into the recents list on those, not on
- * every intermediate value a drag or a keystroke passes through.
- */
-export interface ColorPickerColorChangedPayload {
-  readonly rgb: RGB;
-  readonly commit: boolean;
 }
 
 /**
@@ -1068,22 +1096,8 @@ export interface PortalogiaApi {
    */
   syncTooltip(payload: TooltipSyncPayload): void;
 
-  /**
-   * Pushes `ColorPicker`'s latest open/closed state, position, current
-   * accent, and recent-colors list to its dedicated overlay
-   * `WebContentsView` (see `ColorPickerOverlay`). Fire-and-forget, same as
-   * `syncAddressSuggestions` — and for the same reason: the active tab's
-   * own view is never touched by this, so the page stays fully live and
-   * interactive underneath the dropdown instead of freezing the way
-   * `BookmarkPopup` (a real modal) makes it.
-   */
-  syncColorPicker(payload: ColorPickerSyncPayload): void;
-  /** Subscribes to a new color the picker's overlay reports — every drag pixel and keystroke, not just a final choice (see `ColorPickerColorChangedPayload.commit`). */
-  onColorPickerColorChanged(listener: (payload: ColorPickerColorChangedPayload) => void): () => void;
-  /** Subscribes to the overlay's own Escape-key handler asking to close — needed because a chrome-side `keydown` listener never sees a keystroke typed while focus is inside the overlay's own, separate `WebContentsView`. */
-  onColorPickerCloseRequested(listener: () => void): () => void;
 
-  /** Pushes `ExportMenu`'s open/closed state and position to its overlay `WebContentsView` (see `ExportMenuOverlay`). Fire-and-forget, same as `syncColorPicker`. */
+  /** Pushes `ExportMenu`'s open/closed state and position to its overlay `WebContentsView` (see `ExportMenuOverlay`). Fire-and-forget, same as `syncAddressSuggestions`. */
   syncExportMenu(payload: ExportMenuSyncPayload): void;
   /** Pushes the tab row's "+" menu's state down to its overlay, as `syncExportMenu` does the export menu's. */
   syncNewTabMenu(payload: ExportMenuSyncPayload): void;
@@ -1302,6 +1316,22 @@ export interface PortalogiaApi {
   exportSettings(): Promise<IpcResult<string | null>>;
   /** Replaces the settings with a file the user picks: its path, or `null` if cancelled. */
   importSettings(): Promise<IpcResult<string | null>>;
+  /** Saves `keybindings.overrides` to a file the user picks. Resolves with its path, or `null` if cancelled. */
+  exportKeybindings(): Promise<IpcResult<string | null>>;
+  /** Replaces the user's keys with a file's (one `exportKeybindings` wrote). Resolves with its path, or `null`. */
+  importKeybindings(): Promise<IpcResult<string | null>>;
+  /** While on, the menu and main's own shortcuts leave every key to the chrome, for a key to be recorded. */
+  setKeyRecording(on: boolean): void;
+  /** Privacy: the filter lists' state and the sites' permissions. */
+  getPrivacyInfo(): Promise<PrivacyInfo | null>;
+  /** Privacy → Refresh Now: fetches the filter lists again; resolves once the new engine is in use. */
+  refreshAdBlockLists(): Promise<IpcResult<PrivacyInfo>>;
+  /** Privacy → Weather: places matching a typed name. */
+  findCity(query: string): Promise<IpcResult<readonly CityMatch[]>>;
+  /** Privacy → Clear browsing data. */
+  clearBrowsingData(request: ClearDataRequest): Promise<IpcResult<null>>;
+  /** Privacy → Site permissions: takes one back; the site is refused it from then on. */
+  revokePermission(origin: string, permission: string): Promise<PrivacyInfo | null>;
   /** Subscribes to every change of the settings, from any window. */
   onSettingsChanged(listener: (settings: Settings) => void): () => void;
 
@@ -1433,26 +1463,6 @@ export interface PortalogiaAddressSuggestionsApi {
 export interface PortalogiaTooltipApi {
   /** Subscribes to the chrome's latest `syncTooltip` push. */
   onSync(listener: (payload: TooltipSyncPayload) => void): () => void;
-}
-
-/**
- * The narrower API surface exposed to `ColorPicker`'s own overlay
- * `WebContentsView` (`src/preload/colorPicker.ts`, `color-picker.html`) —
- * unlike `PortalogiaTooltipApi` (nothing ever travels back) but like
- * `PortalogiaAddressSuggestionsApi` (a click reports back by index), this
- * view owns real interaction of its own — dragging the ring/square,
- * typing a channel or hex value — so `changeColor` carries a full color
- * on every change rather than an index into a list the chrome already
- * has. See `ColorPickerOverlay` for how this view is created and
- * positioned.
- */
-export interface PortalogiaColorPickerApi {
-  /** Subscribes to the chrome's latest `syncColorPicker` push. */
-  onSync(listener: (payload: ColorPickerSyncPayload) => void): () => void;
-  /** Reports a new color back to the chrome's `ColorPicker` — see `ColorPickerColorChangedPayload`. Fire-and-forget, same as `select` on `PortalogiaAddressSuggestionsApi`. */
-  changeColor(rgb: RGB, commit: boolean): void;
-  /** Reports the overlay's own Escape keypress back to the chrome, which owns actually closing the dropdown. Fire-and-forget, same as `changeColor`. */
-  requestClose(): void;
 }
 
 /**

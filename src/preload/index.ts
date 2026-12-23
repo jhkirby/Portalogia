@@ -9,7 +9,6 @@ import {
   type AdBlockState,
   type AudioStatus,
   type BluetoothStatus,
-  type ColorPickerColorChangedPayload,
   type ContentSnapshotMessage,
   type UnfocusCoverMessage,
   type IpcResult,
@@ -164,18 +163,6 @@ const api: PortalogiaApi = {
     ipcRenderer.on(IpcChannel.ExportMenuCloseRequested, handler);
     return () => ipcRenderer.removeListener(IpcChannel.ExportMenuCloseRequested, handler);
   },
-  syncColorPicker: (payload) => ipcRenderer.send(IpcChannel.ColorPickerSync, payload),
-  onColorPickerColorChanged: (listener) => {
-    const handler = (_event: Electron.IpcRendererEvent, payload: ColorPickerColorChangedPayload): void =>
-      listener(payload);
-    ipcRenderer.on(IpcChannel.ColorPickerColorChanged, handler);
-    return () => ipcRenderer.removeListener(IpcChannel.ColorPickerColorChanged, handler);
-  },
-  onColorPickerCloseRequested: (listener) => {
-    const handler = (): void => listener();
-    ipcRenderer.on(IpcChannel.ColorPickerCloseRequested, handler);
-    return () => ipcRenderer.removeListener(IpcChannel.ColorPickerCloseRequested, handler);
-  },
 
   enterSplitView: (secondaryId) => invoke(IpcChannel.SplitEnter, { secondaryId }),
   exitSplitView: () => invoke(IpcChannel.SplitExit),
@@ -299,6 +286,15 @@ const api: PortalogiaApi = {
   openLicences: () => ipcRenderer.send(IpcChannel.SettingsOpenLicences),
   exportSettings: () => ipcRenderer.invoke(IpcChannel.SettingsExport),
   importSettings: () => ipcRenderer.invoke(IpcChannel.SettingsImport),
+  exportKeybindings: () => ipcRenderer.invoke(IpcChannel.SettingsKeysExport),
+  importKeybindings: () => ipcRenderer.invoke(IpcChannel.SettingsKeysImport),
+  setKeyRecording: (on: boolean) => ipcRenderer.send(IpcChannel.SettingsKeyRecording, on === true),
+  getPrivacyInfo: () => ipcRenderer.invoke(IpcChannel.SettingsPrivacyInfo),
+  refreshAdBlockLists: () => ipcRenderer.invoke(IpcChannel.SettingsAdBlockRefresh),
+  findCity: (query) => ipcRenderer.invoke(IpcChannel.SettingsFindCity, query),
+  clearBrowsingData: (request) => ipcRenderer.invoke(IpcChannel.SettingsClearData, request),
+  revokePermission: (origin, permission) =>
+    ipcRenderer.invoke(IpcChannel.SettingsRevokePermission, { origin, permission }),
   onSettingsChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, settings: Settings): void => listener(settings);
     ipcRenderer.on(IpcChannel.SettingsChanged, handler);

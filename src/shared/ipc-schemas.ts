@@ -695,24 +695,6 @@ export const rgbSchema = z.object({
   b: z.number().int().min(0).max(255),
 });
 
-export const colorPickerSyncRequestSchema = z.object({
-  open: z.boolean(),
-  rect: z
-    .object({
-      top: z.number(),
-      left: z.number(),
-    })
-    .nullable(),
-  accent: rgbSchema,
-  recentColors: z.array(rgbSchema),
-});
-export type ColorPickerSyncRequest = z.infer<typeof colorPickerSyncRequestSchema>;
-
-export const colorPickerColorChangeRequestSchema = z.object({
-  rgb: rgbSchema,
-  commit: z.boolean(),
-});
-
 export const zoomWheelRequestSchema = z.object({
   direction: z.union([z.literal(1), z.literal(-1)]),
   /** Shift was held: the coarse step. */

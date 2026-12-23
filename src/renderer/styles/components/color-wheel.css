@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-10-06 */
+   Last Modified: 2026-12-21 */
 
 /* ── COLOR WHEEL ──────────────────────────────────────────────────────── */
 /* The hue ring and saturation/value square (`ColorWheel`), shared by the
@@ -105,6 +105,27 @@
      redraw — this keeps the browser from also trying to select/scroll
      the page underneath a fast drag. */
   touch-action: none;
+}
+
+/* A theme background's square (ColorWheel's `lightness`): only the colours it may be. The least lightness's row along the
+   bottom, the most's faded in over it from the top; within a range that stays on one side of 50%, HSL is linear both
+   ways, so the blend is exactly each point's colour. */
+.color-picker__square--limited {
+  background: var(--picker-bottom-row);
+}
+
+.color-picker__square--limited::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--picker-top-row);
+  mask-image: linear-gradient(to bottom, #000000, transparent);
+  pointer-events: none;
+}
+
+.color-picker__square--limited .color-picker__square-thumb {
+  z-index: 1;
 }
 
 .color-picker__square-thumb {

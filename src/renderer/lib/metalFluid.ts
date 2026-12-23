@@ -1,7 +1,9 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-24
+// Last Modified: 2026-12-23
+
+import { BUILTIN_DARK, BUILTIN_LIGHT, type RGB } from '@shared/color';
 
 /** The canvas is drawn at its CSS size (one buffer pixel per CSS pixel), so the fine ripples stay sharp, not blocky. */
 const RENDER_SCALE = 1;
@@ -11,7 +13,6 @@ const MAX_PIXELS = 1_200_000;
 
 /** Frames drawn per second at most: it moves slowly, so this is plenty and keeps the GPU mostly idle. */
 const MAX_FPS = 20;
-
 
 const VERTEX_SHADER = `
 attribute vec2 a_position;
@@ -36,6 +37,10 @@ precision mediump float;
 uniform vec2 u_resolution;
 uniform float u_time;
 uniform float u_dark;
+// How far the theme's background is from the built-in one's, per channel (0–1), for each mode: the metal is moved
+// by as much, so it takes the theme's colour and keeps its texture.
+uniform vec3 u_light_shift;
+uniform vec3 u_dark_shift;
 
 float hash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -87,7 +92,7 @@ void main() {
 
   vec3 darkMetal = mix(vec3(0.085, 0.090, 0.100), vec3(0.215, 0.225, 0.245), h);
   vec3 lightMetal = mix(vec3(0.780, 0.790, 0.810), vec3(0.955, 0.960, 0.970), h);
-  vec3 base = mix(lightMetal, darkMetal, u_dark);
+  vec3 base = mix(lightMetal, darkMetal, u_dark) + mix(u_light_shift, u_dark_shift, u_dark);
   vec3 color = base * (0.72 + 0.38 * diffuse);
   color += highlight * mix(0.30, 0.22, u_dark);
   color += (sky - 0.5) * mix(0.10, 0.07, u_dark);
@@ -127,13 +132,27 @@ function compile(gl: WebGLRenderingContext, type: number, source: string): WebGL
 export class MetalFluid {
   private readonly gl: WebGLRenderingContext | null;
   private readonly program: WebGLProgram | null = null;
-  private readonly uniforms: { resolution: WebGLUniformLocation | null; time: WebGLUniformLocation | null; dark: WebGLUniformLocation | null } = {
+  private readonly uniforms: Record<
+    'resolution' | 'time' | 'dark' | 'lightShift' | 'darkShift',
+    WebGLUniformLocation | null
+  > = {
     resolution: null,
     time: null,
     dark: null,
+    lightShift: null,
+    darkShift: null,
+  };
+  /** The theme's backgrounds less the built-in theme's, per mode, as 0–1 channels (`setBackgrounds`). */
+  private shifts: { light: [number, number, number]; dark: [number, number, number] } = {
+    light: [0, 0, 0],
+    dark: [0, 0, 0],
   };
   private frame = 0;
   private lastDrawn = 0;
+  /** How fast it flows (Settings → Color → Background speed), and where its clock stood when that last changed. */
+  private speed = 1;
+  private clockBase = Date.now() % 10_000_000;
+  private wallBase = Date.now();
   private dark: number;
   /** Holding still: no frames are drawn (the last one stays), until released. */
   private held = false;
@@ -172,6 +191,8 @@ export class MetalFluid {
           this.uniforms.resolution = gl.getUniformLocation(program, 'u_resolution');
           this.uniforms.time = gl.getUniformLocation(program, 'u_time');
           this.uniforms.dark = gl.getUniformLocation(program, 'u_dark');
+          this.uniforms.lightShift = gl.getUniformLocation(program, 'u_light_shift');
+          this.uniforms.darkShift = gl.getUniformLocation(program, 'u_dark_shift');
         }
       }
     }
@@ -186,6 +207,29 @@ export class MetalFluid {
    * Switches between light and dark metal at once, drawing the new one straight away.
    * @param dark Whether the metal is dark.
    */
+  /** Flows faster or slower from now on, carrying on from where it is rather than jumping. */
+  public setSpeed(speed: number): void {
+    const now = Date.now();
+    this.clockBase += (now - this.wallBase) * this.speed;
+    this.wallBase = now;
+    this.speed = speed;
+  }
+
+  /**
+   * Tints the metal to a theme's backgrounds (Settings → Color), drawing it again straight away.
+   * @param light The light background.
+   * @param dark The dark background.
+   */
+  public setBackgrounds(light: RGB, dark: RGB): void {
+    const shift = (color: RGB, builtin: RGB): [number, number, number] => [
+      (color.r - builtin.r) / 255,
+      (color.g - builtin.g) / 255,
+      (color.b - builtin.b) / 255,
+    ];
+    this.shifts = { light: shift(light, BUILTIN_LIGHT), dark: shift(dark, BUILTIN_DARK) };
+    this.draw();
+  }
+
   public setDark(dark: boolean): void {
     this.dark = dark ? 1 : 0;
     this.draw();
@@ -259,9 +303,13 @@ export class MetalFluid {
     }
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.uniform2f(this.uniforms.resolution, this.canvas.width, this.canvas.height);
-    // Wall-clock based, so it carries on from where it would be rather than from where the page last drew it.
-    gl.uniform1f(this.uniforms.time, (this.reducedMotion.matches ? 0 : Date.now() % 10_000_000) / 1000);
+    // Wall-clock based (at speed 1), so it carries on from where it would be rather than from where the page last drew
+    // it; at another speed, its clock runs that much faster or slower from where it stood.
+    const clock = this.clockBase + (Date.now() - this.wallBase) * this.speed;
+    gl.uniform1f(this.uniforms.time, (this.reducedMotion.matches ? 0 : clock % 10_000_000) / 1000);
     gl.uniform1f(this.uniforms.dark, this.dark);
+    gl.uniform3fv(this.uniforms.lightShift, this.shifts.light);
+    gl.uniform3fv(this.uniforms.darkShift, this.shifts.dark);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
 }

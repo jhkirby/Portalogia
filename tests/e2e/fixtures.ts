@@ -287,10 +287,8 @@ export async function openNote(app: ElectronApplication, window: Page, path: str
   }, path);
   // A note tab already open (one an earlier test left, brought back by session restore) isn't the one this opens.
   const before = new Set(app.windows());
-  await window.evaluate(() => window.portalogia.createMarkdownTab());
-  // An empty note tab has no states, so its File section is there to use.
-  await window.getByRole('complementary', { name: 'Tools' }).getByRole('button', { name: 'Open', exact: true }).click();
-  return findTabPage(app, 'markdown.html', before);
+  const create = () => window.evaluate(() => window.portalogia.createMarkdownTab());
+  return openInEmptyTab(app, window, create, 'markdown.html', before);
 }
 
 /**
@@ -305,10 +303,48 @@ export async function openPdf(app: ElectronApplication, window: Page, path: stri
     dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [pdfPath] })) as typeof dialog.showOpenDialog;
   }, path);
   const before = new Set(app.windows());
-  await window.evaluate(() => window.portalogia.createPdfTab());
-  // An empty PDF tab has no states, so its File section is there to use.
-  await window.getByRole('complementary', { name: 'Tools' }).getByRole('button', { name: 'Open', exact: true }).click();
-  return findTabPage(app, 'pdf.html', before);
+  const create = () => window.evaluate(() => window.portalogia.createPdfTab());
+  return openInEmptyTab(app, window, create, 'pdf.html', before);
+}
+
+/**
+ * Creates an empty tab and clicks the Tools sidebar's Open for it, once the chrome shows it. Clicked sooner, Open went
+ * to the tab shown before it (an earlier test's note, brought back by session restore), and the new tab stayed empty.
+ * @param app The launched app.
+ * @param window The chrome window.
+ * @param create Creates the empty tab.
+ * @param urlPart The new tab's page (`markdown.html` or `pdf.html`).
+ * @param before The pages there before the tab was created.
+ * @returns The new tab's page.
+ */
+async function openInEmptyTab(
+  app: ElectronApplication,
+  window: Page,
+  create: () => Promise<unknown>,
+  urlPart: string,
+  before: ReadonlySet<Page>,
+): Promise<Page> {
+  const state = () =>
+    window.evaluate(async () => {
+      const result = await window.portalogia.getState();
+      return result.ok ? { active: result.data.activeTabId, ids: result.data.tabs.map((tab) => tab.id) } : null;
+    });
+  const earlier = new Set((await state())?.ids ?? []);
+  await create();
+  // Main has made the new tab the active one...
+  const isNew = async () => {
+    const now = await state();
+    return now !== null && now.active !== null && !earlier.has(now.active);
+  };
+  await expect.poll(isNew).toBe(true);
+  // ...and its page has loaded, by which time the chrome has drawn it: the sidebar's Open is the new tab's.
+  const page = await findTabPage(app, urlPart, before);
+  await page.waitForLoadState('domcontentloaded');
+  // An empty note or PDF tab has no states, so its File section is there to use.
+  const open = window.getByRole('complementary', { name: 'Tools' }).getByRole('button', { name: 'Open', exact: true });
+  await expect(open).toBeVisible();
+  await open.click();
+  return page;
 }
 
 /**
@@ -361,7 +397,17 @@ export const test = base.extend<TestFixtures>({
   server: async ({}, use) => {
     const httpServer: Server = createServer((request, response) => {
       // By path alone: a page may tell its copies apart by query string (see `/frame-controls`).
-      const body = PAGES[(request.url ?? '').split('?')[0] ?? ''];
+      const path = (request.url ?? '').split('?')[0] ?? '';
+      // The privacy headers this request came with (Privacy → Tracking).
+      if (path === '/headers') {
+        const dnt = String(request.headers['dnt'] ?? 'none');
+        const gpc = String(request.headers['sec-gpc'] ?? 'none');
+        response
+          .writeHead(200, { 'content-type': 'text/html' })
+          .end(`<!doctype html><title>Headers</title><p id="dnt">DNT ${dnt}</p><p id="gpc">GPC ${gpc}</p>`);
+        return;
+      }
+      const body = PAGES[path];
       if (!body) {
         response.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
         return;

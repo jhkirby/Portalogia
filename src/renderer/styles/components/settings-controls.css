@@ -287,9 +287,15 @@
   width: 140px;
 }
 
+/* As wide as the range's widest number (`--number-chars`, set by SliderNumber), with the number centred. The width is
+   the content's (an input's own `content-box`, as its height above), the padding and border outside it; tabular
+   digits are each 1ch wide, so the widest number fits exactly. */
 .settings-slider__number {
-  width: 56px;
-  text-align: right;
+  box-sizing: content-box;
+  width: calc(var(--number-chars, 3) * 1ch);
+  padding: 0 6px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .settings-slider__unit {
@@ -380,4 +386,247 @@
   flex-direction: column;
   align-items: flex-end;
   gap: var(--size-spacing-xs);
+}
+
+/* ── Lists (SiteList, the weather's cities, site permissions) ───────── */
+
+/* A list sits where a row's control goes, as wide as a text box: the box to add to it on top, then its items. */
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--size-spacing-xs);
+  width: 260px;
+}
+
+.settings-list__items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 200px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+/* Site permissions: the origin, what it was given, and a Revoke button, wider than a text box. */
+.settings-list__items--wide {
+  width: 360px;
+}
+
+.settings-list__item {
+  display: flex;
+  align-items: center;
+  gap: var(--size-spacing-xs);
+  min-height: 28px;
+  padding: 0 0 0 var(--size-spacing-sm);
+  background: var(--color-address-bg);
+  border-radius: var(--size-radius-sm);
+}
+
+.settings-list__name {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--size-font-sm);
+  color: var(--color-tab-text-active);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-list__detail {
+  color: var(--color-address-placeholder);
+}
+
+/* The ×, ↑ and ↓ beside an item: glyphs that glow on hover, like the popup's own ×. */
+.settings-list__remove {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  font-size: var(--size-font-md);
+  color: var(--color-tab-text);
+  cursor: pointer;
+}
+
+.settings-list__remove:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* A place the city search found: the whole row is the button that adds it. */
+.settings-list__pick {
+  flex: 1;
+  min-height: 28px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  font-size: var(--size-font-sm);
+  color: var(--color-tab-text-active);
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-list__matches .settings-list__item {
+  border: 1px dashed var(--color-address-border);
+}
+
+.settings-list__empty {
+  font-size: var(--size-font-sm);
+  color: var(--color-address-placeholder);
+}
+
+/* ── ORDERED LIST ─────────────────────────────────────────────────────── */
+/* Layout → Toolbar buttons: a row per button, dragged by its handle into a new place, with its switch at the end. */
+.settings-order {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 280px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-order__item {
+  display: flex;
+  align-items: center;
+  gap: var(--size-spacing-sm);
+  min-height: 32px;
+  padding: 0 var(--size-spacing-sm) 0 4px;
+  background: var(--color-address-bg);
+  border-radius: var(--size-radius-sm);
+}
+
+/* The row being dragged stays in place, faded, until it's dropped. */
+.settings-order__item--dragging {
+  opacity: 0.45;
+}
+
+.settings-order__handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--size-radius-sm);
+  background: none;
+  color: var(--color-tab-text);
+  cursor: grab;
+}
+
+.settings-order__handle svg {
+  fill: currentColor;
+}
+
+.settings-order__handle:focus-visible {
+  outline: 2px solid rgb(var(--color-accent-rgb));
+}
+
+/* The size of the other controls' text (the segmented options, the boxes), not the inherited body size. */
+.settings-order__name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--size-font-sm);
+}
+
+/* ── KEYBINDINGS ──────────────────────────────────────────────────────── */
+/* Settings → Keybindings: each command's key caps, recorder and "+" button. */
+
+.settings-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.settings-keys__cap-group {
+  display: inline-flex;
+  align-items: center;
+}
+
+.settings-keys__cap {
+  min-width: 28px;
+  padding: 3px 8px;
+  border: 1px solid var(--color-chrome-border);
+  border-bottom-width: 2px;
+  border-radius: var(--size-radius-sm);
+  background: var(--color-address-bg);
+  color: var(--color-tab-text);
+  font: 12px Consolas, Menlo, monospace;
+  cursor: pointer;
+}
+
+.settings-keys__cap:hover:not(:disabled),
+.settings-keys__cap:focus-visible {
+  border-color: rgb(var(--color-accent-rgb));
+}
+
+.settings-keys__cap:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+/* Listening for keys: the accent's outline until some are pressed. */
+.settings-keys__cap--recording {
+  border-color: rgb(var(--color-accent-rgb));
+  cursor: default;
+}
+
+/* Keys another command has, or that can't be used. */
+.settings-keys__cap--taken {
+  border-color: rgb(217, 48, 37);
+  color: rgb(217, 48, 37);
+}
+
+.settings-keys__remove,
+.settings-keys__add {
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--color-tab-text);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+.settings-keys__remove:hover,
+.settings-keys__add:hover,
+.settings-keys__remove:focus-visible,
+.settings-keys__add:focus-visible {
+  opacity: 1;
+  color: rgb(var(--color-accent-rgb));
+}
+
+.settings-keys__none {
+  opacity: 0.6;
+  font-size: 12px;
+}
+
+.settings-keys__recorder {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.settings-keys__warning {
+  color: rgb(217, 48, 37);
+  font-size: 12px;
+}
+
+.settings-keys__hint {
+  opacity: 0.7;
+  font-size: 12px;
 }

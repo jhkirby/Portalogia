@@ -4,7 +4,7 @@
 // Last Modified: 2026-12-21
 
 import { z } from 'zod';
-import { isDarkEnough, isLightEnough, type RGB } from './color';
+import { BUILTIN_DARK, BUILTIN_LIGHT, BUILTIN_PRIMARY, isDarkEnough, isLightEnough } from './color';
 import { MAX_TABS_PER_WORKSPACE, SEARCH_SUGGESTIONS_LIMIT } from './constants';
 
 /**
@@ -41,16 +41,13 @@ export const TOOLBAR_BUTTONS = ['google', 'split', 'duplicate', 'move', 'searchT
 export type ToolbarButtonId = (typeof TOOLBAR_BUTTONS)[number];
 
 /** The status bar's items the Layout category can hide. */
-export const STATUS_ITEMS = ['clock', 'wifi', 'bluetooth', 'battery', 'weather', 'pageStats'] as const;
+export const STATUS_ITEMS = ['clock', 'weather', 'sound', 'wifi', 'bluetooth', 'battery', 'pageStats'] as const;
 export type StatusItemId = (typeof STATUS_ITEMS)[number];
 
 /** The built-in theme's id: always there, never deleted. */
 export const BUILTIN_THEME_ID = 'builtin';
 
-/** Today's accent ("Material blue 600") and chrome backgrounds, as the built-in theme. */
-export const BUILTIN_PRIMARY: RGB = { r: 26, g: 115, b: 232 };
-export const BUILTIN_LIGHT: RGB = { r: 241, g: 243, b: 244 };
-export const BUILTIN_DARK: RGB = { r: 32, g: 33, b: 36 };
+export { BUILTIN_DARK, BUILTIN_LIGHT, BUILTIN_PRIMARY } from './color';
 
 export const themeSchema = z.object({
   id: z.string().min(1).max(64),
@@ -116,8 +113,9 @@ const city = z.object({
 export type WeatherCity = z.infer<typeof city>;
 
 export const privacySchema = z.object({
-  doNotTrack: z.boolean().default(false),
-  globalPrivacyControl: z.boolean().default(false),
+  // Both on, as the app has always sent them.
+  doNotTrack: z.boolean().default(true),
+  globalPrivacyControl: z.boolean().default(true),
   stripTracking: z.boolean().default(true),
   /** Whether the ad block lists refresh while the app runs (the shipped engine is used either way). */
   adBlockListRefresh: z.boolean().default(true),
@@ -125,20 +123,20 @@ export const privacySchema = z.object({
   weatherEnabled: z.boolean().default(false),
   weatherCities: z.array(city).max(10).default([]),
   weatherUnit: z.enum(['C', 'F']).default('F'),
-  /** Seconds each city shows before the next; `0` for no rotation. */
-  weatherRotateSeconds: z.number().int().min(0).max(600).default(10),
-  /** Whether the temperature also alternates between °C and °F. */
-  weatherRotateUnits: z.boolean().default(false),
+  /** Whether the temperature takes turns in its units (°F, °C, K), starting with `weatherUnit`, as it always has.
+   *  The cities don't take turns: the first is shown. Off keeps `weatherUnit`. */
+  weatherRotate: z.boolean().default(true),
+  /** Seconds each turn shows. A value from before the switch (`0` meant no rotation) falls back to the default. */
+  weatherRotateSeconds: z.number().int().min(5).max(600).catch(10).default(10),
   blockThirdPartyCookies: z.boolean().default(false),
-  /** Sites whose cookies are cleared when the app closes. */
-  clearCookiesOnClose: z.array(z.string().min(1).max(253)).max(500).default([]),
 });
 
 export const colorSchema = z.object({
   themes: z.array(themeSchema).min(1).max(40).default([builtinTheme]),
   activeThemeId: z.string().min(1).max(64).default(BUILTIN_THEME_ID),
-  /** Light or dark background of the theme in use (the toolbar's toggle and Ctrl+D). `null`: follow Windows. */
-  mode: z.enum(['light', 'dark']).nullable().default(null),
+  /** Light or dark background of the theme in use (the toolbar's toggle and Ctrl+D). Dark by default; a profile that
+   *  followed Windows (`null`, no longer offered) becomes dark. */
+  mode: z.enum(['light', 'dark']).catch('dark').default('dark'),
   backgroundsEnabled: z.boolean().default(true),
   /** 0.25–2× the moving backgrounds' speed. */
   backgroundSpeed: z.number().min(0.25).max(2).default(1),
@@ -152,8 +150,9 @@ export const layoutSchema = z.object({
   toolbarOrder: z.array(z.enum(TOOLBAR_BUTTONS)).default([...TOOLBAR_BUTTONS]),
   bookmarksBar: z.enum(['always', 'never', 'home']).default('always'),
   statusHidden: z.array(z.enum(STATUS_ITEMS)).default([]),
-  clock24h: z.boolean().default(false),
-  clockSeconds: z.boolean().default(false),
+  // 24-hour with seconds, as the titlebar clock has always shown it.
+  clock24h: z.boolean().default(true),
+  clockSeconds: z.boolean().default(true),
 });
 
 export const keybindingsSchema = z.object({

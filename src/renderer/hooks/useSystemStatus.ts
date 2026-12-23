@@ -4,7 +4,7 @@
 // Last Modified: 2026-10-29
 
 import { useEffect, useState } from 'react';
-import type { AudioStatus, BluetoothStatus, WeatherState, WifiStatus } from '@shared/ipc-contract';
+import type { AudioStatus, BluetoothStatus, WeatherReading, WeatherState, WifiStatus } from '@shared/ipc-contract';
 
 /** What the titlebar shows beside the clock. */
 export interface SystemStatus {
@@ -24,7 +24,7 @@ export function useSystemStatus(): SystemStatus {
   const [audio, setAudio] = useState<AudioStatus>({ state: 'unavailable', device: null, volume: 0, muted: false });
   const [wifi, setWifi] = useState<WifiStatus>({ state: 'unavailable', signal: 0, ssid: null });
   const [bluetooth, setBluetooth] = useState<BluetoothStatus>({ state: 'unavailable', devices: 0, names: [] });
-  const [weather, setWeather] = useState<WeatherState>({ temperatureF: null });
+  const [weather, setWeather] = useState<WeatherState>({ temperatureF: null, readings: [] });
 
   useEffect(() => {
     let cancelled = false;
@@ -74,7 +74,7 @@ export function useSystemStatus(): SystemStatus {
 export function displayDeviceName(name: string): string {
   // Innermost groups first, until none are left: "Speakers (Realtek(R) Audio)" loses its whole group.
   let shown = name;
-  for (let previous = ''; previous !== shown; ) {
+  for (let previous = ''; previous !== shown;) {
     previous = shown;
     shown = shown.replace(/\s*\([^()]*\)/g, '');
   }
@@ -126,4 +126,24 @@ export function wifiBars(signal: number): number {
     return 0;
   }
   return signal >= 67 ? 3 : signal >= 34 ? 2 : 1;
+}
+
+/**
+ * What the titlebar shows at a moment (Privacy → Weather): the first city's reading, the cities never taking turns,
+ * in units that take `rotateSeconds` each (°F, °C, K), starting with the default unit. No rotation (`0`) keeps the
+ * default unit.
+ * @param seconds Seconds since the epoch.
+ */
+export function weatherTurn(
+  readings: readonly WeatherReading[],
+  unit: 'F' | 'C',
+  rotateSeconds: number,
+  seconds: number,
+): { reading: WeatherReading | null; unit: TemperatureUnit } {
+  const start = TEMPERATURE_UNITS.indexOf(unit);
+  const slot = rotateSeconds > 0 ? Math.floor(seconds / rotateSeconds) : 0;
+  return {
+    reading: readings[0] ?? null,
+    unit: TEMPERATURE_UNITS[(start + slot) % TEMPERATURE_UNITS.length] ?? unit,
+  };
 }

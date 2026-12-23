@@ -7,7 +7,7 @@ import type { WebContents } from 'electron';
 import type { RGB } from '@shared/color';
 import { IpcChannel } from '@shared/ipc-contract';
 
-/** Same default `useAccentColor` (renderer) falls back to before it's ever reported anything via `setAccentColor` — matches so a tab created before that first report (essentially only ever the very first tab of a fresh launch) doesn't show a different blue than everything else briefly does. */
+/** Same default `useThemeColors` (renderer) falls back to before it's ever reported anything via `setAccentColor` — matches so a tab created before that first report (essentially only ever the very first tab of a fresh launch) doesn't show a different blue than everything else briefly does. */
 let currentAccent: RGB = { r: 26, g: 115, b: 232 };
 
 /** Every browser tab's `webContents` currently wired to track the accent — see `trackPageSelectionAccent`. A `Set` rather than deriving this from `TabManager`'s own `views` map each time, since a destroyed tab has to stop being re-styled immediately, not just next time something else iterates that map. */
@@ -39,7 +39,7 @@ function selectionCss(rgb: RGB): string {
  * reading it off a renderer's DOM directly.
  * @param rgb The chrome's current accent — whichever window last reported
  *   it (see `setAccentColor`); every window shows the same one anyway
- *   (`useAccentColor`'s own cross-window sync), so it doesn't matter which.
+ *   (`useThemeColors`'s own cross-window sync), so it doesn't matter which.
  */
 export function setPageSelectionAccent(rgb: RGB): void {
   currentAccent = rgb;

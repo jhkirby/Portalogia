@@ -11,11 +11,33 @@ import type { EditorView } from '@codemirror/view';
 import { test, expect } from '@playwright/test';
 import { imageLinkFor, readImageDataUrl } from '../../src/main/browser/MarkdownVault';
 import { PickedImageStore } from '../../src/main/browser/PickedImageStore';
-import { markdownFormatShortcut, type PhysicalKeyChord } from '../../src/main/browser/toolShortcuts';
+import {
+  chordOfInput,
+  commandForChord,
+  effectiveBindings,
+  type ChordInput,
+  type CommandScope,
+} from '../../src/shared/keybindings';
+
+type PhysicalKeyChord = ChordInput;
+
+// The default keys (`@shared/keybindings`), which main matches key presses by (`KeyBindings`).
+const DEFAULTS = effectiveBindings({});
+
+/** The command a key press runs with the default keys, where it's pressed. */
+function commandOf(input: ChordInput, scopes: readonly CommandScope[]): string | null {
+  const chord = chordOfInput(input);
+  return chord === null ? null : commandForChord(DEFAULTS, chord, scopes);
+}
 import { MARKDOWN_FORMAT_ACTIONS } from '../../src/shared/ipc-contract';
 import { markdownApplyFormatRequestSchema } from '../../src/shared/ipc-schemas';
 import { createMarkdownEngine, splitImageAlt } from '../../src/shared/markdown/parser';
 import { insertBlockText, setHeadingLines, toggleListLines } from '../../src/renderer/lib/markdown/editorFormat';
+
+/** The note format a key press makes, in a note being edited (its Notes keys), or `null`. */
+function markdownFormatShortcut(input: ChordInput): string | null {
+  return commandOf(input, ['note']);
+}
 
 /** A key with the modifiers named in `held` down, the way Electron's `before-input-event` reports it. */
 function chord(key: string, code: string, ...held: ('control' | 'meta' | 'alt' | 'shift')[]): PhysicalKeyChord {

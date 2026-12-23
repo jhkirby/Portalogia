@@ -1,1 +1,0 @@
-export { ColorPickerOverlayView } from './ColorPickerOverlayView';

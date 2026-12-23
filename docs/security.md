@@ -95,6 +95,35 @@ that remains. The adversary IDs are from the table above.
 | T20 | The Brave key leaks from the repository or the build | n/a | Key misuse, terms breach | In development the key comes from `.env` (git-ignored) at run time through `process.loadEnvFile`, never `import.meta.env`, so it isn't copied into the bundle. A packaged build ignores `.env`. End-to-end tests never read `.env` (`e2eEnv` points search at hand-written fixtures and drops `BRAVE_SEARCH_API_KEY`). No real API response is stored in the repository. | Low |
 | T21 | Search results leak or are misused | A1 | Profiling, breach of Brave's terms | Results stay in RAM for the tab that showed them only (no disk cache). The results page's CSP (`buildSearchPageCsp`) allows no `connect-src`, scripts only from itself, and images only over https; `frame-ancestors 'none'`. Results are never used for anything but display. | Low |
 
+## The app password and the gate
+
+The app password (Settings → Security) seals the Secrets tab's secrets in
+`secrets.json` (`SecretStore`: scrypt over the password, then Electron's
+`safeStorage`). `PasswordService` is the only way in, and main checks every
+rule itself rather than trusting a page:
+
+- **Rules** (`src/shared/passwordRules.ts`): 8 to 30 characters, no spaces.
+- **Backoff:** 3 wrong guesses in a row are free; each further one waits 1 s,
+  2 s, 4 s … up to 30 s, and a guess sent during the wait isn't tried at all.
+  The wait is shared by every place the password is typed (the password
+  screen, a Secrets tab, Change password).
+- **The gate:** until a password is set, and at every start when Security asks
+  for it, a window shows only the password screen (`setup.html`, whose preload
+  exposes nothing but the password calls). The last session isn't restored, so
+  no site is contacted, and the menu (every shortcut) is off until it's done.
+  A locked app is covered the same way (`AppCovers`), with its tabs running
+  unseen underneath.
+- **No copy or paste:** the password box refuses copy, cut and paste
+  (`PasswordBox`), so the password never passes through the clipboard.
+- **Locking the secrets** (`SecretsLocker`): when idle for the time set, when
+  Windows locks or sleeps, when the last Secrets tab closes, and always when
+  the app closes. **Locking the app** (`AppLocker`): Lock, Ctrl+Alt+L, or idle.
+- **No recovery:** there is no reset or recovery in the app. Deleting
+  `secrets.json` with the app closed is the only way back from a forgotten
+  password, and it loses every secret.
+
+Nothing logs or keeps a password: it's held only while it's checked.
+
 ## Security controls in the code
 
 | Control | Where |
@@ -112,7 +141,9 @@ that remains. The adversary IDs are from the table above.
 | Code-run consent | `TabManager.ts` (`markdownTrustedBlocks`), `MarkdownCodeRunner.ts` |
 | Permission handler | `src/main/index.ts` (`setPermissionRequestHandler`) |
 | Private annotation UI | `src/preload/tabComments.ts`, `tabTextBoxes.ts` (closed shadow roots) |
-| Store validation | Every `*Store.ts` in `src/main/browser/` and `src/main/adblock/` |
+| Store validation | Every `*Store.ts` in `src/main/browser/` and `src/main/adblock/`, and `SettingsStore` (`src/shared/settings.ts`) |
+| App password | `src/main/security/PasswordService.ts`, `src/main/browser/SecretStore.ts`, `src/shared/passwordRules.ts` |
+| Password screen and covers | `src/main/security/AppCovers.ts`, `AppLocker.ts`, `SecretsLocker.ts`, `src/preload/gate.ts` |
 
 ## Status of review findings
 

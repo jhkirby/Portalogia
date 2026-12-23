@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-18
+// Last Modified: 2026-12-21
 
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import type { ZodType } from 'zod';
@@ -20,7 +20,6 @@ import {
   addressSuggestionsSyncRequestSchema,
   bookmarkIdRequestSchema,
   bookmarksSetModeRequestSchema,
-  colorPickerSyncRequestSchema,
   contentSnapshotShownRequestSchema,
   contentStateRequestSchema,
   unfocusCoverShownRequestSchema,
@@ -908,9 +907,7 @@ export function registerTabIpc(
     }
   });
 
-  // Same fire-and-forget shape as `AddressSuggestionsSync` above —
-  // `ColorPicker` pushes a fresh sync on every open/close and on every
-  // accent/recents change while it's open.
+  // Same fire-and-forget shape as `AddressSuggestionsSync` above.
   ipcMain.on(IpcChannel.ExportMenuSync, (event: IpcMainEvent, rawRequest: unknown) => {
     const parsed = exportMenuSyncRequestSchema.safeParse(rawRequest);
     if (parsed.success) {
@@ -922,12 +919,6 @@ export function registerTabIpc(
     const parsed = exportMenuSyncRequestSchema.safeParse(rawRequest);
     if (parsed.success) {
       chromeManagerOrNone(event)?.syncNewTabMenu(parsed.data);
-    }
-  });
-  ipcMain.on(IpcChannel.ColorPickerSync, (event: IpcMainEvent, rawRequest: unknown) => {
-    const parsed = colorPickerSyncRequestSchema.safeParse(rawRequest);
-    if (parsed.success) {
-      chromeManagerOrNone(event)?.syncColorPicker(parsed.data);
     }
   });
 }

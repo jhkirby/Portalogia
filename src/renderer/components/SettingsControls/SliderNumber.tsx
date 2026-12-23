@@ -16,7 +16,20 @@ interface SliderNumberProps {
   readonly label: string;
 }
 
-/** A slider with the number beside it, which can also be typed. A typed number is kept within the range. */
+/**
+ * How many characters the widest number in the range takes: the longer end, plus the step's decimals (0.25 → 0.25).
+ * @returns At least 1.
+ */
+function widestChars(min: number, max: number, step: number): number {
+  const decimals = (String(step).split('.')[1] ?? '').length;
+  const longest = (end: number): number => String(Math.trunc(end)).length + (decimals > 0 ? decimals + 1 : 0);
+  return Math.max(1, longest(min), longest(max));
+}
+
+/**
+ * A slider with the number beside it, which can also be typed. A typed number is kept within the range. The box is
+ * as wide as the range's widest number and no wider, with the number centred in it.
+ */
 export function SliderNumber({ value, min, max, step = 1, unit = '', onChange, label }: SliderNumberProps) {
   const [typed, setTyped] = useState(String(value));
   useEffect(() => setTyped(String(value)), [value]);
@@ -44,6 +57,7 @@ export function SliderNumber({ value, min, max, step = 1, unit = '', onChange, l
       />
       <input
         className="settings-slider__number"
+        style={{ '--number-chars': widestChars(min, max, step) } as CSSProperties}
         inputMode="decimal"
         value={typed}
         aria-label={`${label}, as a number`}

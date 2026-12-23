@@ -1,13 +1,14 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-21
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { accentFluidPalette, startFluid, type FluidColor } from '@shared/dom/fluidSim';
 import { startWindFog } from '@shared/dom/windFog';
 import '../../styles/components/fluid-background.css';
 import { ACCENT_STORAGE_KEY, DEFAULT_ACCENT, readStoredAccent } from '../../lib/accentStorage';
+import { readThemeColors, THEME_COLORS_STORAGE_KEY } from '../../lib/themeColors';
 
 /** The app's accent, as the colour picker last set it (shared storage), each channel 0–1. */
 function storedAccent(): FluidColor {
@@ -23,10 +24,21 @@ function storedAccent(): FluidColor {
  */
 export function FluidBackground() {
   const hostRef = useRef<HTMLDivElement>(null);
+  // Settings → Color → Moving backgrounds, as the chrome stored it; off leaves the page plain.
+  const [enabled, setEnabled] = useState(() => readThemeColors().backgroundsEnabled);
+  useEffect(() => {
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key === THEME_COLORS_STORAGE_KEY) {
+        setEnabled(readThemeColors().backgroundsEnabled);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   useEffect(() => {
     const host = hostRef.current;
-    if (!host) {
+    if (!host || !enabled) {
       return;
     }
     // The accent's own colour, following it as it's changed in another window (a `storage` event).
@@ -50,7 +62,7 @@ export function FluidBackground() {
       stop();
       stopFog();
     };
-  }, []);
+  }, [enabled]);
 
   return <div ref={hostRef} className="fluid-background" aria-hidden="true" />;
 }

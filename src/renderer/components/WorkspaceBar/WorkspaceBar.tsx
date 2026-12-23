@@ -7,12 +7,13 @@ import { useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { MAX_WORKSPACES } from '@shared/constants';
 import type { WorkspaceState } from '@shared/tab-state';
 import { useClickRipples } from '../../hooks/useClickRipples';
-import { formatShortcut } from '../../lib/shortcuts';
+import { shortcutOf } from '../../lib/shortcuts';
 import { BookmarkStarIcon, PencilIcon, SidebarIcon, WorkspaceImagesIcon } from '../icons';
 import { Mist } from '../Mist';
 import { WorkspaceIcon } from '../WorkspaceIcon';
 import { usePointerGlow } from '../../hooks/usePointerGlow';
 import { useShimmerTick } from '../../hooks/useShimmerTick';
+import { useSettings } from '../../hooks/useSettings';
 import { useWorkspaceTransitions } from './useWorkspaceTransitions';
 import { useWorkspaceReorder } from './useWorkspaceReorder';
 
@@ -88,6 +89,8 @@ export function WorkspaceBar({
   onOpenImages,
   onToggleSidebar,
 }: WorkspaceBarProps) {
+  // The button's icon stands for the window's side, not for the workspaces: swapped to the right, it's the right side's.
+  const side = useSettings().settings.layout.sidebarsSwapped ? 'right' : 'left';
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
@@ -156,9 +159,9 @@ export function WorkspaceBar({
               }}
               aria-label={sidebarVisible ? 'Hide sidebar' : 'Show sidebar'}
               aria-expanded={sidebarVisible}
-              data-tooltip={`${sidebarVisible ? 'Hide sidebar' : 'Show sidebar'} (${formatShortcut('L')})`}
+              data-tooltip={`${sidebarVisible ? 'Hide sidebar' : 'Show sidebar'} (${shortcutOf('toggleSidebar')})`}
             >
-              <SidebarIcon open={sidebarVisible} />
+              <SidebarIcon open={sidebarVisible} side={side} />
             </button>
           )}
         </div>
@@ -295,7 +298,7 @@ export function WorkspaceBar({
                       event.stopPropagation();
                       onEdit(workspace.id);
                     }}
-                    data-tooltip={isActive ? `Edit Workspace (${formatShortcut('Shift+E')})` : 'Edit Workspace'}
+                    data-tooltip={isActive ? `Edit Workspace (${shortcutOf('editWorkspace')})` : 'Edit Workspace'}
                   >
                     <PencilIcon size={12} />
                   </button>
@@ -309,7 +312,7 @@ export function WorkspaceBar({
                       event.stopPropagation();
                       onRemove(workspace.id);
                     }}
-                    data-tooltip={isActive ? `Close workspace (${formatShortcut('Alt+W')})` : 'Close workspace'}
+                    data-tooltip={isActive ? `Close workspace (${shortcutOf('closeWorkspace')})` : 'Close workspace'}
                   >
                     ×
                   </button>
@@ -351,7 +354,7 @@ export function WorkspaceBar({
             onClick={() => {
               onCreate();
             }}
-            data-tooltip={`New workspace (${formatShortcut('Shift+N')})`}
+            data-tooltip={`New workspace (${shortcutOf('newWorkspace')})`}
           >
             <span className="workspace-bar__new-icon" aria-hidden="true">
               +
@@ -367,7 +370,7 @@ export function WorkspaceBar({
           onClick={() => {
             onOpenImages();
           }}
-          data-tooltip={`Workspace images (${formatShortcut('Shift+S')})`}
+          data-tooltip={`Workspace images (${shortcutOf('workspaceImages')})`}
         >
           <WorkspaceImagesIcon size={16} />
         </button>

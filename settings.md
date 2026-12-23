@@ -1,7 +1,7 @@
 # Settings — brainstorm
 
-A plan for the settings popup that the toolbar's wheel opens. Nothing here is built yet. Everything is an idea to
-choose from, not a commitment.
+A plan for the settings popup that the toolbar's wheel opens. **Built** (2026-12-23): `SETTINGS_CHECKLIST.md` tracks
+each part, with notes where what was built differs from this plan.
 
 ---
 
@@ -143,8 +143,8 @@ choose from, not a commitment.
   - a maximum length: 30 characters;
   - no spaces; any other character is allowed (letters of any language, numbers, symbols);
   - type it in twice for it to register
-- **Recovery:** not planned. There is no recovery by email or phone; a forgotten password is handled by the reset
-  under "Forgotten password" below, which erases the secrets.
+- **Recovery:** not planned. There is no recovery by email or phone, and no reset in the app (see "Forgotten password"
+  below).
 - **MFA:** not being built yet. If it is added later, it would send a code to an email address or phone number.
 
 **The password box (one component, used everywhere a password is typed)**
@@ -216,13 +216,13 @@ choose from, not a commitment.
   - the screen fades out and the normal app fades in: the last session is restored, and every button and shortcut
     becomes available;
   - from then on, it never shows again unless the password is removed or reset.
-- **Forgotten password:**
-  - a Secrets tab's *Enter Password* box has a **Forgot password?** link under it. The password screen (app login
-    and the lock screen) has none;
-  - it opens a danger popup like the other deletion popups: it says that resetting erases **every secret**, because
-    they can't be opened without the password, and the user must type DELETE to confirm;
-  - confirming erases the sealed secrets file, removes the password, and the app goes back to the password setup
-    screen. Bookmarks, history, settings and everything else are kept.
+- **Forgotten password:** there is no **Forgot password?** link anywhere (it was built, then taken out of the Secrets
+  tab and the password screen alike), and no reset in the app.
+  - To start again, close Portalogia and delete `secrets.json` from its `userData` folder (`%APPDATA%\Portalogia`). It
+    holds the password's check and every sealed secret, so **every secret is lost**, since they can't be opened
+    without the password.
+  - At the next start there's no password, so the setup screen shows. Bookmarks, history, settings and everything
+    else are kept.
 - **Where it's built:**
   - **its own page** (`setup.html`), loaded by the main process in place of the app's page (`index.html`) when
     `SecretStore.hasPassword()` is false at start;
@@ -250,8 +250,7 @@ choose from, not a commitment.
 **App login (optional, off by default)**
 
 - **Ask for the password when the app starts**, before any window shows content. A toggle in Security turns this on.
-  - The start screen works like the password setup screen: the whole window shows only one *Enter Password* box (no
-    **Forgot password?** link), and no tabs, toolbar, shortcuts or menu commands are available until it's
+  - The start screen works like the password setup screen: the whole window shows only one *Enter Password* box, and no tabs, toolbar, shortcuts or menu commands are available until it's
     unlocked.
   - The last session is restored only after unlocking, so no site is contacted before then.
 - **Lock the app after N minutes idle:** the windows blur and an unlock screen covers them. Tabs keep running underneath.
@@ -368,7 +367,7 @@ There are about 63 menu shortcuts (`src/main/menu/buildMenu.ts`) plus the tools'
   - **Reset** always goes back to the defaults of the version installed, not the ones from when the shortcut was
     changed.
 - **Reset** one, a group, or all; **import or export** as JSON.
-- **Cheat sheet:** a printable view of every shortcut.
+- ~~**Cheat sheet:** a printable view of every shortcut.~~ Removed for now (2026-12-23).
 - **What it takes to build:**
   - one table of commands: id, name, group, default keys;
   - the menu builds its accelerators from that table, and so do the renderer's key handlers and the tooltips

@@ -24,7 +24,7 @@ interface WorkspaceEditPopupProps {
 }
 
 /**
- * The app's main color, the accent (`--color-accent-rgb`, set by `useAccentColor`), for Use Primary.
+ * The app's main color, the accent (`--color-accent-rgb`, set by `useThemeColors`), for Use Primary.
  * @returns It, or `null` if it can't be read.
  */
 function readAccent(): RGB | null {

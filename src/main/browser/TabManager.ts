@@ -26,7 +26,6 @@ import { findResultRequestSchema, type MarkdownAnnotations } from '@shared/ipc-s
 import {
   CHROME_HEIGHT_FOCUSED_PX,
   CHROME_HEIGHT_PX,
-  MAX_TABS_PER_WORKSPACE,
   MAX_WORKSPACES,
   DEFAULT_TAB_URL,
   DEFAULT_WORKSPACE_ID,
@@ -60,7 +59,6 @@ import {
   IpcChannel,
   type AddressSuggestionsSyncPayload,
   type BookmarkUpdateResult,
-  type ColorPickerSyncPayload,
   type ExportMenuAction,
   type MenuOverlayAction,
   type NewTabMenuAction,
@@ -137,12 +135,13 @@ import type { RecentSearchStore } from '../search/RecentSearchStore';
 import type { AdBlocker } from '../adblock/AdBlocker';
 import { editableKindOf, hasEditableFocus } from './editableFocus';
 import { isTextEditingChord, type TextBoxContext } from './textEditingChords';
-import { isToolShortcut, markdownFormatShortcut, pointerModeShortcut, tabNumberIndex } from './toolShortcuts';
+import { isRecordingKey, KeyBindings } from './KeyBindings';
+import { MARKDOWN_FORMAT_ACTIONS } from '@shared/ipc-contract';
+import { commandInfo } from '@shared/keybindings';
 import { FindOverlay } from './FindOverlay';
 import type { SiteTraceService } from './SiteTraceService';
 import { TraceOverlay } from './TraceOverlay';
 import { DEFAULT_FIND_OPTIONS, type FindOptions } from '@shared/find';
-import { ColorPickerOverlay } from './ColorPickerOverlay';
 import { ExportMenuOverlay } from './ExportMenuOverlay';
 import type { HighlighterController } from './HighlighterController';
 import { LaserPointerOverlay } from './LaserPointerOverlay';
@@ -159,6 +158,7 @@ import type { TerminalManager } from '../terminal/TerminalManager';
 import { cursorWarper } from '../platform/CursorWarper';
 import { rendererDevServerUrl } from '../platform/devServer';
 import { appPagePrefix, loadAppPage } from '../protocol/appPages';
+import { pageBackgrounds } from '../protocol/homePage';
 
 interface Rect {
   readonly x: number;
@@ -179,9 +179,6 @@ interface ClosedTab {
 /** How long, in ms, a web page takes to fade away before going to the home page (`navigate`). */
 const HOME_FADE_MS = 250;
 
-/** The home page's background (`homePage.ts`): what a page fades to on its way there. */
-const HOME_BACKGROUND = { light: '#ffffff', dark: '#202124' } as const;
-
 /** How long, in ms, a newly shown tab takes to fade in when switching tabs (`fadeInTab`). */
 const TAB_FADE_MS = 400;
 
@@ -199,9 +196,6 @@ const TAB_FADE_COVER_MS = 50;
 const APP_PAGE_CONTENT =
   ':is(.pdf-viewer__body:not(.pdf-viewer__body--empty), .md-viewer > .md-viewer__body, .history__table-wrap, ' +
   '.terminal__surface) > *';
-
-/** The colour a newly shown tab fades in from: the chrome's own (`--color-chrome-bg`), by theme. */
-const TAB_FADE_COLOR = { light: '#f1f3f4', dark: '#202124' } as const;
 
 /** How long each of the split's two pages takes to fade out, and then back in, as the sides swap (`swapSplitSides`). */
 const SPLIT_SWAP_FADE_MS = 160;
@@ -383,6 +377,24 @@ function isPointerModeKind(kind: TabState['kind'] | undefined): kind is 'pdf' | 
  * view) — split view only ever adds a second, "secondary" view alongside
  * it, never replaces the active-tab invariant.
  */
+/** The keys that move between tabs and workspaces and show or hide the sidebar (`handleAppNavigationKey`). */
+const NAVIGATION_COMMANDS = ['nextTab', 'previousTab', 'nextWorkspace', 'previousWorkspace', 'toggleSidebar'] as const;
+type NavigationCommand = (typeof NAVIGATION_COMMANDS)[number];
+
+/** The toolbar tools' keys (`handleToolShortcut`). */
+const TOOL_COMMANDS = [
+  'panTool',
+  'selectTool',
+  'laserPointer',
+  'pen',
+  'highlighter',
+  'comments',
+  'textBox',
+  'crop',
+  'elementSelector',
+  'revertAnnotations',
+] as const;
+
 export class TabManager {
   // Aliases onto `SharedTabRegistry`'s own maps (see its class doc comment)
   // rather than each window's own copy — every existing method below that
@@ -454,6 +466,8 @@ export class TabManager {
    * slides ever change it and every other layout just reads it.
    */
   private rightInsetNow = TOOLS_SIDEBAR_WIDTH_PX;
+  /** Settings → Keybindings: each command's keys now, for the shortcuts this class checks itself. */
+  private readonly keys = new KeyBindings(() => this.settings().keybindings.overrides);
   private laserPointerActive = false;
   /** Tabs multi-selected (Ctrl/Shift+click), active tab included. Read through `currentTabSelection`, which prunes stale entries. */
   private selectedTabIds = new Set<string>();
@@ -521,7 +535,6 @@ export class TabManager {
   private readonly terminals: TerminalManager;
   private readonly suggestionsOverlay: SuggestionsOverlay;
   private readonly tooltipOverlay: TooltipOverlay;
-  private readonly colorPickerOverlay: ColorPickerOverlay;
   private readonly exportMenuOverlay: ExportMenuOverlay;
   /** The tab row's "+" menu (`NewTabMenu`): a second menu overlay of its own, so the two menus never close each other. */
   private readonly newTabMenuOverlay: ExportMenuOverlay;
@@ -679,11 +692,6 @@ export class TabManager {
       (index) => this.window.webContents.send(IpcChannel.AddressSuggestionsSelect, index),
     );
     this.tooltipOverlay = new TooltipOverlay(this.window);
-    this.colorPickerOverlay = new ColorPickerOverlay(
-      this.window,
-      (payload) => this.window.webContents.send(IpcChannel.ColorPickerColorChanged, payload),
-      () => this.window.webContents.send(IpcChannel.ColorPickerCloseRequested),
-    );
     this.exportMenuOverlay = new ExportMenuOverlay(
       this.window,
       (action) => this.runExportAction(action),
@@ -795,6 +803,10 @@ export class TabManager {
     // Alt let go in another app never reaches this one: leaving the window ends a held Alt's swap.
     this.window.on('blur', () => this.endQuickSwitch());
     this.window.webContents.on('before-input-event', (event, input) => {
+      // Settings → Keybindings is recording a key: it's the recorder's, whatever it does now.
+      if (isRecordingKey()) {
+        return;
+      }
       // Alt held alone swaps the pointer for quick access; it takes no key, so everything below still sees them.
       this.handleQuickPointerKey(input);
       if (
@@ -816,14 +828,7 @@ export class TabManager {
       if (this.handleTextSensitiveShortcut(event, input) || this.handleElementEditHistoryKey(event, input)) {
         return;
       }
-      if (
-        input.type === 'keyDown' &&
-        !input.isAutoRepeat &&
-        (input.control || input.meta) &&
-        !input.alt &&
-        !input.shift &&
-        input.key.toLowerCase() === '`'
-      ) {
+      if (input.type === 'keyDown' && !input.isAutoRepeat && this.keys.oneOf(input, ['focusTerminal'])) {
         event.preventDefault();
         this.focusActiveTerminal();
       }
@@ -918,7 +923,8 @@ export class TabManager {
   // ── Tabs ─────────────────────────────────────────────────────────────
 
   /**
-   * Whether a workspace already holds `MAX_TABS_PER_WORKSPACE` tabs.
+   * Whether a workspace already holds as many tabs as Settings → Layout allows (`maxTabsPerWorkspace`). Only ever
+   * `>=`: lowering the limit closes nothing, it only stops new tabs until there are fewer.
    * @param workspaceId The workspace to check.
    * @param excludingTabId A tab to leave out of the count — for a tab that's about to move *into* this workspace, so
    *   it doesn't count against itself.
@@ -930,7 +936,7 @@ export class TabManager {
         count++;
       }
     }
-    return count >= MAX_TABS_PER_WORKSPACE;
+    return count >= this.settings().layout.maxTabsPerWorkspace;
   }
 
   /**
@@ -1007,13 +1013,17 @@ export class TabManager {
    *   workspace. Callers that pass this explicitly always do so with the
    *   value already equal to `activeWorkspaceId` (see `switchWorkspace`),
    *   so the newly created tab is always the one about to become visible.
+   * @param after A tab to place it right after in the row, instead of at the end.
    * @returns The full browser state after the tab is created.
    */
-  public createTab(url?: string, workspaceId?: string): BrowserState {
+  public createTab(url?: string, workspaceId?: string, after?: string): BrowserState {
     if (this.isWorkspaceFull(workspaceId ?? this.activeWorkspaceId)) {
       return this.getState();
     }
     const id = this.createBrowserTabState(url, workspaceId ?? this.activeWorkspaceId);
+    if (after !== undefined) {
+      this.placeTabAfter(id, after);
+    }
     // A newly opened tab starts focused (`startContentState`).
     this.openingTab = true;
     this.activateTab(id);
@@ -1038,7 +1048,14 @@ export class TabManager {
     }
     // General → New tab opens: the home page (the built-in one or the user's own), or a blank page.
     const opens = url ?? (this.settings().general.newTabOpens === 'blank' ? 'about:blank' : this.homeUrl());
-    const state = this.createTab(opens, workspaceId);
+    // Layout → New tabs open: next to the active tab (in its workspace), or at the end of the row.
+    const into = workspaceId ?? this.activeWorkspaceId;
+    const active = this.activeTabId;
+    const nextTo =
+      this.settings().layout.newTabPosition === 'next' && active !== null && this.states.get(active)?.workspaceId === into
+        ? active
+        : undefined;
+    const state = this.createTab(opens, workspaceId, nextTo);
     this.focusAddressBarPastTabLoad(state.activeTabId);
     return state;
   }
@@ -1802,8 +1819,9 @@ export class TabManager {
   }
 
   /**
-   * The note editor's block shortcuts, Google Docs style: Ctrl+Alt+0–6 (normal text, headings 1–6), Ctrl+Shift+7/8/9
-   * (numbered, bulleted, checklist), and Ctrl+Alt+C/D/H/I (callout, divider, raw HTML, picture). Matched by physical
+   * The note editor's shortcuts (Settings → Keybindings → Notes), by default Google Docs style: Ctrl+Alt+0–6 (normal
+   * text, headings 1–6), Ctrl+Shift+7/8/9 (numbered, bulleted, checklist), Ctrl+Alt+C/D/H/I (callout, divider, raw
+   * HTML, picture), Ctrl+B, Ctrl+I, Ctrl+Shift+U/K/L (bold, italic, link, code block, LaTeX). Matched by physical
    * key, since Ctrl+Alt is AltGr on many layouts and Shift turns the digits into symbols. Only taken while a note is
    * being edited and has the caret (`formatMarkdown`); otherwise the key goes on as usual.
    * @param event The input event, so a handled key can `preventDefault`.
@@ -1815,8 +1833,10 @@ export class TabManager {
     if (input.type !== 'keyDown' || !(input.control || input.meta) || this.states.get(id)?.kind !== 'markdown') {
       return false;
     }
-    const action = markdownFormatShortcut(input);
-    if (action === null) {
+    // Settings → Keybindings: the Notes group's keys, taken only here, so they can share keys with the app's.
+    const command = this.keys.commandFor(input, ['note']);
+    const action = MARKDOWN_FORMAT_ACTIONS.find((candidate) => candidate === command) ?? null;
+    if (action === null || commandInfo(action)?.scope !== 'note') {
       return false;
     }
     if (input.isAutoRepeat) {
@@ -3457,12 +3477,6 @@ export class TabManager {
     this.tooltipOverlay.sync(payload);
   }
 
-  /** Applies `ColorPicker`'s latest sync — see `ColorPickerOverlay.sync`. */
-  public syncColorPicker(payload: ColorPickerSyncPayload): void {
-    const activeTabView = this.activeTabId ? (this.views.get(this.activeTabId) ?? null) : null;
-    this.colorPickerOverlay.sync(payload, activeTabView);
-  }
-
   /** Applies `ExportMenu`'s latest sync — see `ExportMenuOverlay.sync`. */
   public syncExportMenu(payload: ExportMenuSyncPayload): void {
     const activeTabView = this.activeTabId ? (this.views.get(this.activeTabId) ?? null) : null;
@@ -3563,7 +3577,6 @@ export class TabManager {
     this.unsubscribeSearch();
     this.suggestionsOverlay.dispose();
     this.tooltipOverlay.dispose();
-    this.colorPickerOverlay.dispose();
     this.exportMenuOverlay.dispose();
     this.newTabMenuOverlay.dispose();
     this.pageMenuOverlay.dispose();
@@ -4309,7 +4322,7 @@ export class TabManager {
     if (wc.isDestroyed()) {
       return;
     }
-    const color = nativeTheme.shouldUseDarkColors ? TAB_FADE_COLOR.dark : TAB_FADE_COLOR.light;
+    const color = this.pageBackground();
     // Held at its start while the tab being left is still over it, then faded, and taken off the page once done.
     const timing = `${TAB_FADE_MS}ms ease-out ${TAB_FADE_COVER_MS}ms both`;
     const css = seeThrough
@@ -4350,6 +4363,15 @@ export class TabManager {
   private readonly fadingHome = new Set<string>();
 
   /**
+   * The theme in use's background for the mode shown (Settings → Color): the home page's, and the colour a tab fades
+   * in from or to the home page through.
+   */
+  private pageBackground(): string {
+    const backgrounds = pageBackgrounds(this.settings().color);
+    return nativeTheme.shouldUseDarkColors ? backgrounds.dark : backgrounds.light;
+  }
+
+  /**
    * Fades a tab's page away, then loads the home page in its place. A cover over the page fades in to the home page's
    * background, so the home page then appears with no jump.
    * @param id The tab.
@@ -4361,7 +4383,7 @@ export class TabManager {
     }
     this.fadingHome.add(id);
     const wc = view.webContents;
-    const color = nativeTheme.shouldUseDarkColors ? HOME_BACKGROUND.dark : HOME_BACKGROUND.light;
+    const color = this.pageBackground();
     const go = (): void => {
       this.fadingHome.delete(id);
       if (!wc.isDestroyed()) {
@@ -5110,7 +5132,7 @@ export class TabManager {
     return this.getState();
   }
 
-  /** Whether moving `tabIds` into `workspaceId` would push it past `MAX_TABS_PER_WORKSPACE`. */
+  /** Whether moving `tabIds` into `workspaceId` would push it past Settings → Layout's tab limit. */
   private wouldExceedTabLimit(workspaceId: string, tabIds: readonly string[]): boolean {
     const ids = new Set(tabIds);
     for (const [tabId, state] of this.states) {
@@ -5118,7 +5140,7 @@ export class TabManager {
         ids.add(tabId);
       }
     }
-    return ids.size > MAX_TABS_PER_WORKSPACE;
+    return ids.size > this.settings().layout.maxTabsPerWorkspace;
   }
 
   /**
@@ -5819,7 +5841,7 @@ export class TabManager {
         try {
           const image = await view.webContents.capturePage();
           return (
-            `<image x="${bounds.x - left}" y="${bounds.y - top}" width="${bounds.width}" height="${bounds.height}" ` +
+            `<image x="${bounds.x - this.areaLeftEdge(left)}" y="${bounds.y - top}" width="${bounds.width}" height="${bounds.height}" ` +
             `preserveAspectRatio="none" href="${image.toDataURL()}"/>`
           );
         } catch {
@@ -5941,7 +5963,7 @@ export class TabManager {
       return this.getState();
     }
     this.splitSwapping = true;
-    const color = nativeTheme.shouldUseDarkColors ? TAB_FADE_COLOR.dark : TAB_FADE_COLOR.light;
+    const color = this.pageBackground();
     const cover = (from: number, to: number, easing: string): string =>
       `@keyframes portalogia-split-swap-${from} { from { opacity: ${from}; } to { opacity: ${to}; } } ` +
       `html::after { content: ''; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; ` +
@@ -7351,9 +7373,9 @@ export class TabManager {
             // Measured from the tab area's own edges, which the snapshot is pinned to: its right edge is the Tools
             // sidebar's left one, not the window's.
             {
-              left: area.x - fromLeft,
+              left: area.x - this.areaLeftEdge(fromLeft),
               top: area.y - top,
-              right: width - this.rightInsetNow - area.x - area.width,
+              right: width - this.areaRightInset(fromLeft) - area.x - area.width,
               bottom: height - area.y - area.height,
             },
             this.framesActiveView() ? CONTENT_FRAME_RADIUS_PX - CONTENT_FRAME_BORDER_PX : 0,
@@ -7605,7 +7627,9 @@ export class TabManager {
    * @returns Whether the key was one of them and was handled.
    */
   private handleTabNumberShortcut(event: Electron.Event, input: Electron.Input): boolean {
-    const index = input.type === 'keyDown' ? tabNumberIndex(input) : null;
+    // Settings → Keybindings: Go to Tab 1–9, by default the number keys.
+    const command = input.type === 'keyDown' ? this.keys.commandFor(input, ['chrome']) : null;
+    const index = command?.startsWith('goToTab') ? Number(command.slice('goToTab'.length)) - 1 : null;
     if (
       index === null ||
       !this.activeTabId ||
@@ -7663,30 +7687,26 @@ export class TabManager {
    * @returns Whether the key was one of them and was handled.
    */
   private handleWindowShortcut(event: Electron.Event, input: Electron.Input): boolean {
-    // Ctrl+Shift+? (the ? key, Shift+/): the search bar, emptied, from anywhere. Matched by physical key, since
-    // Shift turns `/` into `?` (or something else on another layout).
-    if (
-      input.type === 'keyDown' &&
-      (input.control || input.meta) &&
-      input.shift &&
-      !input.alt &&
-      input.code === 'Slash'
-    ) {
-      event.preventDefault();
-      if (!input.isAutoRepeat) {
-        this.requestFocusAddressBar(true);
-      }
-      return true;
+    if (input.type !== 'keyDown') {
+      return false;
     }
-    // Ctrl+Shift+L: the address bar's URL/Search toggle, for a web tab. Any other tab passes it on (in a note it's
-    // LaTeX, `handleMarkdownFormatShortcut`). Matched by physical key.
-    if (
-      input.type === 'keyDown' &&
-      (input.control || input.meta) &&
-      input.shift &&
-      !input.alt &&
-      input.code === 'KeyL'
-    ) {
+    // Settings → Keybindings: each command's keys now (by default Ctrl+Shift+?, Ctrl+Shift+L, Ctrl+Alt+G/A/T/S/M/Enter).
+    const command = this.keys.oneOf(input, [
+      'focusSearchBar',
+      'toggleAddressMode',
+      'searchWithGoogle',
+      'adBlockSite',
+      'traceSite',
+      'splitScreen',
+      'minimize',
+      'maximize',
+    ]);
+    if (command === null) {
+      return false;
+    }
+    if (command === 'toggleAddressMode') {
+      // The address bar's URL/Search toggle, for a web tab. Any other tab passes it on (in a note it's LaTeX,
+      // `handleMarkdownFormatShortcut`).
       const target = this.focusedPageTabId() ?? this.activeTabId;
       if (!target || this.states.get(target)?.kind !== 'browser') {
         return false;
@@ -7697,36 +7717,42 @@ export class TabManager {
       }
       return true;
     }
-    if (input.type !== 'keyDown' || input.isAutoRepeat || !(input.control || input.meta) || !input.alt || input.shift) {
-      return false;
-    }
-    if (!['KeyM', 'Enter', 'KeyS', 'KeyT', 'KeyG', 'KeyA'].includes(input.code)) {
-      return false;
-    }
     event.preventDefault();
-    if (this.window.isDestroyed()) {
+    // A held key repeats; only the first press counts.
+    if (input.isAutoRepeat || this.window.isDestroyed()) {
       return true;
     }
-    if (input.code === 'KeyG') {
-      // The toolbar's Search with Google button.
-      this.toggleSearchWithGoogle();
-    } else if (input.code === 'KeyA') {
-      // The ad blocker, for the active web page's site.
-      this.toggleAdBlockForActiveSite();
-    } else if (input.code === 'KeyT') {
-      // Site tracing over the active web page (a no-op on any other tab: see `toggleTrace`).
-      if (this.activeTabId) {
-        this.toggleTrace(this.activeTabId);
-      }
-    } else if (input.code === 'KeyS') {
-      // Split screen: the two selected tabs side by side, or back to one.
-      this.toggleSplitScreen();
-    } else if (input.code === 'KeyM') {
-      this.window.minimize();
-    } else if (this.window.isMaximized()) {
-      this.window.unmaximize();
-    } else {
-      this.window.maximize();
+    switch (command) {
+      case 'focusSearchBar':
+        // The search bar, emptied, from anywhere.
+        this.requestFocusAddressBar(true);
+        break;
+      case 'searchWithGoogle':
+        this.toggleSearchWithGoogle();
+        break;
+      case 'adBlockSite':
+        // The ad blocker, for the active web page's site.
+        this.toggleAdBlockForActiveSite();
+        break;
+      case 'traceSite':
+        // Site tracing over the active web page (a no-op on any other tab: see `toggleTrace`).
+        if (this.activeTabId) {
+          this.toggleTrace(this.activeTabId);
+        }
+        break;
+      case 'splitScreen':
+        // The two selected tabs side by side, or back to one.
+        this.toggleSplitScreen();
+        break;
+      case 'minimize':
+        this.window.minimize();
+        break;
+      default:
+        if (this.window.isMaximized()) {
+          this.window.unmaximize();
+        } else {
+          this.window.maximize();
+        }
     }
     return true;
   }
@@ -7749,30 +7775,22 @@ export class TabManager {
     if (this.handleToolShortcut(event, input, this.activeTabId)) {
       return true;
     }
-    const key = input.key.toLowerCase();
-    const cmdOrCtrl = input.control || input.meta;
-    if (input.alt && !cmdOrCtrl && !input.shift && (key === 'arrowleft' || key === 'arrowright')) {
-      event.preventDefault();
-      if (this.activeTabId) {
-        if (key === 'arrowleft') {
-          this.goBack(this.activeTabId);
-        } else {
-          this.goForward(this.activeTabId);
+    const command = this.keys.oneOf(input, [...NAVIGATION_COMMANDS, 'back', 'forward', 'focusAddressBar']);
+    switch (command) {
+      case null:
+        return false;
+      case 'back':
+      case 'forward':
+        event.preventDefault();
+        if (this.activeTabId) {
+          if (command === 'back') {
+            this.goBack(this.activeTabId);
+          } else {
+            this.goForward(this.activeTabId);
+          }
         }
-      }
-      return true;
-    }
-    if (!cmdOrCtrl || input.alt || input.shift) {
-      return false;
-    }
-    switch (key) {
-      case 'arrowleft':
-      case 'arrowright':
-      case 'arrowup':
-      case 'arrowdown':
-      case 'l':
-        return this.handleAppNavigationKey(event, key);
-      case '/':
+        return true;
+      case 'focusAddressBar':
         event.preventDefault();
         // A held key repeats; only the first press counts.
         if (!input.isAutoRepeat) {
@@ -7780,7 +7798,7 @@ export class TabManager {
         }
         return true;
       default:
-        return false;
+        return this.handleAppNavigationKey(event, command);
     }
   }
 
@@ -7788,18 +7806,18 @@ export class TabManager {
    * The keys that move between tabs and workspaces and show or hide the sidebar — Ctrl+←/→ (tabs), Ctrl+↑/↓
    * (workspaces) and Ctrl+L (the sidebar) — for an unfocused or editing tab. A focused tab's page keeps them.
    * @param event The input event, so a handled key can `preventDefault`.
-   * @param key The key, lowercased (already known to be one of them, with Ctrl and nothing else).
+   * @param command Which of them (Settings → Keybindings has their keys).
    * @returns Whether the key was taken.
    */
-  private handleAppNavigationKey(event: Electron.Event, key: string): boolean {
+  private handleAppNavigationKey(event: Electron.Event, command: NavigationCommand): boolean {
     if (this.appKeysHeldByPage()) {
       return false;
     }
     event.preventDefault();
-    if (key === 'arrowleft' || key === 'arrowright') {
-      this.cycleTab(key === 'arrowright' ? 1 : -1);
-    } else if (key === 'arrowup' || key === 'arrowdown') {
-      this.cycleWorkspace(key === 'arrowdown' ? 1 : -1);
+    if (command === 'nextTab' || command === 'previousTab') {
+      this.cycleTab(command === 'nextTab' ? 1 : -1);
+    } else if (command === 'nextWorkspace' || command === 'previousWorkspace') {
+      this.cycleWorkspace(command === 'nextWorkspace' ? 1 : -1);
     } else {
       this.toggleSidebar();
     }
@@ -7823,8 +7841,8 @@ export class TabManager {
     if (input.type !== 'keyDown') {
       return false;
     }
-    const pointerMode = pointerModeShortcut(input);
-    if (!isToolShortcut(input) && !pointerMode) {
+    const command = this.keys.oneOf(input, TOOL_COMMANDS);
+    if (command === null) {
       return false;
     }
     event.preventDefault();
@@ -7832,35 +7850,35 @@ export class TabManager {
     if (input.isAutoRepeat) {
       return true;
     }
-    if (pointerMode) {
-      if (tabId) {
-        this.setPointerMode(tabId, pointerMode);
-      }
-      return true;
-    }
-    switch (input.key.toLowerCase()) {
-      case 'i':
+    switch (command) {
+      case 'panTool':
+      case 'selectTool':
+        if (tabId) {
+          this.setPointerMode(tabId, command === 'panTool' ? 'pan' : 'select');
+        }
+        break;
+      case 'laserPointer':
         this.toggleLaserPointer();
         break;
-      case 'p':
+      case 'pen':
         this.togglePen();
         break;
-      case 'j':
+      case 'highlighter':
         this.toggleHighlighter();
         break;
-      case 'm':
+      case 'comments':
         this.toggleCommentTool();
         break;
-      case 'e':
+      case 'textBox':
         this.toggleTextTool();
         break;
-      case 'x':
+      case 'crop':
         this.toggleCrop();
         break;
-      case 'y':
+      case 'elementSelector':
         this.toggleElementSelector();
         break;
-      case 'r':
+      case 'revertAnnotations':
         // Confirmed first, as the Tools sidebar's Revert is: the chrome asks for "REVERT" to be typed, then reverts.
         if (tabId) {
           this.requestRevert();
@@ -8471,9 +8489,9 @@ export class TabManager {
     return {
       crop,
       insets: {
-        left: bounds.x + crop.x - border - left,
+        left: bounds.x + crop.x - border - this.areaLeftEdge(left),
         top: bounds.y + crop.y - border - top,
-        right: width - this.rightInsetNow - bounds.x - crop.x - crop.width - border,
+        right: width - this.areaRightInset(left) - bounds.x - crop.x - crop.width - border,
         bottom: windowHeight - bounds.y - crop.y - crop.height - border,
       },
       radius: selfFramed
@@ -8707,6 +8725,24 @@ export class TabManager {
   }
 
   /**
+   * Where the tab area starts from the window's left edge, given the workspace sidebar's width `left`: that width,
+   * or the Tools sidebar's once Settings → Layout has swapped the two.
+   * @param left The workspace sidebar's width now.
+   */
+  private areaLeftEdge(left: number): number {
+    return this.settings().layout.sidebarsSwapped ? this.rightInsetNow : left;
+  }
+
+  /**
+   * How far the tab area stops short of the window's right edge: the Tools sidebar's width, or the workspace sidebar's
+   * once swapped (`areaLeftEdge`'s other side).
+   * @param left The workspace sidebar's width now.
+   */
+  private areaRightInset(left: number): number {
+    return this.settings().layout.sidebarsSwapped ? left : this.rightInsetNow;
+  }
+
+  /**
    * The sidebar's resting horizontal inset: `SIDEBAR_WIDTH_PX` while
    * shown, 0 in Focus Mode (nothing left to clear — full immersion, no
    * lingering rail), or `SIDEBAR_COLLAPSED_WIDTH_PX` when toggled off
@@ -8784,9 +8820,10 @@ export class TabManager {
     const insetX = this.framesActiveView() ? CONTENT_FRAME_INSET_X_PX + CONTENT_FRAME_BORDER_PX : 0;
     const insetY = this.framesActiveView() ? CONTENT_FRAME_INSET_Y_PX + CONTENT_FRAME_BORDER_PX : 0;
     return {
-      x: left + insetX,
+      x: this.areaLeftEdge(left) + insetX,
       y: top + insetY,
-      // The Tools sidebar takes the right edge (`rightInsetNow`), as the workspaces take the left.
+      // The Tools sidebar takes the right edge (`rightInsetNow`), as the workspaces take the left (each the other with
+      // Settings → Layout's sidebars swapped: `areaLeftEdge`).
       width: Math.max(0, width - left - this.rightInsetNow - 2 * insetX),
       height: Math.max(0, height - top - this.bottomInset() - 2 * insetY),
     };
@@ -8854,8 +8891,8 @@ export class TabManager {
       };
     };
     return {
-      primary: pane(split.primaryTabId, left + gap),
-      secondary: pane(split.secondaryTabId, left + 2 * gap + frameWidth),
+      primary: pane(split.primaryTabId, this.areaLeftEdge(left) + gap),
+      secondary: pane(split.secondaryTabId, this.areaLeftEdge(left) + 2 * gap + frameWidth),
     };
   }
 
@@ -9358,52 +9395,39 @@ export class TabManager {
           event.preventDefault();
           return;
         }
-        const cmdOrCtrl = input.control || input.meta;
-        if (!cmdOrCtrl || input.alt) {
+        // Settings → Keybindings: only these few commands reach past a terminal, whatever keys they have now.
+        const command = owner.keys.oneOf(input, ['focusTerminal', 'find', 'zoomIn', 'zoomOut', 'actualSize', 'focusZoom']);
+        if (command === null) {
           return;
         }
-        // Ctrl+` (no shell or readline binding uses backtick) hands OS
-        // keyboard focus back to the chrome, so every other shortcut works
-        // normally again. See this method's own doc comment for why
-        // nothing else here runs while a terminal tab has the keyboard.
-        if (!input.shift && input.key.toLowerCase() === '`') {
-          event.preventDefault();
-          owner.leavePage();
-          return;
-        }
-        // Find is taken here too, deliberately: a terminal has a buffer worth searching, and Ctrl+F is the
-        // shortcut for it (VS Code's integrated terminal does the same). It costs the shell its Ctrl+F
-        // forward-one-character binding; the Right arrow does the same job.
-        if (!input.shift && input.key.toLowerCase() === 'f') {
-          event.preventDefault();
-          owner.openFind();
-          return;
-        }
-        // Zoom, unlike every other chrome shortcut, isn't suppressed here
-        // — a terminal tab's text needs to be resizable exactly as much as
-        // a page's does, and no shell binds these either. Matched on
-        // `input.code` (the physical key, e.g. "Equal") rather than
-        // `input.key` (the character it produces): that keeps Shift out of
-        // it entirely — no separate "Shift produces '+' on this layout"
-        // case needed — and numpad +/-/0 report their own distinct codes
-        // that still mean the same thing here.
-        if (input.code === 'Equal' || input.code === 'NumpadAdd') {
-          event.preventDefault();
-          owner.zoomIn();
-        } else if (input.code === 'Minus' || input.code === 'NumpadSubtract') {
-          event.preventDefault();
-          owner.zoomOut();
-        } else if (input.code === 'Digit0' || input.code === 'Numpad0') {
-          event.preventDefault();
-          // Shift is the one thing that *does* still matter for this one
-          // key — Ctrl+0 resets the zoom, Ctrl+Shift+0 jumps the cursor to
-          // `ZoomControl`'s own percent field instead of touching zoom at
-          // all, same pairing as the browser-tab switch below.
-          if (input.shift) {
-            owner.requestFocusZoom();
-          } else {
+        event.preventDefault();
+        switch (command) {
+          case 'focusTerminal':
+            // By default Ctrl+` (no shell or readline binding uses backtick): hands OS keyboard focus back to the
+            // chrome, so every other shortcut works normally again. See this method's own doc comment for why
+            // nothing else here runs while a terminal tab has the keyboard.
+            owner.leavePage();
+            break;
+          case 'find':
+            // Find is taken here too, deliberately: a terminal has a buffer worth searching, and Ctrl+F is the
+            // shortcut for it (VS Code's integrated terminal does the same). It costs the shell its Ctrl+F
+            // forward-one-character binding; the Right arrow does the same job.
+            owner.openFind();
+            break;
+          // Zoom, unlike every other chrome shortcut, isn't suppressed here — a terminal tab's text needs to be
+          // resizable exactly as much as a page's does, and no shell binds these either.
+          case 'zoomIn':
+            owner.zoomIn();
+            break;
+          case 'zoomOut':
+            owner.zoomOut();
+            break;
+          case 'actualSize':
             owner.resetZoom();
-          }
+            break;
+          default:
+            // Jumps the cursor to `ZoomControl`'s own percent field instead of touching the zoom.
+            owner.requestFocusZoom();
         }
         return;
       }
@@ -9453,14 +9477,10 @@ export class TabManager {
       if (editingHere && owner.handleToolShortcut(event, input, id)) {
         return;
       }
-      if (
-        editingHere &&
-        (input.control || input.meta) &&
-        !input.alt &&
-        !input.shift &&
-        ['arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(key) &&
-        owner.handleAppNavigationKey(event, key)
-      ) {
+      const command = owner.keys.commandFor(input);
+      // Ctrl+←/→/↑/↓ by default. The sidebar's key is below: it works from a focused page too, unlike these.
+      const moving = NAVIGATION_COMMANDS.find((candidate) => candidate === command && candidate !== 'toggleSidebar');
+      if (editingHere && moving && owner.handleAppNavigationKey(event, moving)) {
         return;
       }
 
@@ -9484,260 +9504,186 @@ export class TabManager {
         }
       }
 
-      const cmdOrCtrl = input.control || input.meta;
+      // Undo and redo (Ctrl+Z, Ctrl+Y: kept, never rebound) go to the tool that's on. Only intercepted while the
+      // highlighter, pen, crop or element selector is on — otherwise they fall through untouched, so a page's own
+      // undo (a text field, a rich editor) and Electron's native `role: 'undo'` menu item both keep working. Never
+      // stolen on a terminal tab at all (see this method's own doc comment): Ctrl+Z suspends a Unix shell's
+      // foreground process — a binding this app must never shadow.
+      if ((input.control || input.meta) && !input.alt && !input.shift && (key === 'z' || key === 'y')) {
+        owner.undoOrRedoTool(event, id, key === 'z' ? 'undo' : 'redo');
+        return;
+      }
 
-      if (input.alt && !cmdOrCtrl && !input.shift) {
-        if (key === 'arrowleft') {
-          event.preventDefault();
+      // The app's shortcuts, by command, with the keys Settings → Keybindings has for each now. A page can keep any
+      // key, so each is taken here, before the page sees it — the same commands as the menu, which a page swallowing
+      // the key would otherwise never reach.
+      if (command === null) {
+        return;
+      }
+      const take = (): void => event.preventDefault();
+      switch (command) {
+        case 'back':
+          take();
           owner.goBack(id);
-        } else if (key === 'arrowright') {
-          event.preventDefault();
+          return;
+        case 'forward':
+          take();
           owner.goForward(id);
-        }
-        return;
-      }
-
-      if (cmdOrCtrl && input.alt && key === 'w') {
-        event.preventDefault();
-        if (input.shift) {
-          // Ctrl+Shift+Alt+W — the workspace equivalent of Ctrl+Shift+W:
-          // closes every workspace and resets the last one, same as
-          // repeating the combo below until only one is left.
-          owner.closeAllWorkspaces();
-        } else {
-          // The deliberately-harder-to-hit combo for closing the whole
-          // workspace — plain Ctrl+W (below) only ever closes a tab.
-          // `removeWorkspace` itself refuses to act when this is the last
-          // remaining workspace, so this can never close the window.
+          return;
+        case 'closeWorkspace':
+          // The deliberately-harder-to-hit combo for closing the whole workspace — plain Ctrl+W only ever closes a
+          // tab. `removeWorkspace` itself refuses to act when this is the last workspace, so this can never close
+          // the window.
+          take();
           owner.removeSelectionOrActiveWorkspace();
-        }
-        return;
-      }
-
-      if (!cmdOrCtrl || input.alt) {
-        return;
-      }
-
-      // Zoom, checked by physical key (`input.code`) rather than the
-      // character it produces (`key`, used by every case below) — that
-      // way it fires the same whether or not Shift is held (some layouts
-      // need it to actually produce '+'), and ahead of the Shift/non-Shift
-      // switches below so neither needs its own copy of this check. Same
-      // reasoning as the terminal branch's own version above.
-      if (input.code === 'Equal' || input.code === 'NumpadAdd') {
-        event.preventDefault();
-        owner.zoomIn();
-        return;
-      }
-      if (input.code === 'Minus' || input.code === 'NumpadSubtract') {
-        event.preventDefault();
-        owner.zoomOut();
-        return;
-      }
-      if (input.code === 'Digit0' || input.code === 'Numpad0') {
-        event.preventDefault();
-        // Ctrl+Shift+0 jumps the cursor to `ZoomControl`'s own percent
-        // field instead of resetting the zoom — Shift is the one thing
-        // that still distinguishes this key, since every other zoom key
-        // above deliberately ignores it.
-        if (input.shift) {
-          owner.requestFocusZoom();
-        } else {
+          return;
+        case 'closeAllWorkspaces':
+          // The workspace equivalent of Close All Tabs: closes every workspace and resets the last one.
+          take();
+          owner.closeAllWorkspaces();
+          return;
+        case 'zoomIn':
+          take();
+          owner.zoomIn();
+          return;
+        case 'zoomOut':
+          take();
+          owner.zoomOut();
+          return;
+        case 'actualSize':
+          take();
           owner.resetZoom();
-        }
-        return;
-      }
-
-      if (input.shift) {
-        switch (key) {
-          case 't':
-            event.preventDefault();
-            owner.restoreLastClosedTab();
-            return;
-          case 'w':
-            event.preventDefault();
-            owner.closeAllTabs();
-            return;
-          case 'f':
-            event.preventDefault();
-            owner.toggleFocusMode();
-            return;
-          case 'd':
-            event.preventDefault();
-            owner.duplicateTab(id);
-            return;
-          case 'b':
-            // Same as buildMenu.ts's `CmdOrCtrl+Shift+B` ("Bookmark Page").
-            event.preventDefault();
-            owner.requestBookmarkPopup();
-            return;
-          case 'p':
-            // Same as buildMenu.ts's `CmdOrCtrl+Shift+P` ("New PDF Viewer").
-            event.preventDefault();
-            owner.createPdfTab();
-            return;
-          case 's':
-            // Same as buildMenu.ts's `CmdOrCtrl+Shift+S` ("Workspace Images…").
-            event.preventDefault();
-            owner.requestWorkspaceImages();
-            return;
-          case 'u':
-            // Make a link (the editor's right-click menu has the same command); a no-op unless a note is being edited.
-            event.preventDefault();
-            owner.formatMarkdown(id, 'link');
-            return;
-          case 'l':
-            event.preventDefault();
-            owner.formatMarkdown(id, 'latex');
-            return;
-          case 'k':
-            event.preventDefault();
-            owner.formatMarkdown(id, 'code');
-            return;
-          case 'g':
-            // Same as buildMenu.ts's `CmdOrCtrl+Shift+G` ("Toggle View/Edit"); a no-op off a Markdown tab.
-            event.preventDefault();
-            owner.toggleMarkdownMode(id);
-            return;
-          case 'c':
-            // Same as buildMenu.ts's `CmdOrCtrl+Shift+C` ("Close Note or PDF"): the toolbar's Close button, on a PDF or Markdown tab.
-            event.preventDefault();
-            owner.closePdfFile(id);
-            owner.closeMarkdownFile(id);
-            return;
-          case 'm':
-            // Same as buildMenu.ts's `CmdOrCtrl+Shift+M` ("New Markdown Tab").
-            event.preventDefault();
-            owner.createMarkdownTab();
-            return;
-          case 'h':
-            // Same as buildMenu.ts's `CmdOrCtrl+Shift+H` ("New History Tab").
-            event.preventDefault();
-            owner.createHistoryTab();
-            return;
-          case '>':
-            // Shift is what actually produces '>' (it's Shift+Period on a
-            // US layout) — this is Ctrl+> from a key-event's perspective,
-            // not a separate Ctrl+Shift+> binding, same as buildMenu.ts's
-            // `CmdOrCtrl+>` accelerator for the same action.
-            event.preventDefault();
-            owner.createTerminalTab();
-            return;
-          default:
-            return;
-        }
-      }
-
-      switch (key) {
-        case 'o':
-          // Same as buildMenu.ts's `CmdOrCtrl+O` ("Open PDF"); each is a no-op on a tab of the other kind.
-          event.preventDefault();
+          return;
+        case 'focusZoom':
+          // The cursor to `ZoomControl`'s own percent field, instead of touching the zoom.
+          take();
+          owner.requestFocusZoom();
+          return;
+        case 'reopenClosedTab':
+          take();
+          owner.restoreLastClosedTab();
+          return;
+        case 'closeAllTabs':
+          take();
+          owner.closeAllTabs();
+          return;
+        case 'focusMode':
+          take();
+          owner.toggleFocusMode();
+          return;
+        case 'duplicateTab':
+          take();
+          owner.duplicateTab(id);
+          return;
+        case 'bookmarkPage':
+          take();
+          owner.requestBookmarkPopup();
+          return;
+        case 'newPdf':
+          take();
+          owner.createPdfTab();
+          return;
+        case 'workspaceImages':
+          take();
+          owner.requestWorkspaceImages();
+          return;
+        case 'toggleNoteMode':
+          // A no-op off a Markdown tab.
+          take();
+          owner.toggleMarkdownMode(id);
+          return;
+        case 'closeFile':
+          // The toolbar's Close button, on a PDF or Markdown tab.
+          take();
+          owner.closePdfFile(id);
+          owner.closeMarkdownFile(id);
+          return;
+        case 'newMarkdown':
+          take();
+          owner.createMarkdownTab();
+          return;
+        case 'newHistory':
+          take();
+          owner.createHistoryTab();
+          return;
+        case 'newTerminal':
+          take();
+          owner.createTerminalTab();
+          return;
+        case 'openFile':
+          // Each is a no-op on a tab of the other kind.
+          take();
           void owner.openPdfFile(id);
           void owner.openMarkdownFile(id);
           return;
-        case 'w':
-          event.preventDefault();
+        case 'closeTab':
+          take();
           owner.closeSelectionOrTab(id);
           return;
-        case 'n':
-          event.preventDefault();
+        case 'newTab':
+          take();
           owner.createTabAndFocusAddressBar();
           return;
-        case 'q':
-          // Same action as Ctrl+Shift+N, under a second accelerator — see
-          // buildMenu.ts's hidden "New Workspace" (Ctrl+Q) entry for why.
-          event.preventDefault();
+        case 'newWorkspace':
+          take();
           owner.createWorkspace();
           return;
-        case 't':
-          event.preventDefault();
-          owner.restoreLastClosedTab();
-          return;
-        case 'b':
-          // While a note is being edited Ctrl+B is Bold, as in any editor (bookmarking is Ctrl+Shift+B).
-          if (owner.formatMarkdown(id, 'bold')) {
-            event.preventDefault();
-          }
-          return;
-        case 'z':
-          // Only intercepted while the highlighter or pen tool is on —
-          // otherwise this falls through untouched, so a page's own undo (a
-          // text field, a rich editor) and Electron's native `role: 'undo'`
-          // menu item both keep working exactly as before. Never stolen on a
-          // terminal tab at all (see this method's own doc comment): this
-          // `case` only exists in the browser-tab branch of the switch, and
-          // Ctrl+Z suspends a Unix shell's foreground process — a binding
-          // this app must never shadow. The two tools are mutually
-          // exclusive (`setHighlighter`/`setPen`), so at most one branch
-          // below ever actually runs.
-          if (owner.states.get(id)?.kind === 'markdown') {
-            // A note's page keeps its own history of marks; it undoes when told to.
-            if (owner.highlighterActive || owner.penActive) {
-              event.preventDefault();
-              owner.views.get(id)?.webContents.send(IpcChannel.MarkdownUndo);
-            }
-          } else if (owner.states.get(id)?.kind === 'pdf') {
-            // A PDF page keeps its own history (marks and crops); it undoes when told to.
-            if (owner.highlighterActive || owner.penActive || owner.cropActive) {
-              event.preventDefault();
-              owner.views.get(id)?.webContents.send(IpcChannel.PdfUndo);
-            }
-          } else if (owner.highlighterActive) {
-            event.preventDefault();
-            owner.highlighter.undo(id);
-          } else if (owner.penActive) {
-            event.preventDefault();
-            owner.penController.undo(id);
-          } else if (owner.elementSelectorActive) {
-            event.preventDefault();
-            owner.elementEdits.undo(id);
-          }
-          return;
-        case 'y':
-          if (owner.states.get(id)?.kind === 'markdown') {
-            if (owner.highlighterActive || owner.penActive) {
-              event.preventDefault();
-              owner.views.get(id)?.webContents.send(IpcChannel.MarkdownRedo);
-            }
-          } else if (owner.states.get(id)?.kind === 'pdf') {
-            if (owner.highlighterActive || owner.penActive || owner.cropActive) {
-              event.preventDefault();
-              owner.views.get(id)?.webContents.send(IpcChannel.PdfRedo);
-            }
-          } else if (owner.highlighterActive) {
-            event.preventDefault();
-            owner.highlighter.redo(id);
-          } else if (owner.penActive) {
-            event.preventDefault();
-            owner.penController.redo(id);
-          } else if (owner.elementSelectorActive) {
-            event.preventDefault();
-            owner.elementEdits.redo(id);
-          }
-          return;
-        case 'f':
-          // Same as buildMenu.ts's `CmdOrCtrl+F` ("Find"). Shift+F is Focus Mode, handled above.
-          event.preventDefault();
+        case 'find':
+          take();
           owner.openFind();
           return;
-        case 'h':
-          event.preventDefault();
+        case 'home':
+          take();
           owner.goHome(id);
           return;
-        case 'l':
-          // Focused, Ctrl+L is the page's own.
-          owner.handleAppNavigationKey(event, key);
+        case 'toggleSidebar':
+          // Focused, the sidebar's key is the page's own (`handleAppNavigationKey` stands aside).
+          owner.handleAppNavigationKey(event, 'toggleSidebar');
           return;
-        case '/':
-          event.preventDefault();
+        case 'focusAddressBar':
+          take();
           owner.requestFocusAddressBar();
           return;
-        // Ctrl+←/→/↑/↓ (tabs and workspaces) are left to a focused page: they move between tabs from the chrome
-        // (`handleTextSensitiveShortcut`), or from an editing page (above).
+        // The rest are the menu's alone (its accelerators reach them from a page), or the chrome's: the tools' keys
+        // work only from the chrome or an editing page, like the keys that move between tabs.
         default:
           return;
       }
     });
+  }
+
+  /**
+   * Ctrl+Z or Ctrl+Y in a page, while a tool that keeps its own history is on: undoes or redoes the tool's last step
+   * instead of the page's. Otherwise the key goes on to the page.
+   * @param event The input event, so a taken key can `preventDefault`.
+   * @param id The tab.
+   * @param which Undo or redo.
+   */
+  private undoOrRedoTool(event: Electron.Event, id: string, which: 'undo' | 'redo'): void {
+    const kind = this.states.get(id)?.kind;
+    const page = this.views.get(id)?.webContents;
+    if (kind === 'markdown') {
+      // A note's page keeps its own history of marks; it undoes when told to.
+      if (this.highlighterActive || this.penActive) {
+        event.preventDefault();
+        page?.send(which === 'undo' ? IpcChannel.MarkdownUndo : IpcChannel.MarkdownRedo);
+      }
+    } else if (kind === 'pdf') {
+      // A PDF page keeps its own history (marks and crops); it undoes when told to.
+      if (this.highlighterActive || this.penActive || this.cropActive) {
+        event.preventDefault();
+        page?.send(which === 'undo' ? IpcChannel.PdfUndo : IpcChannel.PdfRedo);
+      }
+    } else if (this.highlighterActive) {
+      event.preventDefault();
+      this.highlighter[which](id);
+    } else if (this.penActive) {
+      event.preventDefault();
+      this.penController[which](id);
+    } else if (this.elementSelectorActive) {
+      event.preventDefault();
+      this.elementEdits[which](id);
+    }
   }
 
   /**

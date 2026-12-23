@@ -29,13 +29,13 @@ export default defineConfig({
     resolve: { alias: sharedAlias },
     build: {
       rollupOptions: {
-        // `terminal`, `suggestions`, `tooltip`, `colorPicker`, and
+        // `terminal`, `suggestions`, `tooltip` and
         // `tabZoom` are narrower preloads for a terminal tab's, the
         // address bar's suggestions overlay's, the collapsed sidebar's
-        // tooltip overlay's, the accent color picker's overlay's, and a
+        // tooltip overlay's, and a
         // browser tab's own `WebContentsView`s (see
         // `src/preload/terminal.ts`, `src/preload/suggestions.ts`,
-        // `src/preload/tooltip.ts`, `src/preload/colorPicker.ts`, and
+        // `src/preload/tooltip.ts`, and
         // `src/preload/tabZoom.ts`) — separate bundles so neither
         // sandboxed renderer ever has the full chrome-facing `PortalogiaApi`
         // in its preload, only the handful of channels each one needs.
@@ -44,7 +44,6 @@ export default defineConfig({
           terminal: resolve(__dirname, 'src/preload/terminal.ts'),
           suggestions: resolve(__dirname, 'src/preload/suggestions.ts'),
           tooltip: resolve(__dirname, 'src/preload/tooltip.ts'),
-          colorPicker: resolve(__dirname, 'src/preload/colorPicker.ts'),
           exportMenu: resolve(__dirname, 'src/preload/exportMenu.ts'),
           pdf: resolve(__dirname, 'src/preload/pdf.ts'),
           markdown: resolve(__dirname, 'src/preload/markdown.ts'),
@@ -96,19 +95,18 @@ export default defineConfig({
     ],
     build: {
       rollupOptions: {
-        // `terminal`, `suggestions`, `tooltip`, `colorPicker`, and
+        // `terminal`, `suggestions`, `tooltip` and
         // `laserPointer` are additional pages for a terminal tab's, the
         // address bar's suggestions overlay's, the collapsed sidebar's
-        // tooltip overlay's, the accent color picker's overlay's, and the
+        // tooltip overlay's, and the
         // laser pointer overlay's own `WebContentsView`s to load — see
         // `TabManager.createTerminalTab`, `SuggestionsOverlay`,
-        // `TooltipOverlay`, `ColorPickerOverlay`, and `LaserPointerOverlay`.
+        // `TooltipOverlay`, and `LaserPointerOverlay`.
         input: {
           index: resolve(__dirname, 'src/renderer/index.html'),
           terminal: resolve(__dirname, 'src/renderer/terminal.html'),
           suggestions: resolve(__dirname, 'src/renderer/suggestions.html'),
           tooltip: resolve(__dirname, 'src/renderer/tooltip.html'),
-          colorPicker: resolve(__dirname, 'src/renderer/color-picker.html'),
           exportMenu: resolve(__dirname, 'src/renderer/export-menu.html'),
           pdf: resolve(__dirname, 'src/renderer/pdf.html'),
           markdown: resolve(__dirname, 'src/renderer/markdown.html'),

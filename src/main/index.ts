@@ -6,7 +6,20 @@
 import { rm } from 'node:fs/promises';
 import { existsSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, clipboard as electronClipboard, ipcMain, Menu, net, powerMonitor, protocol, safeStorage, session } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  clipboard as electronClipboard,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  net,
+  powerMonitor,
+  protocol,
+  safeStorage,
+  session,
+  webContents,
+} from 'electron';
 import { pathToFileURL } from 'node:url';
 import { APP_PAGE_SCHEME, LOCAL_PAGE_SCHEME, MAX_WORKSPACES, PORTALOGIA_SCHEME } from '@shared/constants';
 import { isAppPageAddress, serveAppPage } from './protocol/appPageFiles';
@@ -40,7 +53,9 @@ import { SharedTabRegistry } from './browser/SharedTabRegistry';
 import { SiteRequestLog } from './browser/SiteRequestLog';
 import { SiteTraceService } from './browser/SiteTraceService';
 import { forgetTrustedCodeBlocks, TabManager } from './browser/TabManager';
+import { KeyBindings } from './browser/KeyBindings';
 import { applySpellcheck, followDownloadSettings, registerGeneralSettingsIpc } from './settings/GeneralSettings';
+import { registerKeybindingsSettingsIpc } from './settings/KeybindingsSettings';
 import { z } from 'zod';
 import type { PasswordResult } from '@shared/passwordRules';
 import { CopyNotifier } from './browser/CopyNotifier';
@@ -54,12 +69,15 @@ import { registerTabIpc } from './ipc/registerTabIpc';
 import { registerThemeIpc } from './ipc/registerThemeIpc';
 import { requestFinished, requestStarted, responseStarted } from './browser/loadProgress';
 import { registerStatusIpc } from './ipc/registerStatusIpc';
+import { registerPrivacySettingsIpc } from './settings/PrivacySettings';
+import { sitePermissionRule } from './settings/privacyRules';
+import { SitePermissionStore } from './settings/SitePermissionStore';
 import { registerWindowIpc } from './ipc/registerWindowIpc';
 import { chromeWindowOf } from './ipc/senderGuards';
 import { buildMenu, OPEN_NEW_WINDOW_MENU_ID } from './menu/buildMenu';
 import { GeoLookup } from './net/GeoLookup';
 import { replayTraceFile, spawnTracert, TraceRunner } from './net/TraceRunner';
-import { buildHomePageHtml } from './protocol/homePage';
+import { buildHomePageHtml, homeBackgroundCss, pageBackgrounds } from './protocol/homePage';
 import { serveSearchPage } from './protocol/searchPage';
 import { BraveSearchProvider } from './search/BraveSearchProvider';
 import { fixtureFetch } from './search/fixtureFetch';
@@ -154,6 +172,8 @@ let activeTabManager: TabManager | null = null;
 // whichever window last had OS focus (clicking into a background window is
 // ordinary, not a focus-stealing gesture).
 const tabManagersByWindowId = new Map<number, TabManager>();
+/** Each command's keys for the menu (Settings → Keybindings); made with the first menu, once the settings are read. */
+let menuKeys: KeyBindings | undefined;
 
 // Everything main does as the app quits, under one `before-quit` listener rather than one each: a dozen of them
 // tripped Node's possible-leak warning. Run in the order they were added.
@@ -170,6 +190,9 @@ app.on('before-quit', (event) => {
 // The Settings popup's settings (`settings.json`), one set for every window.
 const settingsStore = new SettingsStore(join(app.getPath('userData'), 'settings.json'));
 onBeforeQuit(() => settingsStore.flush());
+// Light or dark from the start (dark by default), not Windows' choice: the password screen and every page drawn
+// before the chrome has loaded (which sets it from then on, `setNativeTheme`) follow it.
+nativeTheme.themeSource = settingsStore.get().color.mode;
 
 // Bookmarks aren't scoped to a window — one store, shared by every
 // `TabManager` and by the `portalogia://home` page each of them can show.
@@ -397,7 +420,12 @@ const adBlocker = new AdBlocker(
       }
     }
   },
+  // Privacy in Settings: Do Not Track, GPC, tracking parameters, list refresh and third-party cookies.
+  () => settingsStore.get().privacy,
 );
+// Privacy → Site permissions: what each site was allowed, and what the user took back.
+const sitePermissionStore = new SitePermissionStore(join(app.getPath('userData'), 'site-permissions.json'));
+onBeforeQuit(() => sitePermissionStore.flush());
 
 // Every open terminal tab's own pty process — one instance shared the same
 // way `sharedRegistry` is, since a terminal tab can now move between
@@ -460,16 +488,20 @@ void app.whenReady().then(() => {
   // writing text to the clipboard, what a "Copy" button asks for (`navigator.clipboard.writeText`). The write is
   // sanitized and can't read anything back — reading the clipboard (`clipboard-read`) stays refused, as browsers ask
   // first. The app's pages are asked about since they moved off `file:` to `portalogia-app:` (SEC-006).
-  const isGrantedPermission = (permission: string, url: string): boolean =>
-    (/^https?:/i.test(url) || isAppPageAddress(url)) &&
-    (permission === 'fullscreen' || permission === 'clipboard-sanitized-write');
+  // Each grant is noted for Privacy → Site permissions, and one the user took back there is refused from then on.
+  const isGrantedPermission = sitePermissionRule(
+    (permission, url) =>
+      (/^https?:/i.test(url) || isAppPageAddress(url)) &&
+      (permission === 'fullscreen' || permission === 'clipboard-sanitized-write'),
+    sitePermissionStore,
+  );
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback, details) => {
-    callback(isGrantedPermission(permission, details.requestingUrl));
+    callback(isGrantedPermission(permission, details.requestingUrl, true));
   });
   // And the same answer when a page only asks whether it has one (`navigator.permissions.query`, listing cameras and
   // microphones): with no check handler, Electron says yes to everything, which told sites the refused ones were granted.
   session.defaultSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin) =>
-    isGrantedPermission(permission, requestingOrigin),
+    isGrantedPermission(permission, requestingOrigin, false),
   );
 
   protocol.handle(PORTALOGIA_SCHEME, (request) => {
@@ -489,7 +521,7 @@ void app.whenReady().then(() => {
     if (url.hostname !== 'home') {
       return new Response('Not found', { status: 404 });
     }
-    return new Response(buildHomePageHtml(), {
+    return new Response(buildHomePageHtml(pageBackgrounds(settingsStore.get().color)), {
       headers: {
         'content-type': 'text/html; charset=utf-8',
         // No script runs on this page at all, so this is defense in depth
@@ -604,16 +636,66 @@ void app.whenReady().then(() => {
   registerSearchIpc(getSearchService(), resolveTabForContents);
   registerMarkdownIpc(resolveTabManagerForEvent, resolveTabManagerForTab);
   registerWindowIpc();
-  registerStatusIpc();
+  registerStatusIpc(settingsStore);
   registerThemeIpc();
   registerSettingsIpc(settingsStore);
   registerGeneralSettingsIpc(settingsStore);
+  registerKeybindingsSettingsIpc(
+    settingsStore,
+    // While a key is recorded the menu is down, so none of its accelerators takes the key first.
+    (recording) => {
+      if (recording) {
+        Menu.setApplicationMenu(null);
+      } else if (!appCovers?.covered) {
+        installMenu();
+      }
+    },
+  );
+  registerPrivacySettingsIpc(
+    {
+      store: settingsStore,
+      adBlocker,
+      permissions: sitePermissionStore,
+      session: session.defaultSession,
+      clearHistory: (range) => historyController.clear(range),
+      clearSearches: (range) => recentSearchStore.removeSince(HistoryController.cutoffFor(range, Date.now())),
+  });
   // General → Downloads and Spellcheck, applied to the session every tab uses, now and at each change.
   followDownloadSettings(session.defaultSession, () => settingsStore.get());
   applySpellcheck(session.defaultSession, settingsStore.get().general);
+  // An open home page takes a theme's new backgrounds at once (a new one is built in them); the last inserted rule is
+  // taken off first, so a page holds one.
+  const homeThemeCss = new WeakMap<Electron.WebContents, string>();
   settingsStore.onChange((settings, changed) => {
+    if (changed.includes('color')) {
+      const css = homeBackgroundCss(pageBackgrounds(settings.color));
+      for (const contents of webContents.getAllWebContents()) {
+        if (contents.isDestroyed() || !contents.getURL().startsWith('portalogia://home')) {
+          continue;
+        }
+        const previous = homeThemeCss.get(contents);
+        if (previous) {
+          void contents.removeInsertedCSS(previous).catch(() => undefined);
+        }
+        void contents
+          .insertCSS(css)
+          .then((key) => homeThemeCss.set(contents, key))
+          .catch(() => undefined);
+      }
+    }
     if (changed.includes('general')) {
       applySpellcheck(session.defaultSession, settings.general);
+    }
+    // Keybindings: the menu shows (and its accelerators take) the new keys. Not while the app is covered, which has
+    // no menu at all; uncovering puts it back up with them.
+    if (changed.includes('keybindings') && !appCovers?.covered) {
+      installMenu();
+    }
+    // Layout → Sidebars swapped: every window's pages move to the other side of their sidebars.
+    if (changed.includes('layout')) {
+      for (const manager of tabManagersByWindowId.values()) {
+        manager.updateBounds();
+      }
     }
   });
   registerAdBlockIpc(adBlocker);
@@ -675,6 +757,7 @@ async function startApp(): Promise<void> {
 
 /** Puts up the application menu, and with it every shortcut (taken away while the app is covered, `AppCovers`). */
 function installMenu(): void {
+  const keys = (menuKeys ??= new KeyBindings(() => settingsStore.get().keybindings.overrides));
   buildMenu(
     () => activeTabManager,
     () => activeTabManager?.getState().activeTabId ?? null,
@@ -686,6 +769,7 @@ function installMenu(): void {
     () => openNewWindow(activeTabManager),
     adBlocker,
     () => lockApp(),
+    (id) => keys.bindings().keys.get(id) ?? [],
   );
   syncOpenNewWindowMenu();
 }

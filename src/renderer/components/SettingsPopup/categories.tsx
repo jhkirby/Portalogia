@@ -5,16 +5,19 @@
 
 import type { ComponentType } from 'react';
 import type { SettingsCategory } from '@shared/settings';
+import { ColorSettings } from './categories/ColorSettings';
 import { GeneralSettings } from './categories/GeneralSettings';
+import { PrivacySettings } from './categories/PrivacySettings';
+import { LayoutSettings } from './categories/LayoutSettings';
+import { KeybindingsSettings } from './categories/KeybindingsSettings';
+import { COMMANDS } from '@shared/keybindings';
 import { SecuritySettings } from './categories/SecuritySettings';
 import { GeneralIcon, KeyboardIcon, LayoutIcon, LockIcon, PaletteIcon, ShieldIcon } from '../icons';
 
-/** One setting as search finds it: the row it jumps to (`SettingRow`'s `id`), its name, and other words for it. */
+/** One setting as search finds it: the row it jumps to (`SettingRow`'s `id`), and its name as the row shows it. */
 export interface SettingIndexEntry {
   readonly id: string;
   readonly label: string;
-  /** Words someone might search for that aren't in the label. */
-  readonly keywords?: string;
 }
 
 /** One category of the left panel. */
@@ -42,15 +45,15 @@ export const SETTINGS_CATEGORY_LIST: readonly SettingsCategoryInfo[] = [
     Icon: GeneralIcon,
     Content: GeneralSettings,
     rows: [
-      { id: 'general.homePage', label: 'Home page', keywords: 'start page address' },
-      { id: 'general.newTabOpens', label: 'New tab opens', keywords: 'blank address bar' },
-      { id: 'general.search', label: 'Search engine', keywords: 'google brave results quota' },
-      { id: 'general.suggestions', label: 'Search suggestions', keywords: 'address bar history' },
-      { id: 'general.downloads', label: 'Downloads', keywords: 'folder save ask' },
-      { id: 'general.spellcheck', label: 'Spellcheck', keywords: 'spelling language dictionary' },
-      { id: 'general.about', label: 'About Portalogia', keywords: 'version update licences licenses' },
-      { id: 'general.importExport', label: 'Import and export settings', keywords: 'backup json file' },
-      { id: 'general.resetAll', label: 'Reset all settings', keywords: 'defaults' },
+      { id: 'general.homePage', label: 'Home page' },
+      { id: 'general.newTabOpens', label: 'New tab opens' },
+      { id: 'general.search', label: 'Search engine' },
+      { id: 'general.suggestions', label: 'Search suggestions' },
+      { id: 'general.downloads', label: 'Download folder' },
+      { id: 'general.spellcheck', label: 'Spellcheck' },
+      { id: 'general.about', label: 'Portalogia' },
+      { id: 'general.importExport', label: 'Import and export settings' },
+      { id: 'general.resetAll', label: 'Reset all settings' },
     ],
   },
   {
@@ -61,18 +64,18 @@ export const SETTINGS_CATEGORY_LIST: readonly SettingsCategoryInfo[] = [
     Content: SecuritySettings,
     rows: [
       { id: 'security.changePassword', label: 'Change password' },
-      { id: 'security.lockNow', label: 'Lock now', keywords: 'lock screen' },
-      { id: 'security.appLogin', label: 'Ask for the password at start', keywords: 'login startup' },
-      { id: 'security.appIdleLock', label: 'Lock the app when idle', keywords: 'away timeout minutes' },
-      { id: 'security.secretsLock', label: 'Lock secrets when idle', keywords: 'timeout minutes passwords' },
-      { id: 'security.lockOnOsLock', label: 'Lock when Windows locks', keywords: 'sleep computer' },
+      { id: 'security.lockNow', label: 'Lock now' },
+      { id: 'security.appLogin', label: 'Ask for the password at start' },
+      { id: 'security.appIdleLock', label: 'Lock the app when idle' },
+      { id: 'security.secretsLock', label: 'Lock secrets when idle' },
+      { id: 'security.lockOnOsLock', label: 'Lock when Windows locks' },
       { id: 'security.lockLastTab', label: 'Lock when the last Secrets tab closes' },
-      { id: 'security.autofillDefault', label: 'Autofill in new tabs', keywords: 'fill passwords usernames' },
-      { id: 'security.autofillMode', label: 'When to fill', keywords: 'autofill focus load' },
-      { id: 'security.clipboardClear', label: 'Clear copied secrets after', keywords: 'clipboard seconds' },
-      { id: 'security.codeBlocks', label: 'Run code blocks', keywords: 'markdown terminal' },
-      { id: 'security.codeApprovals', label: 'Reset code block approvals', keywords: 'markdown trust' },
-      { id: 'security.httpMarking', label: 'Mark plain http pages', keywords: 'insecure not secure address bar' },
+      { id: 'security.autofillDefault', label: 'Autofill in new tabs' },
+      { id: 'security.autofillMode', label: 'When to fill' },
+      { id: 'security.clipboardClear', label: 'Clear copied secrets after' },
+      { id: 'security.codeBlocks', label: 'Run code blocks' },
+      { id: 'security.codeApprovals', label: 'Reset code block approvals' },
+      { id: 'security.httpMarking', label: 'Mark plain http pages' },
     ],
   },
   {
@@ -80,15 +83,21 @@ export const SETTINGS_CATEGORY_LIST: readonly SettingsCategoryInfo[] = [
     title: 'Privacy',
     description: 'Tracking, ad blocking, cookies and the weather.',
     Icon: ShieldIcon,
-    Content: null,
+    Content: PrivacySettings,
     rows: [
-      { id: 'privacy.doNotTrack', label: 'Send Do Not Track', keywords: 'dnt' },
-      { id: 'privacy.globalPrivacyControl', label: 'Send Global Privacy Control', keywords: 'gpc' },
-      { id: 'privacy.stripTracking', label: 'Remove tracking from addresses', keywords: 'utm parameters' },
-      { id: 'privacy.adBlockRefresh', label: 'Refresh ad block lists', keywords: 'adblock filters' },
-      { id: 'privacy.weather', label: 'Weather', keywords: 'location city temperature' },
+      { id: 'privacy.adBlock', label: 'Block ads' },
+      { id: 'privacy.adBlockRefresh', label: 'Filter lists' },
+      { id: 'privacy.adBlockListRefresh', label: 'Refresh the lists while the app runs' },
+      { id: 'privacy.doNotTrack', label: 'Send Do Not Track' },
+      { id: 'privacy.globalPrivacyControl', label: 'Send Global Privacy Control' },
+      { id: 'privacy.stripTracking', label: 'Remove tracking from addresses' },
+      { id: 'privacy.weather', label: 'Show the weather' },
+      { id: 'privacy.weatherCities', label: 'City' },
+      { id: 'privacy.weatherUnit', label: 'Default unit' },
+      { id: 'privacy.weatherRotate', label: 'Rotate units' },
+      { id: 'privacy.clearData', label: 'Clear browsing data' },
       { id: 'privacy.thirdPartyCookies', label: 'Block third-party cookies' },
-      { id: 'privacy.clearCookies', label: 'Clear cookies when the app closes', keywords: 'sites' },
+      { id: 'privacy.permissions', label: 'Allowed sites' },
     ],
   },
   {
@@ -96,27 +105,37 @@ export const SETTINGS_CATEGORY_LIST: readonly SettingsCategoryInfo[] = [
     title: 'Color',
     description: 'Themes, light and dark, and the moving backgrounds.',
     Icon: PaletteIcon,
-    Content: null,
+    Content: ColorSettings,
     rows: [
-      { id: 'color.themes', label: 'Themes', keywords: 'accent primary colour color' },
-      { id: 'color.mode', label: 'Light or dark', keywords: 'theme mode' },
-      { id: 'color.backgrounds', label: 'Moving backgrounds', keywords: 'animation speed metal fluid' },
+      { id: 'color.themes', label: 'Themes' },
+      { id: 'color.primary', label: 'Primary' },
+      { id: 'color.light', label: 'Light Background' },
+      { id: 'color.dark', label: 'Dark Background' },
+      { id: 'color.mode', label: 'Light or dark' },
+      { id: 'color.backgrounds', label: 'Moving backgrounds' },
+      { id: 'color.backgroundSpeed', label: 'Speed' },
     ],
   },
   {
     id: 'layout',
     title: 'Layout',
-    description: 'Sidebars, tabs, the toolbar, bookmarks and the status bar.',
+    description: 'Sidebars, tabs, the toolbar and the status bar.',
     Icon: LayoutIcon,
-    Content: null,
+    Content: LayoutSettings,
     rows: [
-      { id: 'layout.sidebarsSwapped', label: 'Swap the sidebars', keywords: 'left right' },
-      { id: 'layout.maxTabs', label: 'Tabs per workspace', keywords: 'limit maximum' },
-      { id: 'layout.newTabPosition', label: 'Where new tabs open', keywords: 'next end' },
-      { id: 'layout.toolbar', label: 'Toolbar buttons', keywords: 'hide order zoom' },
-      { id: 'layout.bookmarksBar', label: 'Bookmarks bar' },
-      { id: 'layout.statusBar', label: 'Status bar items', keywords: 'battery wifi clock' },
-      { id: 'layout.clock', label: 'Clock', keywords: '24-hour seconds time' },
+      { id: 'layout.sidebars', label: 'Swap sidebars' },
+      { id: 'layout.maxTabs', label: 'Tabs per workspace' },
+      { id: 'layout.newTabPosition', label: 'New tabs open' },
+      { id: 'layout.toolbar', label: 'Toolbar buttons' },
+      { id: 'layout.status.clock', label: 'Show clock' },
+      { id: 'layout.status.weather', label: 'Show weather' },
+      { id: 'layout.status.sound', label: 'Show sound' },
+      { id: 'layout.status.wifi', label: 'Show Wi-Fi' },
+      { id: 'layout.status.bluetooth', label: 'Show bluetooth' },
+      { id: 'layout.status.battery', label: 'Show battery' },
+      { id: 'layout.status.pageStats', label: 'Show page stats' },
+      { id: 'layout.clock24h', label: 'Clock' },
+      { id: 'layout.clockSeconds', label: 'Show seconds' },
     ],
   },
   {
@@ -124,10 +143,14 @@ export const SETTINGS_CATEGORY_LIST: readonly SettingsCategoryInfo[] = [
     title: 'Keybindings',
     description: 'Every keyboard shortcut, and the keys you chose instead.',
     Icon: KeyboardIcon,
-    Content: null,
+    Content: KeybindingsSettings,
     rows: [
-      { id: 'keybindings.list', label: 'Keyboard shortcuts', keywords: 'keys zoom tabs find' },
-      { id: 'keybindings.reset', label: 'Reset every shortcut', keywords: 'defaults keys' },
+      // Every command, so the popup's search finds a shortcut by its name.
+      ...COMMANDS.map((command) => ({
+        id: `keybindings.${command.id}`,
+        label: command.label,
+      })),
+      { id: 'keybindings.importExport', label: 'Import and export shortcuts' },
     ],
   },
 ];
@@ -138,7 +161,7 @@ export interface SettingSearchResult extends SettingIndexEntry {
 }
 
 /**
- * The rows matching what's typed: each word must appear in the row's label, its other words or its category's title.
+ * The rows matching what's typed: each word must appear in the row's label, as the row shows it.
  * @returns In panel order, at most 30.
  */
 export function searchSettings(query: string): SettingSearchResult[] {
@@ -149,7 +172,7 @@ export function searchSettings(query: string): SettingSearchResult[] {
   const results: SettingSearchResult[] = [];
   for (const category of SETTINGS_CATEGORY_LIST) {
     for (const row of category.rows) {
-      const haystack = `${row.label} ${row.keywords ?? ''} ${category.title}`.toLowerCase();
+      const haystack = row.label.toLowerCase();
       if (words.every((word) => haystack.includes(word))) {
         results.push({ ...row, category });
       }

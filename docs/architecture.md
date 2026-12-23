@@ -79,7 +79,6 @@ A Portalogia window is not one web page. It is a stack of native views.
 | --- | --- | --- |
 | Address suggestions | `suggestions.html` | `SuggestionsOverlay` |
 | Sidebar tooltips | `tooltip.html` | `TooltipOverlay` |
-| Accent color picker | `color-picker.html` | `ColorPickerOverlay` |
 | Export menu | `export-menu.html` | `ExportMenuOverlay` |
 | Find bar | `find.html` | `FindOverlay` |
 | Laser pointer | `laser-pointer.html` | `LaserPointerOverlay` |
@@ -123,7 +122,10 @@ loads its own page with its own preload:
 | `src/main/adblock/` | `AdBlocker` wraps Ghostery's engine and owns the session's only `onHeadersReceived` listener, which other code (such as the chrome's CSP) registers through. `AdBlockStore` holds settings. `trackingParams` strips tracking query parameters. |
 | `src/main/terminal/` | `TerminalManager` owns node-pty processes. `shell.ts` picks the shell. |
 | `src/main/ipc/` | One `register*Ipc` module per area. `senderGuards.ts` checks who sent a message. |
-| `src/main/menu/buildMenu.ts` | The application menu and every keyboard shortcut. |
+| `src/main/menu/buildMenu.ts` | The application menu. Each item names a command; its keys come from `src/shared/keybindings.ts` (`COMMANDS`, every shortcut and its default keys) merged with Settings → Keybindings, and the menu is built again when they change. |
+| `src/main/browser/KeyBindings.ts` | Matches a key press to a command (`commandFor`), for the shortcuts `TabManager` takes itself before a page or a text box could. While Settings records a key, it stands aside. |
+| `src/main/settings/` | `SettingsStore` (`settings.json`, checked by the zod schemas in `src/shared/settings.ts`, with get/set/reset/onChange), and each category's requests that aren't a setting's value (`GeneralSettings`, `PrivacySettings`, `KeybindingsSettings`). `SitePermissionStore` keeps the sites given a permission. |
+| `src/main/security/` | The app password (`PasswordService`, over `SecretStore`), the password screen at start (`setup.html`, before any session is restored) and over a locked app (`AppCovers`), and what locks the app or the secrets (`AppLocker`, `SecretsLocker`). |
 | `src/main/protocol/homePage.ts` | The `portalogia://home` page. |
 | `src/main/search/` | Search results. `BraveSearchProvider` calls the Brave Search API (safe search always strict) behind the `SearchProvider` interface, so another source can replace it. `SearchService` holds each tab's last results in RAM only, answers Back and Reload from them, and drops them when the tab's history no longer has the page. `SearchQuotaStore`, `SearchKeyStore` (key encrypted with `safeStorage`) and `SearchSettingsStore` persist the rest. `imageDownload` saves a viewer image. `fixtureFetch` answers from hand-written responses in e2e tests. |
 | `src/main/protocol/searchPage.ts`, `src/main/ipc/registerSearchIpc.ts`, `src/main/ipc/searchSender.ts` | The `portalogia://search` page (served from the build, or proxied to the dev server) and its channels, answered only for the top frame of a tab showing it. |
@@ -228,6 +230,9 @@ on Windows):
 | `pdf-annotations.json` | `PdfAnnotationStore`: marks on PDFs, keyed by document |
 | `markdown-annotations.json` | `MarkdownAnnotationStore` |
 | `adblock.json`, `adblock/engine.bin` | Ad-blocker settings, and the engine built from the last list refresh (its scripts are always replaced with the pinned ones) |
+| `settings.json` | `SettingsStore`: every setting in Settings, by category. Validated whole on read; a bad file falls back to the defaults. |
+| `secrets.json` | `SecretStore`: the app password's check and the secrets, sealed with it. Deleting it (with the app closed) is the only way back from a forgotten password, and loses every secret. |
+| `site-permissions.json` | `SitePermissionStore`: permissions given to sites, and those taken back in Settings → Privacy |
 | `search-key.json`, `search-quota.json`, `search-settings.json` | `SearchKeyStore` (encrypted Brave key), `SearchQuotaStore` (numbers only), `SearchSettingsStore` (Search with Google). Search results are never written to disk. |
 
 Stores follow three rules:
@@ -250,8 +255,8 @@ alias:
 | Target | Entry | Output |
 | --- | --- | --- |
 | main | `src/main/index.ts` | `out/main/index.js` (ESM, dependencies left external) |
-| preload | 12 entries in `src/preload/` | `out/preload/*.cjs`. Sandboxed preloads load through a CommonJS loader, so they are forced to CJS. |
-| renderer | 11 HTML pages in `src/renderer/` | `out/renderer/` |
+| preload | 15 entries in `src/preload/` | `out/preload/*.cjs`. Sandboxed preloads load through a CommonJS loader, so they are forced to CJS. |
+| renderer | 15 HTML pages in `src/renderer/` | `out/renderer/` |
 
 A small `page-csp` plugin writes a Content-Security-Policy `<meta>` into every
 built page: the strict Markdown policy for `markdown.html`, and the app-page
@@ -308,7 +313,7 @@ src/
   renderer/
     *.html, *-main.tsx  One entry pair per page
     components/       One folder per component, with an index.ts barrel
-    hooks/            useTabs, useTheme, useAccentColor, ...
+    hooks/            useTabs, useTheme, useThemeColors, useSettings, ...
     lib/              Renderer-only helpers (Markdown editor, shortcuts, ...)
     styles/           tokens/, components/, pages/
   shared/             Code safe for both sides of the process boundary

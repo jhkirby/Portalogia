@@ -3,7 +3,7 @@
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
 // Last Modified: 2026-11-12
 
-import { formatAltShortcut } from '../../lib/shortcuts';
+import { shortcutOf } from '../../lib/shortcuts';
 
 interface NavControlsProps {
   /** Whether the active tab has back history. */
@@ -27,7 +27,7 @@ export function NavControls({ canGoBack, canGoForward, onBack, onForward }: NavC
         onClick={onBack}
         disabled={!canGoBack}
         aria-label="Back"
-        data-tooltip={`Back (${formatAltShortcut('←')})`}
+        data-tooltip={`Back (${shortcutOf('back')})`}
       >
         ‹
       </button>
@@ -37,7 +37,7 @@ export function NavControls({ canGoBack, canGoForward, onBack, onForward }: NavC
         onClick={onForward}
         disabled={!canGoForward}
         aria-label="Forward"
-        data-tooltip={`Forward (${formatAltShortcut('→')})`}
+        data-tooltip={`Forward (${shortcutOf('forward')})`}
       >
         ›
       </button>

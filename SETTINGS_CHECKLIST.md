@@ -17,8 +17,10 @@ touches, then a check that it works.
 - No copying from, pasting into or dragging text in or out of a password box.
 - Until a password is set, the app shows only the password setup screen. One box is used twice: set, then retype.
   A mismatch returns to step 1.
-- Forgot password: resets by erasing every secret (type DELETE), then returns to the setup screen. There is no
-  recovery by email or phone, and MFA is not being built.
+- Forgot password: ~~resets by erasing every secret (type DELETE), then returns to the setup screen~~. Removed after it
+  was built: there is no reset in the app. Deleting `secrets.json` from userData erases the password and every
+  secret, and the next start shows the setup screen. There is no recovery by email or phone, and MFA is not being
+  built.
 - App login is a toggle, off by default. When it's on, the start screen looks like the setup screen, with one
   *Enter Password* box.
 - Themes are tiles. Clicking a tile opens it for editing only; **Use this theme** switches to it. A theme is a
@@ -366,48 +368,77 @@ touches, then a check that it works.
 
 ## 10. Privacy category
 
-- [ ] Ad blocker: an app-wide `Switch` (`AdBlockStore.setEnabled`), the allowlist (`allowedSites`, each with a remove
+- [x] Ad blocker: an app-wide `Switch` (`AdBlockStore.setEnabled`), the allowlist (`allowedSites`, each with a remove
       button that calls `setSiteAllowed(host, false)`), the pinned commit and last refresh time (from
       `adblock-lock.json` and the cache's mtime), **Refresh now** (`AdBlocker.refresh`), and `listRefresh` off, which
       stops the background refresh in `AdBlocker.loadEngine`.
-- [ ] Tracking (Assumption E): `doNotTrack` adds `DNT: 1`, and `gpc` adds `Sec-GPC: 1`, in the ad blocker's
+- [x] Tracking (Assumption E): `doNotTrack` adds `DNT: 1`, and `gpc` adds `Sec-GPC: 1`, in the ad blocker's
       `onBeforeSendHeaders`. `navigator.globalPrivacyControl` is exposed through the tab preload. `stripTracking`
       applies `stripTrackingParams` to main-frame navigations.
-- [ ] Location and weather (SEC-024):
+- [x] Location and weather (SEC-024):
       - `weather.enabled` (off by default) gates `WeatherMonitor.start()`;
       - typed cities are looked up through Open-Meteo geocoding (Assumption G) via a new `settings:find-city` handler,
         and added to the list, which can be reordered;
       - `unit`, `rotateSeconds` and `rotateUnits` drive the status bar's weather item.
       With cities set, the IP lookups (ipapi.co / ipwho.is) are never called. Update the SEC-024 entries when done.
-- [ ] Clear browsing data: tick boxes for history (`HistoryStore.removeSince`), cookies and site data
+- [x] Clear browsing data: tick boxes for history (`HistoryStore.removeSince`), cookies and site data
       (`session.clearStorageData`), cache (`session.clearCache`) and recent searches (`RecentSearchStore.removeSince`),
       plus a `Dropdown` for the last hour / day / week / all time. A `DangerButton` (word DELETE) runs it.
-- [ ] Cookies: `blockThirdPartyCookies` strips `Cookie` from requests and `Set-Cookie` from responses whose site
+- [x] Cookies: `blockThirdPartyCookies` strips `Cookie` from requests and `Set-Cookie` from responses whose site
       differs from the top frame's, through the ad blocker's interceptors. `keepCookiesFor` and `clearCookiesOnCloseFor`
       are site lists. On `before-quit`, the second list's cookies are removed (`session.cookies.remove`).
-- [ ] Site permissions: the permission handler in `index.ts` records each grant (fullscreen,
+- [x] Site permissions: the permission handler in `index.ts` records each grant (fullscreen,
       `clipboard-sanitized-write`) per origin. The list shows them with Revoke buttons; a revoked origin is refused
       from then on.
-- [ ] Check: `tests/unit/thirdPartyCookies.spec.ts` (same-site vs cross-site decisions). `tests/e2e/settings-privacy.
+- [x] Check: `tests/unit/thirdPartyCookies.spec.ts` (same-site vs cross-site decisions). `tests/e2e/settings-privacy.
       spec.ts`:
       - DNT reaches the local test server's request headers;
       - clearing history for "all time" empties the History tab;
       - an allowlisted site's remove button re-enables blocking there.
+- *Done 2026-12-23. As built:* the main side is `src/main/settings/PrivacySettings.ts` (IPC, clearing, cookies on
+  close) and `privacyRules.ts` (`findCity`, `sitePermissionRule`), with `SitePermissionStore`
+  (`site-permissions.json`) and `src/main/net/thirdParty.ts` (sites by registrable domain, through
+  `tldts-experimental`, now a direct dependency). Differences from the plan:
+  - DNT and GPC each have their own switch, both **on** by default (the app always sent them), no longer tied to
+    the ad blocker being on.
+  - Rotation is one row, "Rotate units" (owner's call, 2026-12-23): a switch (`weatherRotate`, on by default)
+    decides whether the units rotate, and while it's on a list beside it gives the interval (`weatherRotateSeconds`,
+    5 s to 1 min). The units (°F, °C, K) take turns starting with the **Default unit** (the renamed Temperature
+    unit row); off, the default unit stays. The cities never take turns: the first in the list is shown.
+    `rotateUnits` and "No Rotation" are gone; an interval saved as `0` falls back to 10 s.
+  - Clear browsing data uses switches, not tick boxes, and `ConfirmWordField` (DELETE) instead of
+    `DangerButton`. The range applies to history and recent searches only: Electron can't clear cookies, site data
+    or the cache by time, so those are cleared in full, but for the "Keep cookies for" sites (`excludeOrigins`).
+  - `keepCookies` was added to the schema. "Clear cookies when the app closes" runs at quit (held up to
+    1.5 s) and again at the next start, in case a quit was cut short.
+  - The weather's state now carries every city's reading (`WeatherState.readings`); the titlebar shows a city's
+    name before its temperature when there's more than one (`weatherTurn` in `useSystemStatus.ts`).
+  - Checks: `tests/unit/privacySettings.spec.ts` (third-party decisions, typed sites, permissions, cities, the
+    titlebar's turns) and `tests/e2e/settings-privacy.spec.ts` (4 tests). The test server gained `/headers`.
+- *Changed 2026-12-23, owner's calls:*
+  - **City**, not Cities: one city, picked from a list of matches that opens as it's typed (`CityField`: the
+    place search is asked once typing pauses for 350 ms; the list is the suggestions overlay's "menu", as every
+    Settings dropdown's). Its box reads "Type a city"; emptying it removes the city.
+  - Removed, for tabs of their own later: "Sites where blocking is off" (the ad blocker's allowlist is still kept
+    and still set from the toolbar), "Keep cookies for" and "Clear cookies when the app closes". The two cookie
+    lists are gone from the schema and main too: Clear browsing data clears all cookies, and nothing is cleared
+    at quit.
+  - Removed descriptions: the cache's, the cities', the filter lists' pin and last refresh, Swap sidebars'.
 
 ## 11. Color category: themes
 
-- [ ] `src/renderer/lib/themeColors.ts`: `applyThemeColors(theme, mode)` sets, on `<html>`,
+- [x] `src/renderer/lib/themeColors.ts`: `applyThemeColors(theme, mode)` sets, on `<html>`,
       `--color-accent-rgb` from `primary` and `--color-chrome-bg` from `light` or `dark`. It derives the surfaces that
       today are literal greys (`--color-tab-hover-bg`, `--color-button-hover-bg`, `--color-grip-active-bg`,
       `--color-tab-bg-active`, `--color-panel-bg`) with `color-mix` from the background. The built-in theme must
       reproduce today's colours to within a small difference. Check the derived values against the current literals
       before replacing them.
-- [ ] Replace `useAccentColor`'s `localStorage` source with `color.activeThemeId` → the theme's `primary`. Keep
+- [x] Replace `useAccentColor`'s `localStorage` source with `color.activeThemeId` → the theme's `primary`. Keep
       `window.portalogia.setAccentColor` so main (`pageSelectionAccent`, the highlighter, pen, comments) still follows
       it. `useTheme` reads and writes `color.mode` instead of `localStorage`. The light/dark button and Ctrl+D stay.
-- [ ] Overlays (suggestions, tooltip, find, export menu) follow the theme through `settings:changed` instead of the
+- [x] Overlays (suggestions, tooltip, find, export menu) follow the theme through `settings:changed` instead of the
       `storage` event (`watchAccentColor`).
-- [ ] `ColorCategory.tsx`:
+- [x] `ColorCategory.tsx`:
       - a tile grid of themes plus a **New theme** tile. Each tile has the background, a strip of the primary, and a
         mini tab and toolbar drawn in CSS, with the name underneath;
       - selecting a tile highlights it, and the editor below shows three `ColorSwatch`es (primary, light background,
@@ -417,48 +448,82 @@ touches, then a check that it works.
       - a tile's menu has rename, duplicate and delete (delete needs DELETE). The built-in theme has no delete;
       - live preview: the edited colours apply at once if it's the theme in use. A small sample of toolbar and tabs at
         the top of the content area always shows the theme being edited.
-- [ ] Reset: per colour (the swatch's reset icon) and for the whole theme. The built-in theme resets to its defaults.
-- [ ] Backgrounds: `backgrounds.enabled`, `speed` and `tint`, read by `MetalBackground` and `FluidBackground`.
-- [ ] *Started early (user's ask): the droplet is already gone from `PageActions.tsx`; the accent can't be changed
+- [x] Reset: per colour (the swatch's reset icon) and for the whole theme. The built-in theme resets to its defaults.
+- [x] Backgrounds: `backgrounds.enabled`, `speed` and `tint`, read by `MetalBackground` and `FluidBackground`.
+- [x] *Started early (user's ask): the droplet is already gone from `PageActions.tsx`; the accent can't be changed
       until this section's themes land.* Remove, with it, `ColorPickerOverlay` (main and
       renderer), `src/preload/colorPicker.ts`, `color-picker.html`, the config entries and `syncColorPicker`, once
       nothing else uses them. Check with grep first: `ColorFields` / `ColorWheel` stay, since the popup uses them.
-- [ ] Check: `tests/unit/themeColors.spec.ts`: the built-in theme reproduces today's colours, and the lightness limits
+- [x] Check: `tests/unit/themeColors.spec.ts`: the built-in theme reproduces today's colours, and the lightness limits
       hold. `tests/e2e/settings-color.spec.ts`:
       - a new theme is selected for editing without changing the app's colour;
       - Use this theme changes `--color-accent-rgb`;
       - a light background can't be dragged below 85%;
       - the toolbar has no accent picker, and the light/dark button still switches.
+- *Done 2026-12-23. As built:*
+  - `src/renderer/lib/themeColors.ts` (`SURFACE_MIXES`, `applyThemeColors`, the stored theme) and
+    `hooks/useThemeColors.ts` (applies the theme in use, sends main its primary, and once turns an accent picked
+    before themes into a theme of its own, "My Colours", in use). `colors.css` mixes the hovered tab, borders, the
+    drag strip, the active tab, panels and the dark address box from each mode's background; the built-in theme
+    gives back the old greys within 3 per channel (checked in `tests/unit/themeColors.spec.ts`).
+  - Overlays and the Markdown/PDF tabs still follow through `localStorage` and the `storage` event, now with the
+    backgrounds too (`watchAccentColor`), rather than `settings:changed`: every such page already listens there.
+  - `useTheme` follows `color.mode` (Light, Dark, or Windows); the toolbar button and Ctrl+D write it.
+    `localStorage` only keeps the last theme so the first paint is right.
+  - Backgrounds: on/off for the toolbar's metal and the Markdown/PDF fluid; speed for the metal only. No tint (not in
+    the schema). Tiles have no menu: Rename, Duplicate, Reset and Delete (DELETE) sit under the theme being edited.
+  - The old picker is gone: `ColorPickerOverlay`, `colorPicker.ts` preload, `color-picker.html`,
+    `ColorPicker`, `useAccentColor`, the IPC channels and schemas, and the panel size constants.
+  - Checks: `tests/unit/themeColors.spec.ts` (3) and `tests/e2e/settings-color.spec.ts` (3).
+- *Changed 2026-12-23, owner's calls:* no "Use this theme" row: the theme picked (or made with New Theme) is in
+  use at once, and the one shown is always the one in use. No Duplicate. Light or dark has no Windows choice and is
+  dark by default (a saved `null` reads as dark); main sets `nativeTheme` from it at start, so the password screen
+  and the first paint are dark too. Deleting a theme (not the built-in one, the fallback) still asks for DELETE.
 
 ## 12. Layout category
 
-- [ ] Sidebars: one `ActionButton`, "Swap sidebars", toggles `layout.sidebarsSwapped`. `App.tsx` puts the workspace
+- [x] Sidebars: one `ActionButton`, "Swap sidebars", toggles `layout.sidebarsSwapped`. `App.tsx` puts the workspace
       sidebar and the side panel on the opposite sides (`flex-direction: row-reverse` on their container, plus each
       one's resize edge and collapse direction mirrored). `TabManager.updateBounds` and `getSidebarLayout` account for
       which side each sidebar is on.
-- [ ] Tabs:
+- [x] Tabs:
       - `maxTabsPerWorkspace` replaces `MAX_TABS_PER_WORKSPACE` everywhere: `TabManager.isWorkspaceFull` (~line 913),
         the move check (~line 5091), `App.tsx` (lines 1244, 1383, 1541) and `MoveTabPopup`. The limit is passed in
         from settings, and the constant stays only as the default;
       - lowering it closes nothing (only `>=` checks, never trimming);
       - `newTabPosition`: next to the active tab, or at the end, in `TabManager.createTab`.
-- [ ] Toolbar: `layout.toolbar.hidden` and `order` cover the `PageActions` buttons (Google, split, duplicate, move,
+- [x] Toolbar: `layout.toolbar.hidden` and `order` cover the `PageActions` buttons (Google, split, duplicate, move,
       search tabs, find, zoom, plus the tab actions). Show them as a list of switches with drag handles; dragging
       reorders `order`. `PageActions` renders from that list. The settings wheel can't be hidden.
-- [ ] Bookmarks bar: always / never / home only, for `BookmarksToolbar`'s visibility in `App.tsx`.
-- [ ] Status bar: switches for each `StatusStrip` / `WebStatusBar` / `TitlebarClock` item (clock, Wi-Fi, Bluetooth,
+- [-] Bookmarks bar: always / never / home only, for `BookmarksToolbar`'s visibility in `App.tsx`.
+- [x] Status bar: switches for each `StatusStrip` / `WebStatusBar` / `TitlebarClock` item (clock, Wi-Fi, Bluetooth,
       battery, weather, page stats), plus `clock24h` and `seconds` for `TitlebarClock`.
-- [ ] Check: `tests/e2e/settings-layout.spec.ts`:
+- [x] Check: `tests/e2e/settings-layout.spec.ts`:
       - a limit of 3 disables "+" at 3 tabs;
       - lowering it to 2 with 3 open keeps all 3 and disables "+";
       - Swap sidebars moves the workspace bar to the right;
       - hiding Find removes its button;
       - bookmarks bar "never" hides it.
       Update `tests/e2e/tab-limit.spec.ts` for the setting.
+- *Done 2026-12-23. As built:*
+  - Swap: main's page area sits between `areaLeftEdge` and `areaRightInset` (TabManager), used by the page
+    bounds, split panes, the slide snapshot's and unfocused cover's insets, and the split still. `.main-row--swapped`
+    reverses the row and moves each sidebar's line to the side facing the page. The sidebars' insides aren't mirrored.
+  - Tab limit: read from settings in `isWorkspaceFull`, `wouldExceedTabLimit`, `App.tsx`, `TabBar` and
+    `PageActions`; `MAX_TABS_PER_WORKSPACE` is only the default now.
+  - New tabs: only the ones the user opens (`createTabAndFocusAddressBar`) go next to the active tab; restored and
+    fallback tabs keep going at the end.
+  - Toolbar: switches with drag handles (Alt+Up/Down moves a row from its handle). Buttons missing from a stored
+    order go at the end. Swap Sides (split only) and the tab actions (QR, autofill, ad blocker, Focus Mode, theme,
+    lock) aren't in the list; Zoom is.
+  - Bookmarks bar: not built. Portalogia has no bookmarks bar (`BookmarksToolbar` is the Bookmarks tab's own
+    toolbar), so the setting stays in the schema with no control.
+  - Status: Sound added to the items. The clock defaults to 24-hour with seconds, as it has always shown.
+  - Checks: `tests/e2e/settings-layout.spec.ts` (5); `tab-limit.spec.ts` still passes on the default.
 
 ## 13. Keybindings category
 
-- [ ] Create `src/shared/keybindings.ts` (Assumption D): `COMMANDS`, a list of `{ id, label, group, defaults: string[],
+- [x] Create `src/shared/keybindings.ts` (Assumption D): `COMMANDS`, a list of `{ id, label, group, defaults: string[],
       scope: 'menu' | 'chrome' | 'page-unfocused' }`. It copies **every** current shortcut exactly:
       - each `accelerator` in `buildMenu.ts`, including the hidden duplicates (Reopen Closed Tab's Ctrl+T and
         Ctrl+Shift+T, New Workspace's Ctrl+Shift+N and Ctrl+Q, Zoom In's Ctrl+= and Ctrl+Shift+=) as a second default;
@@ -466,20 +531,20 @@ touches, then a check that it works.
       - `TabManager`'s literal key checks (~lines 789–817, 6955, 7730, 7819, 7906, 9290–9423).
       Groups: File, Tabs, Workspaces, Navigation, View, Tools, Zoom, Window, Notes, PDF. Keys that can't be reassigned
       are listed in `RESERVED` (Ctrl+C/V/X/Z/A, Alt+F4) and refused.
-- [ ] `effectiveBindings(overrides)`: defaults merged with the user's overrides. A default whose keys the user has
+- [x] `effectiveBindings(overrides)`: defaults merged with the user's overrides. A default whose keys the user has
       given to another command is dropped (that command shows "No shortcut (its default is in use)"). Also
       `conflictsWith(keys, commandId)` and `matchesInput(keys, input)` (Electron `Input` → accelerator, physical-key
       aware like `pointerModeShortcut`).
-- [ ] `src/main/menu/buildMenu.ts`: each item's `accelerator` comes from `effectiveBindings` by command id. The menu
+- [x] `src/main/menu/buildMenu.ts`: each item's `accelerator` comes from `effectiveBindings` by command id. The menu
       is rebuilt on `settings:changed` when `keybindings` changes. Hidden duplicate items are generated for second
       shortcuts.
-- [ ] `src/main/browser/KeyBindings.ts`: `commandFor(input, scope)`. Replace the literal key checks in `toolShortcuts.ts`
+- [x] `src/main/browser/KeyBindings.ts`: `commandFor(input, scope)`. Replace the literal key checks in `toolShortcuts.ts`
       and `TabManager.ts` with it, one site at a time, keeping each site's existing guards (editable focus, page
       unfocused, text-editing chords). Ctrl+Left/Right inside a text box keeps moving the cursor.
-- [ ] Renderer: `useKeyBinding(commandId)` → the display string. Replace every hard-coded `formatShortcut('…')` in
+- [x] Renderer: `useKeyBinding(commandId)` → the display string. Replace every hard-coded `formatShortcut('…')` in
       tooltips (`PageActions`, `TabActions`, `AddressBar`, `FileBar`, `NewTabMenu`, `SidePanelToggle`, `PdfSidePanel`,
       `MarkdownEditorMenus`, `ExportMenuOverlayView`) with it.
-- [ ] `KeybindingsCategory.tsx`:
+- [x] `KeybindingsCategory.tsx`:
       - a search box (by name, or by keys such as "Ctrl+K");
       - groups with rows of name, key caps and a reset icon;
       - click a key cap → `KeyRecorder` (press the keys, Enter keeps them, Escape cancels);
@@ -488,10 +553,10 @@ touches, then a check that it works.
       - reserved keys are refused with the reason;
       - reset one, reset a group, and reset all;
       - import and export (JSON of `overrides` only);
-      - Cheat sheet: opens a printable page of every shortcut in a new tab (built from `COMMANDS`).
-- [ ] Only overrides are stored (`keybindings.overrides`). A command the user never changed follows its current
+      - ~~Cheat sheet: opens a printable page of every shortcut in a new tab (built from `COMMANDS`).~~ Removed for now (2026-12-23), with Reset All and the search box.
+- [x] Only overrides are stored (`keybindings.overrides`). A command the user never changed follows its current
       default.
-- [ ] Check: `tests/unit/keybindings.spec.ts`:
+- [x] Check: `tests/unit/keybindings.spec.ts`:
       - every `buildMenu.ts` accelerator appears in `COMMANDS` (parse the file's accelerator strings so a new menu
         item without a command fails the test);
       - an override is used, and a reset uses the current default;
@@ -500,21 +565,48 @@ touches, then a check that it works.
       `tests/e2e/settings-keybindings.spec.ts`: rebinding Search Tabs to Ctrl+Shift+K opens it with the new keys and
       not with Ctrl+K, and its tooltip updates. The existing `tool-shortcuts.spec.ts` and `tabs.spec.ts` still pass
       unchanged.
+- *Done 2026-12-23. As built:*
+  - `src/shared/keybindings.ts`: `COMMANDS` (every menu key, the tools' and notes' keys, Ctrl+Shift+?, Ctrl+`, and Go to
+    Tab 1–9), `RESERVED`, `normalizeChord`, `chordOfInput` (by physical key), `effectiveBindings`, `conflictWith`,
+    `commandForChord`, `refusalFor`. Scopes are `app`, `chrome` (the number keys) and `note` (a note's formatting,
+    which shares keys with `app` as it always has) rather than menu / chrome / page-unfocused. A key needs Ctrl or
+    Alt unless it's an F key or a `chrome` command's; Ctrl+Z and Ctrl+Y stay undo and redo.
+  - Defaults kept exactly, with two notes: New Terminal is written `Ctrl+Shift+.` (the menu shows that rather than
+    `Ctrl+>`), and Zoom Out has `Ctrl+Shift+-` as its second default, which a page always zoomed out with.
+  - `buildMenu.ts`: items name a `command`; `withKeys` sets each accelerator and makes the hidden copies for second
+    keys (the three hand-written copies are gone). Rebuilt on a keybindings change, unless the app is covered.
+  - `KeyBindings.commandFor` replaced every literal check in `TabManager` (window keys, the chrome's text-sensitive
+    keys, the tools, the number keys, a note's formatting, the terminal's keys, and the page's whole switch, its
+    undo/redo moved into `undoOrRedoTool`). `toolShortcuts.ts` is deleted; its unit tests now run against the
+    defaults and pass unchanged.
+  - Tooltips: `shortcutOf(id)` in `lib/shortcuts.ts`, fed by `setKeyOverrides` as `App` renders. Two wrong labels
+    were fixed on the way (the ad blocker said Ctrl+Shift+B, the bookmark star Ctrl+B). Pages outside the chrome
+    (a note's right-click menu, a PDF's side panel, the export menu overlay) still show the default keys.
+  - Settings: "+" records a second key and × takes one away (no "None" button). While recording, the menu is
+    taken down and main's chrome key handling stands aside (`settings:key-recording`). The cheat sheet (since removed) was a page
+    saved in userData/shortcut-sheet and opened in a new tab like a local page (no network), printable with Export.
+  - Checks: `tests/unit/keybindings.spec.ts` (10), the ported `toolShortcuts` / `markdownFormattedTools` specs (22),
+    `tests/e2e/settings-keybindings.spec.ts` (3).
 
 ## 14. Docs
 
-- [ ] `README.md`: the Settings popup, the password at first start, and Forgot password erasing secrets.
-- [ ] `docs/architecture.md`: `SettingsStore` / `settings.json` in the profile-file table, the gate window, and the
+- [x] `README.md`: the Settings popup, the password at first start, and Forgot password erasing secrets.
+- [x] `docs/architecture.md`: `SettingsStore` / `settings.json` in the profile-file table, the gate window, and the
       command table.
-- [ ] `docs/security.md`: the gate (no session restore before the password), the password rules and backoff, the
+- [x] `docs/security.md`: the gate (no session restore before the password), the password rules and backoff, the
       Secrets locking triggers, and the paste/copy block. Update SEC-014 / SEC-015 / SEC-024 in `security/reports` and
       `findings.md` as each is settled.
-- [ ] Delete `settings.md`'s "Nothing here is built yet" line and mark it as built.
+- [x] Delete `settings.md`'s "Nothing here is built yet" line and mark it as built.
+- *Done 2026-12-23. As built:* README has a "Settings and the app password" section (no Forgot password: deleting
+  `secrets.json` is the only way back, and loses every secret). `docs/architecture.md` lists `settings.json`,
+  `secrets.json` and `site-permissions.json`, the settings, security and keybindings modules, and drops the
+  colour picker overlay. `docs/security.md` has "The app password and the gate". The security report logs SEC-014
+  and SEC-015 as fixed (SEC-024 was already). `findings.md` is left as it was: it's the owner's own temporary file.
 
 ## 15. Verification
 
-- [ ] `npm run typecheck`, `npm run lint` and the unit tests are clean.
-- [ ] The full e2e suite passes (with the gate skipped by default), plus the new specs from sections 3–13.
+- [x] `npm run typecheck`, `npm run lint` and the unit tests are clean.
+- [x] The full e2e suite passes (with the gate skipped by default), plus the new specs from sections 3–13.
 - [ ] By hand in the dev app (`npm run dev`):
       - a fresh dev profile shows only the setup screen, with no tabs or toolbar;
       - Ctrl+T, Ctrl+K and the menu do nothing there;
@@ -523,6 +615,13 @@ touches, then a check that it works.
       - a Secrets tab asks for the password and unlocks;
       - Settings opens at the size given;
       - every category's controls change the app straight away and survive a restart.
-- [ ] A hardened build (`scripts/windows/build.ps1`) and `smoke.mjs` pass. The smoke run sets the skip-gate variable
+- [x] A hardened build (`scripts/windows/build.ps1`) and `smoke.mjs` pass. The smoke run sets the skip-gate variable
       only if it isn't packaged; otherwise teach `smoke.mjs` to complete the setup screen with a test password in its
       throwaway profile.
+- *2026-12-23:* typecheck clean; `eslint src tests` clean (`npm run lint` still reports the root `_drive_*.mjs` scratch
+  scripts, SEC-009, left for the owner); 590 unit tests pass; the full e2e suite passed 185 of 186, and the one
+  failure (the app closing while it started, in `copy-bar`) passed 12 of 12 on its own. Fixed on the way: the
+  production build loaded `tooltip.css` after the address bar's CSS and pulled Reload/Copy out of place (now
+  `:where()`, as in `hover-glow.css`); `openNote`/`openPdf` clicked Open before the new tab was shown (the
+  long-standing `stat-bars` / `code-blocks` flakes); `useTabs` never cancelled its first `getState`. The hardened
+  build and `smoke.mjs` pass. The by-hand checks are left for the owner.
