@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-17
 
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -76,9 +76,16 @@ test.describe('the stat bar’s “Copied N bytes”', () => {
     await expect(notice).toHaveCSS('font-style', 'italic');
     const badge = window.locator('.web-status .content-state-badge');
     if ((await badge.count()) > 0) {
-      const noticeBox = (await notice.boundingBox())!;
-      const badgeBox = (await badge.boundingBox())!;
-      expect(noticeBox.x + noticeBox.width).toBeLessThanOrEqual(badgeBox.x + 1);
+      // Both measured at one moment: the bar can be drawn again between two separate measurements.
+      await expect
+        .poll(() =>
+          window.evaluate(() => {
+            const noticeBox = document.querySelector('.web-status .copied-notice')?.getBoundingClientRect();
+            const badgeBox = document.querySelector('.web-status .content-state-badge')?.getBoundingClientRect();
+            return !!noticeBox && !!badgeBox && noticeBox.width > 0 && noticeBox.right <= badgeBox.left + 1;
+          }),
+        )
+        .toBe(true);
     }
     // Up for three seconds, then gone.
     await window.waitForTimeout(2000);
@@ -107,6 +114,8 @@ test.describe('the stat bar’s “Copied N bytes”', () => {
   });
 
   test('a note’s own stat bar shows it, from the file bar’s copy button', async ({ electronApp, window }) => {
+    // An earlier test copies the same name, and only a change to the clipboard is announced.
+    await electronApp.evaluate(({ clipboard }) => clipboard.writeText('before'));
     const notePath = join(mkdtempSync(join(tmpdir(), 'portalogia-copied-')), 'reading-list.md');
     writeFileSync(notePath, '# Reading list\n');
     const note = await openNote(electronApp, window, notePath);

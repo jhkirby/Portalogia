@@ -1,10 +1,10 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-18
 
 import { join } from 'node:path';
-import { app, BrowserWindow, WebContentsView } from 'electron';
+import { BrowserWindow, WebContentsView } from 'electron';
 import {
   ADDRESS_SUGGESTIONS_BORDER_PX,
   ADDRESS_SUGGESTIONS_MAX_ROWS,
@@ -17,6 +17,7 @@ import {
   type AddressSuggestionsSyncPayload,
 } from '@shared/ipc-contract';
 import { addressSuggestionSelectRequestSchema } from '@shared/ipc-schemas';
+import { loadAppPage } from '../protocol/appPages';
 
 /**
  * Owns the address bar's suggestions dropdown as its own small, persistent
@@ -88,12 +89,7 @@ export class SuggestionsOverlay {
       }
     });
 
-    const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
-    if (!app.isPackaged && devServerUrl) {
-      void this.view.webContents.loadURL(`${devServerUrl}/suggestions.html`);
-    } else {
-      void this.view.webContents.loadFile(join(__dirname, '../renderer/suggestions.html'));
-    }
+    void loadAppPage(this.view.webContents, 'suggestions.html');
   }
 
   /**

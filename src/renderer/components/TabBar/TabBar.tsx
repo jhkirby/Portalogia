@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-21
+// Last Modified: 2026-12-21
 
 import {
   useEffect,
@@ -22,7 +22,7 @@ import { formatShortcut } from '../../lib/shortcuts';
 import { BookmarksIcon, GlobeIcon, HistoryIcon, LockIcon } from '../icons';
 import { SHIMMER_PERIOD_MS, useShimmerTick } from '../../hooks/useShimmerTick';
 import { useTabTransitions } from './useTabTransitions';
-import { useActiveTabSlide } from './useActiveTabSlide';
+import { useActiveTabFade } from './useActiveTabFade';
 import { useClickRipples } from '../../hooks/useClickRipples';
 import { NewTabMenu } from '../NewTabMenu';
 import { useSharedFitText } from '../../hooks/useFitText';
@@ -399,7 +399,7 @@ export function TabBar({
     tabBarRef,
     [],
   );
-  const notePress = useActiveTabSlide(
+  const notePress = useActiveTabFade(
     tabBarRef,
     activeTabId,
     workspaceId,
@@ -574,10 +574,10 @@ function Tab({
       style={{ order, '--shimmer-index': order } as CSSProperties}
       onPointerDown={onPointerDown}
     >
-      {/* Below the tab's content: the active background sliding past on a keyboard switch (`useActiveTabSlide`
+      {/* Below the tab's content: the active background fading out or in on a keyboard switch (`useActiveTabFade`
           draws into it), and the click ripples. */}
       <span className="tab-bar__effects" aria-hidden="true">
-        <span className="tab-bar__slide-layer" />
+        <span className="tab-bar__fade-layer" />
         {ripples.ripples.map((ripple) => (
           <span
             key={ripple.id}

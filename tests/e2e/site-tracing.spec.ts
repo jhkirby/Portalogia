@@ -1,14 +1,14 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-17
 
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
-import { test as base, E2E_MAIN, e2eEnv, expect, findTabPage, openInActiveTab, pressInTab } from './fixtures';
+import { test as base, E2E_MAIN, e2eEnv, expect, findTabPage, openInActiveTab, pressInTab, setTabState } from './fixtures';
 
 const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -38,8 +38,9 @@ const test = base.extend<{ userDataDir: string }>({
   },
 });
 
-/** Opens the trace view from the Tools sidebar's Trace, and returns its page. */
+/** Opens the trace view from the Tools sidebar's Trace, and returns its page. The Page section it's in needs the tab unfocused. */
 async function openTrace(app: ElectronApplication, window: Page): Promise<Page> {
+  await setTabState(app, window, 'unfocused');
   await window.getByRole('button', { name: 'Trace site' }).click();
   return traceReady(app);
 }
@@ -48,7 +49,9 @@ async function openTrace(app: ElectronApplication, window: Page): Promise<Page> 
 async function pickHost(trace: Page, host: string): Promise<void> {
   await trace
     .getByRole('list', { name: 'Hosts this page loaded from' })
-    .getByRole('button', { name: new RegExp(`^${host.replace(/\./g, '\\.')}`) })
+    .getByRole('listitem')
+    .filter({ has: trace.locator('.trace-hosts__name').getByText(host, { exact: true }) })
+    .locator('.trace-hosts__row')
     .click();
 }
 
@@ -65,6 +68,9 @@ test.describe('site tracing', () => {
     const trace = window.getByRole('button', { name: 'Trace site' });
     await expect(trace).toBeDisabled();
     await openInActiveTab(electronApp, window, server.url('/widgets'));
+    // The Page section works only while the tab is unfocused.
+    await expect(trace).toBeDisabled();
+    await setTabState(electronApp, window, 'unfocused');
     await expect(trace).toBeEnabled();
     await expect(trace).toHaveAttribute('data-tooltip', /Trace site \(Ctrl\+Alt\+T\)/);
     const names = await window.locator('.tools-sidebar__tool .tools-sidebar__name').allTextContents();
@@ -78,13 +84,20 @@ test.describe('site tracing', () => {
 
   test('the page tools are locked while the trace view is up', async ({ electronApp, window, server }) => {
     await openInActiveTab(electronApp, window, server.url('/widgets'));
-    const pen = window.locator('.tools-sidebar__tool', { hasText: 'Pen' });
+    const pen = window.getByRole('button', { name: 'Turn on pen' });
+    const laserPointer = window.getByRole('button', { name: 'Turn on laser pointer' });
+    await setTabState(electronApp, window, 'editing');
     await expect(pen).toBeEnabled();
     await openTrace(electronApp, window);
+    // Editing is what unlocks these tools; with the trace view over the page it doesn't.
+    await setTabState(electronApp, window, 'editing');
     await expect(pen).toBeDisabled();
-    await expect(window.locator('.tools-sidebar__tool', { hasText: 'Laser pointer' })).toBeDisabled();
+    await expect(laserPointer).toBeDisabled();
+    await setTabState(electronApp, window, 'unfocused');
     await window.getByRole('button', { name: 'Close site trace' }).click();
+    await setTabState(electronApp, window, 'editing');
     await expect(pen).toBeEnabled();
+    await expect(laserPointer).toBeEnabled();
   });
 
   test('traces the page’s host on opening, from a replayed run: table, graph, close', async ({

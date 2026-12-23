@@ -1,10 +1,10 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-17
 
 import type { Page } from 'playwright';
-import { formatClockDate } from '../../src/renderer/lib/clockFormat';
+import { formatClockDate, formatClockTimeZone } from '../../src/renderer/lib/clockFormat';
 import { test, expect } from './fixtures';
 
 /** Moves the pointer onto the toolbar row, off the tab row. */
@@ -27,7 +27,9 @@ test.describe('titlebar corner', () => {
   }) => {
     await pointAtToolbar(window);
     await expect(window.locator('.titlebar-clock__date')).toHaveText(formatClockDate(new Date()));
-    await expect(window.locator('.titlebar-clock__time')).toHaveText(/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/);
+    await expect(window.locator('.titlebar-clock__time')).toHaveText(/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d/);
+    // The computer's time zone follows the time.
+    await expect(window.locator('.titlebar-clock__zone')).toHaveText(formatClockTimeZone(new Date()));
     await expect(window.locator('.titlebar-clock')).toHaveCSS('opacity', '1');
     await expect(window.locator('.tab-bar__new')).toHaveCSS('opacity', '0');
     await expect(window.locator('.window-controls')).toHaveCSS('opacity', '0');
@@ -52,8 +54,15 @@ test.describe('titlebar corner', () => {
     await expect(newTab).toHaveAttribute('aria-expanded', 'true');
   });
 
-  test('the clock never takes the pointer, so the window-drag strip above it keeps working', async ({ window }) => {
-    await expect(window.locator('.titlebar-clock')).toHaveCSS('pointer-events', 'none');
+  test('pointing at the clock brings up the window controls, and it then lets clicks through to them', async ({ window }) => {
+    const clock = window.locator('.titlebar-clock');
+    await pointAtToolbar(window);
+    await expect(clock).toHaveCSS('pointer-events', 'auto');
+
+    const box = (await clock.boundingBox())!;
+    await window.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(window.locator('.window-controls')).toHaveCSS('opacity', '1');
+    await expect(clock).toHaveCSS('pointer-events', 'none');
   });
 
   test('the clock does not sit over the last tab: the corner is as wide as the wider of it and the controls', async ({

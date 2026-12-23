@@ -1,13 +1,25 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-27
+// Last Modified: 2026-12-21
 
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
-import type { SecretState, SecretUpdateResult } from '@shared/ipc-contract';
-import { secretOriginOf, secretSourceOf } from '@shared/secrets';
+import type { SecretBoxKind, SecretState, SecretUpdateResult } from '@shared/ipc-contract';
+import { isSamePage, secretSourceOf } from '@shared/secrets';
+import {
+  DEFAULT_KDF,
+  deriveSealKey,
+  forgetSealKey,
+  newSealKey,
+  openWithPassword,
+  seal,
+  sealSchema,
+  type KdfParams,
+  type Seal,
+  type SealKey,
+} from './PasswordSeal';
 
 /**
  * Encrypts and decrypts the secrets file. Electron's `safeStorage` in the app
@@ -22,11 +34,21 @@ export interface SecretCipher {
   decrypt(data: Buffer): string;
 }
 
-/** The file on disk: the whole list, encrypted as one. Its shape is checked on every read — the file is untrusted input. */
+/**
+ * The file on disk: the whole list, encrypted as one. Version 1 is the list under DPAPI alone; version 2 (a password
+ * is set, SEC-014) is the list sealed with the password (`PasswordSeal`), and the seal under DPAPI. Its shape is
+ * checked on every read — the file is untrusted input.
+ */
 const secretFileSchema = z.object({
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
   data: z.string(),
 });
+
+/**
+ * A change refused because the secrets are locked (SEC-014). Checked before anything else: while locked the store holds
+ * no secrets, so the other answers ("no longer exists", "can't be saved on this computer") would be untrue.
+ */
+const LOCKED_RESULT: SecretUpdateResult = { ok: false, field: 'secret', message: 'Secrets are locked: unlock them to make changes' };
 
 /** The list inside, once decrypted. */
 const secretListSchema = z.array(
@@ -36,15 +58,12 @@ const secretListSchema = z.array(
     source: z.string().min(1),
     element: z.string(),
     secret: z.string(),
+    // Files saved before filling could be switched off have no flag: every secret in them was filled.
+    fill: z.boolean().default(true),
+    // Likewise: a secret saved before box kinds were kept learns its kind at its next fill.
+    box: z.enum(['password', 'text']).nullable().default(null),
   }),
 );
-
-/** One secret of a login to keep: its name, its value, and the element it was typed into. */
-export interface LoginSecret {
-  readonly name: string;
-  readonly value: string;
-  readonly element: string;
-}
 
 /**
  * The saved secrets — usernames and passwords for filling in on websites —
@@ -57,26 +76,160 @@ export interface LoginSecret {
  * the file there can't be decrypted (it belongs to another user, or is
  * damaged), the store holds nothing and refuses to save, rather than
  * overwriting a file it couldn't read.
+ *
+ * With a password set (SEC-014), the store starts locked: it holds no secrets, so there's nothing to list or fill,
+ * and refuses every change until `unlock` is given the password. Unlocked, it keeps the derived key in memory to seal
+ * each save; `lock` forgets the key and the secrets again.
  */
 export class SecretStore {
   private secrets: SecretState[] = [];
   /** Whether saving is allowed: encryption works, and any file already there was read. */
   private writable = false;
+  /** The password seal read from the file, while it's locked; `null` when no password is set. */
+  private sealed: Seal | null = null;
+  /** The key derived from the password, while unlocked; `null` when locked or no password is set. */
+  private key: SealKey | null = null;
 
   /**
    * @param filePath Where to read/write the encrypted secrets file.
    * @param cipher How it's encrypted (`safeStorage` in the app).
+   * @param kdf scrypt's cost for a new password (`DEFAULT_KDF`; cheaper in tests). An existing seal is always
+   *   opened with the settings it was made with.
    */
   public constructor(
     private readonly filePath: string,
     private readonly cipher: SecretCipher,
+    private readonly kdf: KdfParams = DEFAULT_KDF,
   ) {
     this.load();
   }
 
-  /** @returns Whether secrets can be saved: with no encryption, the save prompt isn't offered at all. */
+  /**
+   * @returns Whether secrets can be saved: not without encryption, nor over a file that couldn't be read, nor while
+   *   locked.
+   */
   public canSave(): boolean {
-    return this.writable;
+    return this.writable && !this.isLocked();
+  }
+
+  /** @returns Whether the secrets are sealed with a password (whether or not they're unlocked now). */
+  public hasPassword(): boolean {
+    return this.sealed !== null || this.key !== null;
+  }
+
+  /** @returns Whether a password is set and hasn't been given since the store was made or last locked. */
+  public isLocked(): boolean {
+    return this.sealed !== null && this.key === null;
+  }
+
+  /**
+   * Opens the secrets with the password. Takes about half a second (scrypt), on another thread.
+   * @param password The password.
+   * @returns Whether they're unlocked now: `true` too when no password is set or they already were, `false` for a
+   *   wrong password.
+   */
+  public async unlock(password: string): Promise<boolean> {
+    const sealed = this.sealed;
+    if (!sealed || this.key) {
+      return true;
+    }
+    const opened = await openWithPassword(password, sealed);
+    if (!opened) {
+      return false;
+    }
+    if (this.sealed !== sealed || this.key) {
+      // Locked and unlocked again, or unlocked by another call, while this one was deriving: keep that one's key.
+      forgetSealKey(opened.key);
+      return this.key !== null;
+    }
+    try {
+      this.secrets = secretListSchema.parse(JSON.parse(opened.text));
+    } catch (error) {
+      forgetSealKey(opened.key);
+      console.error('[SecretStore] the unlocked secrets file is not a list of secrets; not saving over it:', error);
+      this.writable = false;
+      return false;
+    }
+    this.key = opened.key;
+    return true;
+  }
+
+  /**
+   * Forgets the key and the secrets; they stay on disk, sealed, until `unlock`. A no-op without a password.
+   */
+  public lock(): void {
+    if (!this.key) {
+      return;
+    }
+    // The same list the file holds (every change is saved before it's kept), sealed again to unlock with.
+    const sealed = seal(this.key, JSON.stringify(this.secrets));
+    forgetSealKey(this.key);
+    this.key = null;
+    this.secrets = [];
+    this.sealed = sealed;
+  }
+
+  /**
+   * Seals the secrets with a new password, or replaces the one they have: the store must be unlocked (or have no
+   * password yet). Every save after it is sealed with the new one; the old one no longer opens them.
+   * @param password The new password; must not be empty. Any further rules for it are the caller's.
+   * @returns Whether it was saved.
+   */
+  public async setPassword(password: string): Promise<boolean> {
+    if (password.length === 0 || !this.canSave()) {
+      return false;
+    }
+    const key = await newSealKey(password, this.kdf);
+    if (!this.canSave() || !this.commit(this.secrets, key)) {
+      forgetSealKey(key);
+      return false;
+    }
+    if (this.key) {
+      forgetSealKey(this.key);
+    }
+    this.key = key;
+    this.sealed = null;
+    return true;
+  }
+
+  /**
+   * Checks a password without changing anything: whether it's the one the secrets are sealed with, locked or not
+   * (Change password asks for the current one while they're unlocked).
+   * @param password The password to check.
+   * @returns `true` only when a password is set and this is it.
+   */
+  public async verifyPassword(password: string): Promise<boolean> {
+    if (this.key) {
+      const { salt, params } = this.key;
+      const candidate = await deriveSealKey(password, salt, params);
+      const same = this.key !== null && candidate.key.length === this.key.key.length && timingSafeEqual(candidate.key, this.key.key);
+      forgetSealKey(candidate);
+      return same;
+    }
+    if (!this.sealed) {
+      return false;
+    }
+    const opened = await openWithPassword(password, this.sealed);
+    if (!opened) {
+      return false;
+    }
+    forgetSealKey(opened.key);
+    return true;
+  }
+
+
+  /**
+   * Takes the password off: the secrets go back to DPAPI alone. The store must be unlocked.
+   * @returns Whether it was saved.
+   */
+  public removePassword(): boolean {
+    if (!this.key || !this.canSave() || !this.commit(this.secrets, null)) {
+      return false;
+    }
+    forgetSealKey(this.key);
+    this.key = null;
+    this.sealed = null;
+    return true;
   }
 
   /** @returns Every saved secret, in the order they were saved. */
@@ -90,58 +243,24 @@ export class SecretStore {
   }
 
   /**
-   * The secrets to fill into a page: those kept for pages of its origin.
-   * @param origin The page's origin (`https://example.com`).
+   * The secrets to fill into a page (SEC-005): those saved for that very page — same origin and path — less any whose
+   * filling is switched off.
+   * @param page The page's source (origin and path, as `secretSourceOf` keeps it).
    */
-  public forOrigin(origin: string): readonly SecretState[] {
-    return this.secrets.filter((secret) => secretOriginOf(secret.source) === origin);
+  public forPage(page: string): readonly SecretState[] {
+    return this.secrets.filter((secret) => secret.fill && isSamePage(secret.source, page));
   }
 
   /**
-   * Whether a login is already saved exactly as typed: each of its secrets
-   * kept for the same site and element with the same value. Such a login
-   * isn't offered for saving again.
-   * @param source The page the login was typed into.
-   * @param values Each secret's value and element.
+   * Keeps the kind of box a secret was first filled into; after that, a password stays out of every other kind.
+   * @returns Whether it was kept: `false` if the secret doesn't exist or already has a kind.
    */
-  public hasLogin(source: string, values: readonly { readonly value: string; readonly element: string }[]): boolean {
-    const origin = secretOriginOf(source);
-    return values.every(({ value, element }) =>
-      this.secrets.some(
-        (secret) => secretOriginOf(secret.source) === origin && secret.element === element && secret.secret === value,
-      ),
-    );
-  }
-
-  /**
-   * Keeps a login's secrets. One already kept for the same site and element
-   * (an earlier login there, or the same one with a new password) is
-   * replaced, so a page is never offered two values for one box.
-   * @param source The page the login was typed into.
-   * @param secrets The username and/or password.
-   * @returns Whether they were kept: `false` when saving isn't possible, or the source isn't a web page.
-   */
-  public saveLogin(source: string, secrets: readonly LoginSecret[]): boolean {
-    const normalized = secretSourceOf(source);
-    const origin = normalized ? secretOriginOf(normalized) : null;
-    if (!this.writable || !normalized || !origin) {
+  public learnBox(id: string, box: SecretBoxKind): boolean {
+    const existing = this.find(id);
+    if (!existing || existing.box !== null) {
       return false;
     }
-    let next = [...this.secrets];
-    for (const { name, value, element } of secrets) {
-      const existing = next.findIndex(
-        (secret) => secretOriginOf(secret.source) === origin && secret.element === element,
-      );
-      const kept: SecretState = {
-        id: existing >= 0 ? next[existing]!.id : randomUUID(),
-        name: name.trim() || element,
-        source: normalized,
-        element,
-        secret: value,
-      };
-      next = existing >= 0 ? next.map((secret, index) => (index === existing ? kept : secret)) : [...next, kept];
-    }
-    return this.commit(next);
+    return this.commit(this.secrets.map((candidate) => (candidate.id === id ? { ...existing, box } : candidate)));
   }
 
   /**
@@ -154,6 +273,9 @@ export class SecretStore {
    * @returns Whether it was kept, or the field refused and why.
    */
   public update(id: string, name: string, source: string, secret: string): SecretUpdateResult {
+    if (this.isLocked()) {
+      return LOCKED_RESULT;
+    }
     const existing = this.find(id);
     if (!existing) {
       return { ok: false, field: 'name', message: 'That secret no longer exists' };
@@ -182,6 +304,9 @@ export class SecretStore {
    * @returns Whether it was kept, or the field refused and why.
    */
   public add(name: string, source: string, element: string, secret: string): SecretUpdateResult {
+    if (this.isLocked()) {
+      return LOCKED_RESULT;
+    }
     if (!name.trim()) {
       return { ok: false, field: 'name', message: 'A secret needs a name' };
     }
@@ -195,11 +320,23 @@ export class SecretStore {
     if (secret.length === 0) {
       return { ok: false, field: 'secret', message: 'A secret can’t be empty' };
     }
-    const added: SecretState = { id: randomUUID(), name: name.trim(), source: normalized, element: element.trim(), secret };
+    const added: SecretState = { id: randomUUID(), name: name.trim(), source: normalized, element: element.trim(), secret, fill: true, box: null };
     if (!this.commit([...this.secrets, added])) {
       return { ok: false, field: 'secret', message: 'Secrets can’t be saved on this computer' };
     }
     return { ok: true };
+  }
+
+  /**
+   * Switches a secret's automatic filling on or off; it stays saved either way.
+   * @returns Whether it was changed: `false` if it doesn't exist, already was so, or can't be saved.
+   */
+  public setFill(id: string, fill: boolean): boolean {
+    const existing = this.find(id);
+    if (!existing || existing.fill === fill) {
+      return false;
+    }
+    return this.commit(this.secrets.map((candidate) => (candidate.id === id ? { ...existing, fill } : candidate)));
   }
 
   /**
@@ -213,15 +350,20 @@ export class SecretStore {
     return this.commit(this.secrets.filter((secret) => secret.id !== id));
   }
 
-  /** Writes a new list and, once it's on disk, keeps it. Nothing changes when it can't be written. */
-  private commit(next: SecretState[]): boolean {
-    if (!this.writable) {
+  /**
+   * Writes a new list and, once it's on disk, keeps it. Nothing changes when it can't be written, or while locked.
+   * @param next The list.
+   * @param key The password's key to seal it with (the one in use, by default), or `null` for DPAPI alone.
+   */
+  private commit(next: SecretState[], key: SealKey | null = this.key): boolean {
+    if (!this.writable || this.isLocked()) {
       return false;
     }
     try {
-      const data = this.cipher.encrypt(JSON.stringify(next)).toString('base64');
+      const list = JSON.stringify(next);
+      const data = this.cipher.encrypt(key ? JSON.stringify(seal(key, list)) : list).toString('base64');
       const temporary = `${this.filePath}.tmp`;
-      writeFileSync(temporary, JSON.stringify({ version: 1, data }), { mode: 0o600 });
+      writeFileSync(temporary, JSON.stringify({ version: key ? 2 : 1, data }), { mode: 0o600 });
       renameSync(temporary, this.filePath);
     } catch (error) {
       console.error('[SecretStore] could not save secrets:', error);
@@ -231,7 +373,7 @@ export class SecretStore {
     return true;
   }
 
-  /** Reads and decrypts the file, if there is one; sets whether saving is allowed. */
+  /** Reads and decrypts the file, if there is one; sets whether saving is allowed. A sealed one stays locked. */
   private load(): void {
     if (!this.cipher.isAvailable()) {
       console.warn('[SecretStore] encryption is unavailable; secrets will not be saved');
@@ -244,7 +386,11 @@ export class SecretStore {
     try {
       const file = secretFileSchema.parse(JSON.parse(readFileSync(this.filePath, 'utf-8')));
       const plain = this.cipher.decrypt(Buffer.from(file.data, 'base64'));
-      this.secrets = secretListSchema.parse(JSON.parse(plain));
+      if (file.version === 2) {
+        this.sealed = sealSchema.parse(JSON.parse(plain));
+      } else {
+        this.secrets = secretListSchema.parse(JSON.parse(plain));
+      }
       this.writable = true;
     } catch (error) {
       // Left as it is on disk: overwriting what couldn't be read would lose it for good.

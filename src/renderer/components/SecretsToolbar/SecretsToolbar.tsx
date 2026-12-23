@@ -1,11 +1,12 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-27
+// Last Modified: 2026-12-23
 
 import { useEffect, useRef, useState } from 'react';
 import type { SecretsTabState } from '@shared/tab-state';
 import { useAnimatedPlaceholder } from '../../hooks/useAnimatedPlaceholder';
+import { isSettingsOpen } from '../../lib/settingsOpen';
 
 interface SecretsToolbarProps {
   readonly tab: SecretsTabState;
@@ -36,7 +37,7 @@ export function SecretsToolbar({ tab }: SecretsToolbarProps) {
   }, [tab.id, query]);
 
   // Ctrl+/ (menu accelerator, see buildMenu.ts) jumps here, as it does to the address bar on a browser tab.
-  useEffect(() => window.portalogia.onFocusAddressBar(() => searchRef.current?.focus()), []);
+  useEffect(() => window.portalogia.onFocusAddressBar(() => !isSettingsOpen() && searchRef.current?.focus()), []);
 
   const placeholder = useAnimatedPlaceholder(query === '', 'Search secrets');
 
@@ -71,7 +72,7 @@ export function SecretsToolbar({ tab }: SecretsToolbarProps) {
           <button
             key={side}
             type="button"
-            className={`bookmarks-toolbar__mode hover-grow${tab.mode === side ? ' bookmarks-toolbar__mode--active' : ''}`}
+            className={`bookmarks-toolbar__mode hover-glow${tab.mode === side ? ' bookmarks-toolbar__mode--active' : ''}`}
             onClick={() => window.portalogia.setSecretsMode(tab.id, side)}
             aria-pressed={tab.mode === side}
           >

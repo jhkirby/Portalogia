@@ -352,3 +352,13 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+/* A plain http: page's mark in the idle bubble (Settings → Security → Mark plain http pages, SEC-015): the open
+   padlock or the words, in the danger colour so it reads as a warning. */
+.address-bar__not-secure {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 4px;
+  vertical-align: -2px;
+  color: var(--color-danger-text);
+}

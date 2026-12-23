@@ -1,11 +1,12 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-17
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
 import { notifyAnnotationsChanged } from './annotationChanges';
+import { parseEntries } from './parseEntries';
 
 const rgbFileSchema = z.object({
   r: z.number().int().min(0).max(255),
@@ -34,8 +35,6 @@ const penStrokeFileSchema = z.object({
   colorRgb: rgbFileSchema,
   createdAt: z.number(),
 });
-
-const penStrokesFileSchema = z.array(penStrokeFileSchema);
 
 export type PenPoint = z.infer<typeof penPointFileSchema>;
 export type StoredPenStroke = z.infer<typeof penStrokeFileSchema>;
@@ -94,7 +93,7 @@ export class PenStore {
     }
     try {
       const raw: unknown = JSON.parse(readFileSync(this.filePath, 'utf-8'));
-      return penStrokesFileSchema.parse(raw);
+      return parseEntries(penStrokeFileSchema, raw);
     } catch {
       return [];
     }

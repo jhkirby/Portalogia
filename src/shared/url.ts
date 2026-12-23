@@ -1,9 +1,9 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-09
+// Last Modified: 2026-12-18
 
-import { PORTALOGIA_SCHEME, SEARCH_URL_TEMPLATE } from '@shared/constants';
+import { LOCAL_PAGE_SCHEME, PORTALOGIA_SCHEME, SEARCH_URL_TEMPLATE } from '@shared/constants';
 import { MAX_SEARCH_QUERY_LENGTH, searchPageUrl, type AddressMode, type SearchEngine } from '@shared/search';
 
 /** Schemes a tab is ever allowed to navigate to. Everything else is refused. */
@@ -112,6 +112,15 @@ export function isNavigableUrl(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether an address is a page opened from the computer (`LOCAL_PAGE_SCHEME`). Such an address is never navigable
+ * from outside: only "Open web page" loads one, and only the page itself may go to another page of its own folder.
+ * @param url Any address.
+ */
+export function isLocalPageUrl(url: string | undefined): boolean {
+  return url?.startsWith(`${LOCAL_PAGE_SCHEME}:`) ?? false;
 }
 
 /**

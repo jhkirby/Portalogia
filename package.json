@@ -14,13 +14,16 @@
     "start": "electron-vite preview",
     "package:win": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/build.ps1",
     "install:win": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/install.ps1",
+    "update:win": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/update.ps1",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.preload.json && tsc --noEmit -p tsconfig.web.json",
     "lint": "eslint .",
     "test": "playwright test",
     "test:unit": "playwright test tests/unit",
-    "test:e2e": "playwright test tests/e2e",
+    "test:e2e": "playwright test tests/e2e --workers=1",
     "geo:update": "node scripts/update-geo-databases.mjs",
-    "geo:fetch": "node scripts/update-geo-databases.mjs --fetch"
+    "geo:fetch": "node scripts/update-geo-databases.mjs --fetch",
+    "adblock:update": "node scripts/update-adblock-lists.mjs --update",
+    "adblock:fetch": "node scripts/update-adblock-lists.mjs --fetch"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.3",
@@ -63,6 +66,8 @@
     "zod": "^3.24.1"
   },
   "devDependencies": {
+    "@electron/asar": "^4.3.4",
+    "@electron/fuses": "^2.1.3",
     "@eslint/js": "^9.18.0",
     "@playwright/test": "^1.63.0",
     "@types/katex": "^0.16.8",
@@ -71,12 +76,13 @@
     "@types/react": "^19.0.2",
     "@types/react-dom": "^19.0.2",
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^44.5.1",
+    "electron": "^44.13.2",
     "electron-vite": "^5.0.0",
     "eslint": "^9.18.0",
     "eslint-plugin-react-hooks": "^5.1.0",
     "license-checker-rseidelsohn": "^5.0.1",
     "playwright": "^1.63.0",
+    "resedit": "^3.1.1",
     "typescript": "^5.7.3",
     "typescript-eslint": "^8.19.1",
     "vite": "^6.4.5"

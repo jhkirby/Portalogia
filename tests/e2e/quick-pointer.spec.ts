@@ -1,10 +1,10 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-17
 
 import type { ElectronApplication, Page } from 'playwright';
-import { test, expect, openInActiveTab } from './fixtures';
+import { test, expect, openInActiveTab, setTabState } from './fixtures';
 
 const panButton = (window: Page) => window.getByRole('button', { name: /^Pan:/ });
 const selectButton = (window: Page) => window.getByRole('button', { name: /^Select:/ });
@@ -44,6 +44,8 @@ test.describe('holding Alt for quick access', () => {
   test('a marking tool steps aside for the pointer while Alt is held, and comes back after', async ({ electronApp, window, server }) => {
     test.setTimeout(90_000);
     await openInActiveTab(electronApp, window, server.url('/tall'));
+    // The pen is the editing state's.
+    await setTabState(electronApp, window, 'editing');
     await penButton(window).click();
     await expect(penButton(window)).toHaveAttribute('aria-pressed', 'true');
     await alt(electronApp, 'keyDown');

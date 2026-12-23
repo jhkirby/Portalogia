@@ -227,7 +227,7 @@ on Windows):
 | `highlights.json`, `comments.json`, `text-boxes.json`, `pen-strokes.json` | Web page annotations |
 | `pdf-annotations.json` | `PdfAnnotationStore`: marks on PDFs, keyed by document |
 | `markdown-annotations.json` | `MarkdownAnnotationStore` |
-| `adblock.json`, `adblock-engine.bin` | Ad-blocker settings and cached filter engine |
+| `adblock.json`, `adblock/engine.bin` | Ad-blocker settings, and the engine built from the last list refresh (its scripts are always replaced with the pinned ones) |
 | `search-key.json`, `search-quota.json`, `search-settings.json` | `SearchKeyStore` (encrypted Brave key), `SearchQuotaStore` (numbers only), `SearchSettingsStore` (Search with Google). Search results are never written to disk. |
 
 Stores follow three rules:
@@ -263,13 +263,36 @@ environment. `npm run typecheck` runs all three.
 
 Windows packaging uses PowerShell scripts, not electron-builder:
 
+- `scripts/windows/update.ps1` is the one script for an update. It:
+  - moves Electron to the newest release of its major version;
+  - runs `npm ci`, `npm audit` and the tests;
+  - then runs the three steps below in order.
 - `scripts/windows/build.ps1` typechecks, regenerates
   `license/THIRD_PARTY_NOTICES.txt`, builds, and assembles
-  `release/Portalogia-win32-x64`. That folder holds Electron's runtime with
-  `electron.exe` renamed to `Portalogia.exe`, the app in `resources/app`, and
-  the license, privacy policy and notices next to the executable.
-- `install.ps1` and `uninstall.ps1` install for the current user, with no
-  administrator rights needed.
+  `%LOCALAPPDATA%/Portalogia-Build/Portalogia-win32-x64`. That folder holds:
+  - Electron's runtime, with `electron.exe` renamed to `Portalogia.exe`;
+  - the app in `resources/app.asar`;
+  - the license, privacy policy and notices next to the executable.
+- `harden.mjs`, run by `build.ps1`, does three things:
+  - packs the app into `app.asar`;
+  - writes the archive's hash into the executable;
+  - sets Electron's fuses (SEC-006).
+
+  `build.ps1` then signs every Windows program file with a certificate for
+  this computer only.
+- `smoke.mjs` starts the built app on a throwaway profile and opens a tab of
+  every kind. It connects through Chromium's DevTools port, because the fuses
+  turn off `--inspect`, which Playwright's Electron launcher needs.
+- `install.ps1` checks the signatures, then installs for the current user,
+  with no administrator rights needed. `uninstall.ps1` removes it.
+
+The app's own pages load from `portalogia-app://app/<page>`
+(`main/protocol/appPages.ts` and `appPageFiles.ts`), not from `file:`. The
+hardened build takes away the extra rights Electron gives `file:` pages, and
+without them a `file:` page can't load its own module scripts. JavaScript code
+blocks in notes run in an Electron utility process
+(`MarkdownCodeRunner`), not through `ELECTRON_RUN_AS_NODE`, which the fuses
+turn off.
 
 ## Repository layout
 

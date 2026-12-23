@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-17
 
 import { app, BrowserWindow, dialog, ipcMain, net, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import type { ZodType } from 'zod';
@@ -16,6 +16,7 @@ import type { TabManager } from '../browser/TabManager';
 import { downloadImage } from '../search/imageDownload';
 import type { SearchService } from '../search/SearchService';
 import { searchPageSenderOf } from './searchSender';
+import { markFromInternet } from '../platform/markOfTheWeb';
 
 /** The sender of a results page's request, checked: its tab and the window manager that owns it. */
 interface SearchPageSender {
@@ -87,6 +88,7 @@ export function registerSearchIpc(
         },
         // The page's own session, so the download is fetched the way the page itself would load the image.
         fetchImage: (url) => (event.sender.isDestroyed() ? net.fetch(url) : event.sender.session.fetch(url)),
+        markDownloaded: markFromInternet,
       });
       return result.ok ? { ok: true } : { ok: false, reason: result.reason };
     },

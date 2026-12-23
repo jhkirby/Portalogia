@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-18
 
 import { z } from 'zod';
 import { HISTORY_UNIT_LIMITS } from './constants';
@@ -252,28 +252,22 @@ export const secretIdRequestSchema = z.object({
   id: z.string().min(1).max(64),
 });
 
-/** One field of a login a web page reports. A page is untrusted: everything is bounded, and an empty value is no field. */
-const capturedSecretFieldSchema = z.object({
-  value: z.string().min(1).max(MAX_SECRET_VALUE_CHARS),
-  element: z.string().min(1).max(MAX_SECRET_ELEMENT_CHARS),
+/** The chrome's confirmed delete of a secret: the Secrets tab, and the secret. */
+export const secretDeleteRequestSchema = z.object({
+  id: z.string().min(1),
+  secretId: z.string().min(1).max(64),
 });
 
-/** A login a web page reports as it's sent (`tabSecrets.ts`). Which page it's for main reads from the sender, never from here. */
-export const capturedLoginSchema = z.object({
-  username: capturedSecretFieldSchema.nullable(),
-  password: capturedSecretFieldSchema,
+/** A page's report of a secret it filled. A page is untrusted: main checks the secret is that page's before keeping it. */
+export const secretFilledReportSchema = z.object({
+  id: z.string().min(1).max(64),
+  box: z.enum(['password', 'text']),
 });
 
-/** The save prompt's answer. Names are bounded and trimmed; an accepted one needs both. */
-export const secretPromptAnswerSchema = z.discriminatedUnion('accept', [
-  z.object({
-    id: z.string().min(1).max(64),
-    accept: z.literal(true),
-    usernameName: z.string().trim().min(1).max(MAX_SECRET_NAME_CHARS),
-    passwordName: z.string().trim().min(1).max(MAX_SECRET_NAME_CHARS),
-  }),
-  z.object({ id: z.string().min(1).max(64), accept: z.literal(false) }),
-]);
+export const secretSetFillRequestSchema = z.object({
+  id: z.string().min(1).max(64),
+  fill: z.boolean(),
+});
 
 export const historySearchRequestSchema = z.object({
   type: z.enum(['url', 'pdf', 'markdown']),
@@ -335,6 +329,16 @@ export const contentStateRequestSchema = z.object({
 /** The chrome has an unfocused tab's picture on screen. */
 export const unfocusCoverShownRequestSchema = z.object({
   id: z.number().int().nonnegative(),
+});
+
+export const localNetworkRequestSchema = z.object({
+  id: z.string().min(1),
+  allowed: z.boolean(),
+});
+
+export const autofillRequestSchema = z.object({
+  id: z.string().min(1),
+  autofill: z.boolean(),
 });
 
 export const pointerModeRequestSchema = z.object({

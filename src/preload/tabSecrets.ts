@@ -1,199 +1,91 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-27
+// Last Modified: 2026-12-21
 
 import { ipcRenderer } from 'electron';
-import type { CapturedLogin, CapturedSecretField, SecretFillPayload } from '@shared/ipc-contract';
+import type { SecretBoxKind, SecretFill, SecretFillPayload } from '@shared/ipc-contract';
 
-// Saving and filling in a web page's logins. Runs in the page's isolated preload world: the page itself never sees
-// any of this, nor the channels. Main decides which site a login is for from the tab, never from what's sent here.
+// Filling in a web page's boxes with the secrets saved for that page (the Secrets page's list), once the user clicks or
+// tabs into one of them — never on its own. Runs in the page's isolated preload world: the page itself never sees any
+// of this, nor the channels. Main decides which page's secrets to send from the tab, never from anything the page says.
 //
 // Channel names inlined as literals — see `tabZoom.ts` for why. `SecretsController` (main) uses the same strings.
-const TabSecretsCaptured = 'tab-secrets:captured';
 const TabSecretsFill = 'tab-secrets:fill';
+const TabSecretsFilled = 'tab-secrets:filled';
 
-/** Caps matching `capturedLoginSchema`'s: anything longer isn't sent at all. */
-const MAX_VALUE_CHARS = 1024;
-const MAX_ELEMENT_CHARS = 512;
+/**
+ * A page's path as secrets are matched by it: without a trailing `/`. The same as `secretPathOf` in
+ * `@shared/secrets`, repeated here as the channel names are: a sandboxed preload can't share a module with main.
+ */
+function secretPathOf(path: string): string {
+  const trimmed = path.replace(/\/+$/, '');
+  return trimmed === '' ? '/' : trimmed;
+}
 
-/** How long after the page is ready its boxes are still watched for, to fill a login form a script draws late. */
-const FILL_WATCH_MS = 15_000;
+/** Input types a secret may go in: ones typed into. A hidden, checkbox, file or button input never gets one. */
+const TYPED_INPUT_TYPES = new Set(['text', 'password', 'email', 'tel', 'number', 'search', 'url']);
 
-/** Input types a username is typed into. */
-const USERNAME_TYPES = new Set(['text', 'email', 'tel', '']);
+/** The smallest box, in CSS pixels each way, taken as one meant to be seen and typed in (SEC-005). */
+const MIN_VISIBLE_PX = 4;
 
-/** What was last reported, so one login sent by a click and then a submit is offered once. */
-let lastReported = '';
-
-// ── Finding the boxes ────────────────────────────────────────────────────
-
-/** Whether an element is a text box this can read or fill. Checked by tag, not `instanceof`, as `tabEditableFocus.ts` explains. */
+/** Whether an element is a text box this can fill. Checked by tag, not `instanceof`, as `tabEditableFocus.ts` explains. */
 function isInput(element: Element | null): element is HTMLInputElement {
   return element?.tagName === 'INPUT';
 }
 
-/** Whether a box is one a password goes in: a password box, or one marked as holding a password (shown as text by an eye button). */
-function isPasswordBox(input: HTMLInputElement): boolean {
-  const autocomplete = input.autocomplete.toLowerCase();
-  return input.type === 'password' || autocomplete === 'current-password' || autocomplete === 'new-password';
-}
-
-/** Whether a box is shown at all: a hidden one is a page's own bookkeeping, not something typed in. */
-function isShown(input: HTMLInputElement): boolean {
-  return input.type !== 'hidden' && input.getClientRects().length > 0;
-}
-
 /**
- * The password box a login is being sent with: the last filled one in the
- * form (on a change-password form, the new password comes after the current
- * one), or on the whole page when the button isn't in a form at all.
- * @param scope The form, or the page.
- */
-function filledPasswordIn(scope: ParentNode): HTMLInputElement | null {
-  const boxes = Array.from(scope.querySelectorAll('input')).filter(
-    (input) => isPasswordBox(input) && isShown(input) && input.value.length > 0,
-  );
-  return boxes[boxes.length - 1] ?? null;
-}
-
-/**
- * The username typed with a password: the last filled text or email box before it in its form (or on the page), or
- * failing that one the page marks as the username.
- * @param password The password box.
- */
-function usernameFor(password: HTMLInputElement): HTMLInputElement | null {
-  const scope: ParentNode = password.form ?? document;
-  const before = Array.from(scope.querySelectorAll('input')).filter(
-    (input) =>
-      input !== password &&
-      !isPasswordBox(input) &&
-      USERNAME_TYPES.has(input.type) &&
-      isShown(input) &&
-      input.value.trim().length > 0 &&
-      Boolean(input.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING),
-  );
-  const marked = document.querySelector<HTMLInputElement>('input[autocomplete~="username"]');
-  return before[before.length - 1] ?? (marked && marked.value.trim() ? marked : null);
-}
-
-/** Whether a selector finds exactly this element. */
-function findsOnly(selector: string, element: Element): boolean {
-  try {
-    const found = document.querySelectorAll(selector);
-    return found.length === 1 && found[0] === element;
-  } catch {
-    return false;
-  }
-}
-
-/** Whether an id looks made up afresh on each load (`:r3:`, `input-8231`), and so can't find the box next time. */
-function looksGenerated(id: string): boolean {
-  return /[:]|\d{3,}/.test(id);
-}
-
-/**
- * A CSS selector that finds a box again on the next visit — what the Secrets
- * table shows as its Element, and what filling looks for. Its name first
- * (the most stable), then its id unless that looks generated, then what the
- * page marks it as, and failing those its place in the page.
+ * Whether a box is plainly on show (SEC-005): not hidden, see-through or shrunk to nothing — itself or any ancestor —
+ * and not pushed off the page's left or top edge. A form a script hides, to collect what's filled without being
+ * seen, is never filled.
  * @param input The box.
  */
-function selectorFor(input: HTMLInputElement): string {
-  const quoted = (value: string): string => `"${value.replace(/["\\]/g, '\\$&')}"`;
-  const candidates = [
-    input.name ? `input[name=${quoted(input.name)}]` : null,
-    input.id && !looksGenerated(input.id) ? `input#${CSS.escape(input.id)}` : null,
-    input.autocomplete && !['on', 'off'].includes(input.autocomplete) ? `input[autocomplete=${quoted(input.autocomplete)}]` : null,
-    input.type === 'password' ? 'input[type="password"]' : null,
-  ];
-  for (const candidate of candidates) {
-    if (candidate && findsOnly(candidate, input)) {
-      return candidate;
-    }
-  }
-  // Its place: each step up to the page's body (or the nearest ancestor with a usable id), by its position there.
-  const steps: string[] = [];
-  for (let element: Element | null = input; element && element !== document.body; element = element.parentElement) {
-    if (element !== input && element.id && !looksGenerated(element.id) && findsOnly(`#${CSS.escape(element.id)}`, element)) {
-      steps.unshift(`#${CSS.escape(element.id)}`);
-      break;
-    }
-    const index = element.parentElement ? Array.from(element.parentElement.children).indexOf(element) + 1 : 1;
-    steps.unshift(`${element.tagName.toLowerCase()}:nth-child(${index})`);
-  }
-  return steps.join(' > ');
-}
-
-// ── Saving ───────────────────────────────────────────────────────────────
-
-/** A box's value and selector as main takes them, or `null` if either is too long to send. */
-function fieldOf(input: HTMLInputElement): CapturedSecretField | null {
-  const element = selectorFor(input);
-  const value = input.value;
-  return value.length > 0 && value.length <= MAX_VALUE_CHARS && element.length > 0 && element.length <= MAX_ELEMENT_CHARS
-    ? { value, element }
-    : null;
-}
-
-/**
- * Tells main a login is being sent, if a password was typed: it offers to save it.
- * @param scope Where the login is: the form being sent, or the page.
- */
-function reportLogin(scope: ParentNode): void {
-  const passwordBox = filledPasswordIn(scope);
-  const password = passwordBox ? fieldOf(passwordBox) : null;
-  if (!passwordBox || !password) {
-    return;
-  }
-  const usernameBox = usernameFor(passwordBox);
-  const login: CapturedLogin = { username: usernameBox ? fieldOf(usernameBox) : null, password };
-  const key = JSON.stringify(login);
-  if (key === lastReported) {
-    return;
-  }
-  lastReported = key;
-  ipcRenderer.send(TabSecretsCaptured, login);
-}
-
-/** Whether a click is on something that sends a form: a submit button, or a button-like element standing in for one. */
-function isSendingControl(target: Element): boolean {
-  const control = target.closest('button, input[type="submit"], input[type="image"], [role="button"]');
-  if (!control) {
+function isVisibleBox(input: HTMLInputElement): boolean {
+  if (!TYPED_INPUT_TYPES.has(input.type)) {
     return false;
   }
-  // A plain `type="button"` inside a form is usually an eye toggle or a "forgot password" link, not the send.
-  return !(control.tagName === 'BUTTON' && (control as HTMLButtonElement).type === 'button' && (control as HTMLButtonElement).form);
+  if (!input.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })) {
+    return false;
+  }
+  const rect = input.getBoundingClientRect();
+  if (rect.width < MIN_VISIBLE_PX || rect.height < MIN_VISIBLE_PX) {
+    return false;
+  }
+  // Measured against the document, not the window, so a box further down the page still counts.
+  const left = rect.right + window.scrollX;
+  const top = rect.bottom + window.scrollY;
+  return left > 0 && top > 0;
 }
 
-// Capture phase, so a page's own handlers (which may navigate away at once) can't stop it being seen first.
-window.addEventListener('submit', (event) => {
-  if (event.target instanceof HTMLFormElement) {
-    reportLogin(event.target);
-  }
-}, true);
-
-// Many logins never send a form: a script reads the boxes when a button is clicked.
-window.addEventListener('click', (event) => {
-  const target = event.target;
-  if (target instanceof Element && isSendingControl(target)) {
-    const form = target.closest('form');
-    reportLogin(form ?? document);
-  }
-}, true);
-
-// Enter in a box sends a login too, form or no form.
-window.addEventListener('keydown', (event) => {
-  if (event.key !== 'Enter' || event.isComposing) {
-    return;
-  }
-  const target = event.target;
-  if (target instanceof Element && isInput(target)) {
-    reportLogin(target.form ?? document);
-  }
-}, true);
-
 // ── Filling ──────────────────────────────────────────────────────────────
+
+/**
+ * Whether a box's form sends what's typed to this page's own site (SEC-005): no form, or a form (and every button in
+ * it that names its own `formaction`) whose address is on this origin. A login form posting elsewhere is never filled.
+ * @param input The box.
+ */
+function sendsToThisSite(input: HTMLInputElement): boolean {
+  const form = input.form;
+  if (!form) {
+    return true;
+  }
+  const targets = [form.getAttribute('action'), ...[...form.querySelectorAll('[formaction]')].map((button) => button.getAttribute('formaction'))];
+  return targets.every((target) => {
+    if (target === null || target.trim() === '') {
+      return true;
+    }
+    try {
+      return new URL(target, window.location.href).origin === window.location.origin;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** The kind of box a secret goes in, as `SecretState.box` keeps it. */
+function boxKindOf(input: HTMLInputElement): SecretBoxKind {
+  return input.type === 'password' ? 'password' : 'text';
+}
 
 /**
  * Puts a value in a box the way typing would, so a page's own script sees it: through the input's own value setter
@@ -207,58 +99,136 @@ function fillBox(input: HTMLInputElement, value: string): void {
   input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-/** The secrets waiting to be filled in, by selector; each is let go once filled. */
-const pendingFills = new Map<string, string>();
+/** Whether an element matches a selector; a selector the page can't parse matches nothing. */
+function matchesSafely(element: Element, selector: string): boolean {
+  try {
+    return element.matches(selector);
+  } catch {
+    return false;
+  }
+}
 
-/** Fills every box still waiting whose element is on the page now, if it's still empty: what's typed is never overwritten. */
-function fillWaiting(): void {
-  for (const [selector, value] of pendingFills) {
-    let element: Element | null = null;
-    try {
-      element = document.querySelector(selector);
-    } catch {
-      pendingFills.delete(selector);
-      continue;
-    }
-    if (isInput(element) && !element.disabled && !element.readOnly) {
-      if (element.value === '') {
-        fillBox(element, value);
+/**
+ * Whether a secret may go in this box now: one typed into, plainly on show, open for typing, still empty (what's typed
+ * is never overwritten), in a form that sends to this site, and — for a secret first filled into a password box —
+ * a password box itself.
+ */
+function canFill(input: HTMLInputElement, fill: SecretFill): boolean {
+  return (
+    !input.disabled &&
+    !input.readOnly &&
+    input.value === '' &&
+    isVisibleBox(input) &&
+    sendsToThisSite(input) &&
+    (fill.box !== 'password' || input.type === 'password')
+  );
+}
+
+/** The secrets main sent for this page, ready for a click; `null` until they come (or on a page that has none). */
+let ready: { readonly path: string; readonly fills: readonly SecretFill[] } | null = null;
+
+/**
+ * Fills a login once the user has picked one of its boxes (SEC-005): the box itself, if a secret is saved for it, and
+ * every other box of the same form with a secret saved for it. A page's own script can't do this: only a real click or
+ * Tab, which a script can't make, gets here.
+ * @param box The box clicked or tabbed into.
+ */
+function fillFrom(box: HTMLInputElement): void {
+  // Still the page the secrets were sent for: a page's script can change its address without loading another.
+  if (!ready || secretPathOf(window.location.pathname) !== ready.path) {
+    return;
+  }
+  const own = ready.fills.find((fill) => matchesSafely(box, fill.element));
+  if (!own) {
+    return;
+  }
+  for (const fill of ready.fills) {
+    const target =
+      fill === own
+        ? box
+        : [...safeQueryAll(fill.element)].find((element): element is HTMLInputElement => isInput(element) && element !== box && element.form === box.form);
+    if (target && canFill(target, fill)) {
+      fillBox(target, fill.value);
+      if (fill.box === null) {
+        ipcRenderer.send(TabSecretsFilled, { id: fill.id, box: boxKindOf(target) });
       }
-      pendingFills.delete(selector);
     }
   }
 }
 
-ipcRenderer.on(TabSecretsFill, (_event, payload: SecretFillPayload) => {
-  // Sent for the origin main saw; the page may have moved on since.
-  if (payload.origin !== window.location.origin) {
-    return;
+/** Every element a selector finds; none for one the page can't parse. */
+function safeQueryAll(selector: string): NodeListOf<Element> | readonly Element[] {
+  try {
+    return document.querySelectorAll(selector);
+  } catch {
+    return [];
   }
-  for (const { element, value } of payload.fills) {
-    pendingFills.set(element, value);
-  }
-  fillWaiting();
-  if (pendingFills.size === 0) {
-    return;
-  }
-  // A login form drawn by a script after the page is ready: fill it as it appears, for a while.
-  let scheduled = false;
-  const observer = new MutationObserver(() => {
-    if (scheduled) {
-      return;
+}
+
+/** When Tab was last pressed, so a box focused straight after it was tabbed into by the user, not by a script. */
+let lastTabAt = -Infinity;
+
+/** How soon after Tab a box's focus still counts as the Tab's. */
+const TAB_FOCUS_MS = 300;
+
+// Capture phase, so a page's own handlers can't stop the click being seen. `isTrusted` is only ever true for real input.
+window.addEventListener(
+  'pointerdown',
+  (event) => {
+    if (event.isTrusted && event.button === 0 && isInput(event.target as Element | null)) {
+      fillFrom(event.target as HTMLInputElement);
     }
-    scheduled = true;
-    requestAnimationFrame(() => {
-      scheduled = false;
-      fillWaiting();
-      if (pendingFills.size === 0) {
-        observer.disconnect();
+  },
+  true,
+);
+
+window.addEventListener(
+  'keydown',
+  (event) => {
+    if (event.isTrusted && event.key === 'Tab') {
+      lastTabAt = performance.now();
+    }
+  },
+  true,
+);
+
+window.addEventListener(
+  'focusin',
+  (event) => {
+    if (performance.now() - lastTabAt < TAB_FOCUS_MS && isInput(event.target as Element | null)) {
+      fillFrom(event.target as HTMLInputElement);
+    }
+  },
+  true,
+);
+
+ipcRenderer.on(TabSecretsFill, (_event, payload: SecretFillPayload) => {
+  // Sent for the origin main saw; the page may have moved on since. Only ever the tab's own page, never a frame
+  // inside it, which may be another site's (SEC-005): main sends to the top frame alone, and this checks it too.
+  if (payload.origin !== window.location.origin || window.top !== window) {
+    return;
+  }
+  ready = { path: payload.path, fills: payload.fills };
+  // Security → When to fill "as soon as the page loads": the first box with a secret saved for it, once the page has
+  // its boxes, stands in for the click.
+  if (payload.onLoad === true) {
+    const fillNow = (): void => {
+      for (const fill of payload.fills) {
+        const box = [...safeQueryAll(fill.element)].find(isInputElement);
+        if (box) {
+          fillFrom(box);
+          return;
+        }
       }
-    });
-  });
-  observer.observe(document.documentElement, { childList: true, subtree: true });
-  setTimeout(() => {
-    observer.disconnect();
-    pendingFills.clear();
-  }, FILL_WATCH_MS);
+    };
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', fillNow, { once: true });
+    } else {
+      fillNow();
+    }
+  }
 });
+
+function isInputElement(element: Element): element is HTMLInputElement {
+  return isInput(element);
+}

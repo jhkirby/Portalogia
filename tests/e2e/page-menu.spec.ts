@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-17
 
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -221,9 +221,7 @@ test.describe('a note’s and a PDF’s right-click menu', () => {
     await expect.poll(() => electronApp.evaluate(({ clipboard }) => clipboard.readText())).toBe('Reading list');
   });
 
-  // A PDF doesn't open in the e2e launch (its tab stays empty, as the other PDF tests that open one find), and the
-  // empty tab's background takes the right button for itself — so this can't run until PDFs open there again.
-  test.fixme('a PDF’s: Back, Forward and Save as PDF', async ({ electronApp, window }) => {
+  test('a PDF’s: Back, Forward and Save as PDF', async ({ electronApp, window }) => {
     const document = await PDFDocument.create();
     const font = await document.embedFont(StandardFonts.Helvetica);
     document.addPage([600, 800]).drawText('Hello from a PDF', { x: 50, y: 700, size: 24, font });
@@ -237,6 +235,8 @@ test.describe('a note’s and a PDF’s right-click menu', () => {
     const pdf = await findTabPage(electronApp, 'pdf.html');
     // Open once the tab has states (its pages aren't drawn in a window off the screen, but the menu needs none).
     await expect(pdf.locator('.content-state-badge')).toHaveText('Focused');
+    // And once the file is in: an empty tab's background takes the right button for itself.
+    await expect(pdf.locator('.pdf-status__total')).toHaveText('/ 1');
 
     await pdf.mouse.click(300, 300, { button: 'right' });
     expect(await pageMenuRows(electronApp)).toEqual(['BackAlt+Left', 'ForwardAlt+Right', 'Save as PDF']);

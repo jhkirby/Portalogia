@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-09
+// Last Modified: 2026-12-21
 
 import { resolve } from 'node:path';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
@@ -51,11 +51,11 @@ export default defineConfig({
           history: resolve(__dirname, 'src/preload/history.ts'),
           bookmarks: resolve(__dirname, 'src/preload/bookmarks.ts'),
           secrets: resolve(__dirname, 'src/preload/secrets.ts'),
-          secretPrompt: resolve(__dirname, 'src/preload/secretPrompt.ts'),
           find: resolve(__dirname, 'src/preload/find.ts'),
           tabZoom: resolve(__dirname, 'src/preload/tabZoom.ts'),
           laserPointer: resolve(__dirname, 'src/preload/laserPointer.ts'),
           trace: resolve(__dirname, 'src/preload/trace.ts'),
+          gate: resolve(__dirname, 'src/preload/gate.ts'),
         },
         // Sandboxed preload scripts are loaded through a synchronous
         // CommonJS loader and can't use `import` — with the package set to
@@ -68,6 +68,9 @@ export default defineConfig({
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
     resolve: { alias: sharedAlias },
+    // Bundled when the dev server starts, not found later: the password screen doesn't use zod but the app's window
+    // does, and a dependency found that late reloads every open page, the app's window mid-load among them.
+    optimizeDeps: { include: ['zod'] },
     plugins: [
       react(),
       {
@@ -112,11 +115,11 @@ export default defineConfig({
           history: resolve(__dirname, 'src/renderer/history.html'),
           bookmarks: resolve(__dirname, 'src/renderer/bookmarks.html'),
           secrets: resolve(__dirname, 'src/renderer/secrets.html'),
-          secretPrompt: resolve(__dirname, 'src/renderer/secret-prompt.html'),
           find: resolve(__dirname, 'src/renderer/find.html'),
           laserPointer: resolve(__dirname, 'src/renderer/laser-pointer.html'),
           trace: resolve(__dirname, 'src/renderer/trace.html'),
           search: resolve(__dirname, 'src/renderer/search.html'),
+          setup: resolve(__dirname, 'src/renderer/setup.html'),
         },
       },
     },

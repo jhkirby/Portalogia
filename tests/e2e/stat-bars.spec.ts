@@ -1,13 +1,13 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-17
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { test, expect, findTabPage, openInActiveTab, openNote } from './fixtures';
+import { test, expect, openInActiveTab, openNote, openPdf, pressInChrome } from './fixtures';
 
 let dir = '';
 
@@ -71,6 +71,8 @@ test.describe('the note stat bar', () => {
     await expect(bar.locator('.md-status__selection')).toHaveCount(0);
 
     await window.getByRole('button', { name: 'Switch to editing' }).click();
+    // A note opens formatted; its source is the raw text.
+    await window.getByRole('button', { name: 'Show the raw text' }).click();
     await note.locator('.cm-content').click();
     await note.keyboard.press('Control+a');
     const selection = bar.locator('.md-status__selection');
@@ -81,7 +83,8 @@ test.describe('the note stat bar', () => {
 
     await window.getByRole('button', { name: 'Enter Focus Mode' }).click();
     await expect(bar).toHaveCount(0);
-    await window.getByRole('button', { name: 'Exit Focus Mode' }).click();
+    // The Exit button slid away with the toolbar.
+    await pressInChrome(electronApp, 'Control+Shift+f');
     await expect(bar).toHaveCount(1);
   });
 });
@@ -99,15 +102,9 @@ test.describe('the PDF stat bar', () => {
     const bytes = await document.save();
     const pdfPath = join(dir, 'words.pdf');
     writeFileSync(pdfPath, bytes);
-    await electronApp.evaluate(({ dialog }, path) => {
-      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [path] })) as typeof dialog.showOpenDialog;
-    }, pdfPath);
-    await window.evaluate(() => window.portalogia.createPdfTab());
-    await window.locator('.pdf-toolbar').getByRole('button', { name: /^Open/ }).first().click();
-
-    const pdf = await findTabPage(electronApp, 'pdf.html');
+    const pdf = await openPdf(electronApp, window, pdfPath);
     const bar = pdf.locator('.pdf-status');
-    await expect(bar.locator('.pdf-status__item').first()).toContainText('/ 2');
+    await expect(bar.locator('.pdf-status__total')).toHaveText('/ 2');
     await expect(bar).toContainText('5 words');
     await expect(bar).toContainText('0 links');
     await expect(bar).toContainText(`${bytes.length.toLocaleString()} bytes`);

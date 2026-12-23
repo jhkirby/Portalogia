@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-24
+// Last Modified: 2026-12-21
 
 import { useEffect, type RefObject } from 'react';
 
@@ -13,9 +13,13 @@ import { useEffect, type RefObject } from 'react';
  * pointer there instead (`onTitlebarPointerPosition`). Written straight to
  * the element, so following the pointer never re-renders the chrome.
  * @param areaRef The area the glow fills (the tab row, the sidebar).
- * @param fromMain Whether to follow main's reports of the pointer too.
+ * @param fromMain Whether to follow main's reports of the pointer too: `true` for the chrome's, or a page's own
+ *   subscription to them (the password screen's title bar).
  */
-export function usePointerGlow(areaRef: RefObject<HTMLElement | null>, fromMain = false): void {
+export function usePointerGlow(
+  areaRef: RefObject<HTMLElement | null>,
+  fromMain: boolean | ((listener: (point: { x: number; y: number }) => void) => () => void) = false,
+): void {
   useEffect(() => {
     const area = areaRef.current;
     if (!area) {
@@ -40,7 +44,8 @@ export function usePointerGlow(areaRef: RefObject<HTMLElement | null>, fromMain 
     };
     const onPointerMove = (event: PointerEvent): void => moveTo(event.clientX, event.clientY);
     area.addEventListener('pointermove', onPointerMove);
-    const stopMain = fromMain ? window.portalogia.onTitlebarPointerPosition(({ x, y }) => moveTo(x, y)) : () => {};
+    const subscribe = fromMain === true ? window.portalogia.onTitlebarPointerPosition : fromMain || null;
+    const stopMain = subscribe ? subscribe(({ x, y }) => moveTo(x, y)) : () => {};
     return () => {
       cancelAnimationFrame(frame);
       area.removeEventListener('pointermove', onPointerMove);

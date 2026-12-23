@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-26
+// Last Modified: 2026-12-21
 
 import { THEME_FADE_MS } from '@shared/constants';
 
@@ -57,4 +57,22 @@ export function followSystemTheme(): void {
   const apply = (): void => applyTheme(query.matches ? 'dark' : 'light');
   apply();
   query.addEventListener('change', apply);
+}
+
+/**
+ * Opens a page in the theme the chrome last chose, read from the chrome's own storage (the page shares its origin):
+ * for the password screen, shown before any chrome window exists to report it. Falls back to the system's theme.
+ */
+export function applyStoredTheme(): void {
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem('portalogia-theme');
+  } catch {
+    // Storage can be refused; the system theme then decides.
+  }
+  if (stored === 'light' || stored === 'dark') {
+    applyTheme(stored);
+  } else {
+    followSystemTheme();
+  }
 }

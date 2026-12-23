@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-22
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { RGB } from '@shared/color';
@@ -109,7 +109,7 @@ export function WorkspaceEditPopup({ workspace, previewImage, onSave, onClose }:
       >
         <div className="bookmark-popup__header">
           <h2 className="bookmark-popup__title">Edit Workspace</h2>
-          <button type="button" className="bookmark-popup__close hover-grow" onClick={onClose} aria-label="Cancel">
+          <button type="button" className="bookmark-popup__close hover-glow" onClick={onClose} aria-label="Cancel">
             ×
           </button>
         </div>

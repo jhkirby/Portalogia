@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-17
 
 import { MAX_TABS_PER_WORKSPACE, MAX_WORKSPACES } from '../../src/shared/constants';
 import { test, expect } from './fixtures';
@@ -17,6 +17,8 @@ test.describe('tabs per workspace limit', () => {
     await expect(tabs).toHaveCount(MAX_TABS_PER_WORKSPACE);
     await expect(newTab).toHaveCount(0);
 
+    // The close button only takes a click while its tab is hovered.
+    await tabs.last().hover();
     await tabs.last().getByRole('button', { name: /^Close/ }).click();
     await expect(tabs).toHaveCount(MAX_TABS_PER_WORKSPACE - 1);
     await expect(newTab).toBeVisible();
@@ -75,6 +77,8 @@ test.describe('tabs per workspace limit', () => {
     await window.waitForTimeout(400);
     await expect(workspaces).toHaveCount(MAX_WORKSPACES);
 
+    // As with a tab's: only while its row is hovered.
+    await workspaces.last().hover();
     await workspaces.last().getByRole('button', { name: /^Remove/ }).click();
     await expect(workspaces).toHaveCount(MAX_WORKSPACES - 1);
     await expect(newWorkspace).toBeVisible();

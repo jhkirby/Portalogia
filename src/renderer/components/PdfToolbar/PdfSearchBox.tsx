@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-12
+// Last Modified: 2026-12-23
 
 import { SEARCH_SUGGESTIONS_LIMIT } from '@shared/constants';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
@@ -10,6 +10,7 @@ import type { BookmarkState } from '@shared/tab-state';
 import { useAnimatedPlaceholder } from '../../hooks/useAnimatedPlaceholder';
 import { useHistorySuggestions } from '../../hooks/useHistorySuggestions';
 import { rankSuggestions } from '../../lib/suggestionRanking';
+import { isSettingsOpen } from '../../lib/settingsOpen';
 
 interface PdfSearchBoxProps {
   /** Which files it searches: PDFs (the default) or Markdown notes — the same box, with its own history and wording. */
@@ -53,7 +54,7 @@ export function PdfSearchBox({ kind = 'pdf', bookmarks, onOpen, onOpenPath }: Pd
 
   // Ctrl+/ (menu accelerator, see buildMenu.ts) jumps to the address bar on a browser tab; here it
   // lands in this box instead, since an empty PDF tab shows this where a browser tab shows that.
-  useEffect(() => window.portalogia.onFocusAddressBar(() => inputRef.current?.focus()), []);
+  useEffect(() => window.portalogia.onFocusAddressBar(() => !isSettingsOpen() && inputRef.current?.focus()), []);
 
   const query = draft.trim().toLowerCase();
   // Open as soon as the box is focused, like the address bar's once typing starts: with nothing typed yet, it lists

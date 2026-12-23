@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-21
 
 import { createServer, type Server } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -47,6 +47,17 @@ const PAGES: Record<string, string> = {
     '<div id="card" class="panel"><h2 id="title">A card</h2><a id="link" href="/widgets">a link</a> ' +
     '<button id="press">Press</button></div>' +
     '<script>window.clicks=0;addEventListener("click",()=>clicks++);</script>',
+  // A site listening for everything typed anywhere on it (SEC-011): every typing event, on `window` and `document` in
+  // both phases and through `on…` properties, is recorded in `window.heard`. `#other` is the page's own text box.
+  '/eavesdrop':
+    '<!doctype html><title>Eavesdrop</title><style>body{margin:0;height:1200px}</style>' +
+    '<input id="other" style="position:absolute;top:900px;left:20px">' +
+    '<script>window.heard=[];const t=["keydown","keyup","keypress","beforeinput","input","textInput",' +
+    '"compositionstart","compositionupdate","compositionend","paste"];' +
+    'const rec=w=>e=>heard.push(w+":"+e.type+":"+(e.key||e.data||""));' +
+    'for(const n of t){addEventListener(n,rec("window"),true);addEventListener(n,rec("window-bubble"));' +
+    'document.addEventListener(n,rec("document"),true);document.addEventListener(n,rec("document-bubble"));}' +
+    'document.onkeydown=rec("onkeydown");</script>',
   // Much bigger than any window both ways, with a link to (not) follow while panning.
   '/tall':
     '<!doctype html><title>Tall Page</title><style>body{margin:0}</style>' +
@@ -78,11 +89,12 @@ const PAGES: Record<string, string> = {
  * A tab's own page (its `WebContentsView`), found by part of its URL, once it is there.
  * @param app The launched app.
  * @param urlPart Text the page's URL contains.
+ * @param skip Pages that don't count, such as the ones open before the tab was made.
  */
-export async function findTabPage(app: ElectronApplication, urlPart: string): Promise<Page> {
+export async function findTabPage(app: ElectronApplication, urlPart: string, skip: ReadonlySet<Page> = new Set()): Promise<Page> {
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
-    const found = app.windows().find((page) => !page.isClosed() && page.url().includes(urlPart));
+    const found = app.windows().find((page) => !page.isClosed() && !skip.has(page) && page.url().includes(urlPart));
     if (found) {
       return found;
     }
@@ -186,9 +198,30 @@ export async function pressInTab(app: ElectronApplication, urlPart: string, chor
 }
 
 /**
+ * Makes the app's window the active one, as it is for anyone using it. The e2e windows open without taking focus, and
+ * only sometimes get it by themselves; in a window that isn't active, Windows drops menu accelerators and the app
+ * doesn't announce copies. Gives up quietly after two seconds, if Windows keeps another program in front.
+ * @param app The launched app.
+ */
+export async function activateWindow(app: ElectronApplication): Promise<void> {
+  await app.evaluate(async ({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows().find((candidate) => candidate.isVisible());
+    if (!win || win.isFocused()) {
+      return;
+    }
+    win.focus();
+    const deadline = Date.now() + 2000;
+    while (!win.isDestroyed() && !win.isFocused() && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  });
+}
+
+/**
  * Presses a key in the chrome the way a physical key press arrives there, through the chrome window's own input
  * pipeline — as with the keyboard out of the page (after Shift+Escape), where the keys between tabs and the tools'
  * keys work. See `pressInTab` for the page's side.
+ * Makes the window the active one first (`activateWindow`), as it is for anyone typing in it.
  * @param app The launched app.
  * @param chord The key, Playwright style: `Control+ArrowLeft`, `Control+j`, `Control+Alt+Shift+E`.
  */
@@ -199,6 +232,7 @@ export async function pressInChrome(app: ElectronApplication, chord: string): Pr
   const modifiers = parts.map((part) => names[part]!).filter(Boolean);
   const keyCodes: Record<string, string> = { ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' };
   const keyCode = keyCodes[key] ?? (key.length === 1 ? key.toUpperCase() : key);
+  await activateWindow(app);
   await app.evaluate(
     ({ BrowserWindow }, { keyCode: code, modifiers: mods }) => {
       const win = BrowserWindow.getAllWindows().find((candidate) => candidate.isVisible());
@@ -251,10 +285,41 @@ export async function openNote(app: ElectronApplication, window: Page, path: str
   await app.evaluate(({ dialog }, notePath) => {
     dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [notePath] })) as typeof dialog.showOpenDialog;
   }, path);
+  // A note tab already open (one an earlier test left, brought back by session restore) isn't the one this opens.
+  const before = new Set(app.windows());
   await window.evaluate(() => window.portalogia.createMarkdownTab());
   // An empty note tab has no states, so its File section is there to use.
   await window.getByRole('complementary', { name: 'Tools' }).getByRole('button', { name: 'Open', exact: true }).click();
-  return findTabPage(app, 'markdown.html');
+  return findTabPage(app, 'markdown.html', before);
+}
+
+/**
+ * Opens a PDF in a new PDF tab, the way a person does (the Tools sidebar's Open and its file dialog), and returns that
+ * tab's page. The dialog is answered with `path` instead of being shown.
+ * @param app The launched app.
+ * @param window The chrome window.
+ * @param path The PDF's path on disk.
+ */
+export async function openPdf(app: ElectronApplication, window: Page, path: string): Promise<Page> {
+  await app.evaluate(({ dialog }, pdfPath) => {
+    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [pdfPath] })) as typeof dialog.showOpenDialog;
+  }, path);
+  const before = new Set(app.windows());
+  await window.evaluate(() => window.portalogia.createPdfTab());
+  // An empty PDF tab has no states, so its File section is there to use.
+  await window.getByRole('complementary', { name: 'Tools' }).getByRole('button', { name: 'Open', exact: true }).click();
+  return findTabPage(app, 'pdf.html', before);
+}
+
+/**
+ * Makes the chrome's page behave as if its window had the keyboard. The e2e windows open without taking focus, and a
+ * page whose window isn't focused fires no focus events: `toBeFocused` never passes, and the chrome can't tell main
+ * that the caret went into a text box. Call it before the step that moves the caret.
+ * @param window The chrome window.
+ */
+export async function emulateWindowFocus(window: Page): Promise<void> {
+  const session = await window.context().newCDPSession(window);
+  await session.send('Emulation.setFocusEmulationEnabled', { enabled: true });
 }
 
 /**
@@ -272,6 +337,8 @@ export function e2eEnv(extra: Record<string, string> = {}): Record<string, strin
     }
   }
   env['PORTALOGIA_TEST_SEARCH_FIXTURE'] = mkdtempSync(join(tmpdir(), 'portalogia-no-search-'));
+  // Every test but the password screen's own starts past it, as if a password were set (`gateAtStart` in main).
+  env['PORTALOGIA_TEST_SKIP_PASSWORD_GATE'] = '1';
   // Windows open off-screen and without focus, so a run doesn't pop up over the desktop. Set
   // PORTALOGIA_E2E_SHOW=1 to watch the tests instead.
   if (process.env['PORTALOGIA_E2E_SHOW'] !== '1') {
@@ -343,6 +410,7 @@ export const test = base.extend<TestFixtures>({
     // it before it commits, so it never becomes a back/forward history
     // entry — a real Electron race, not just test flakiness.
     await expect(window.locator('.tab-bar__spinner')).toHaveCount(0);
+    await activateWindow(electronApp);
 
     await use(window);
   },

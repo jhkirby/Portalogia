@@ -1,9 +1,11 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-21
 
 import type { RGB } from '@shared/color';
+import type { Settings, SettingsCategory } from '@shared/settings';
+import type { PasswordResult } from '@shared/passwordRules';
 import type { TracePageState } from '@shared/trace';
 import type {
   SearchBookmark,
@@ -136,16 +138,18 @@ export const IpcChannel = {
   SecretsPageDelete: 'secrets-page:delete',
   /** Secrets page → main: copy one secret's stored value to the clipboard. */
   SecretsPageCopy: 'secrets-page:copy',
-  /** Web page → main: a login was just sent (a username and/or password typed in), to offer saving. */
-  TabSecretsCaptured: 'tab-secrets:captured',
+  /** Secrets page → main: switch one secret's automatic filling on or off. */
+  SecretsPageSetFill: 'secrets-page:set-fill',
+  /** Main → a Secrets tab: whether the secrets are locked (SEC-014); the list is empty while they are. */
+  SecretsPageLockState: 'secrets-page:lock-state',
+  /** A Secrets tab → main (invoke): the password, to unlock them. */
+  SecretsPageUnlock: 'secrets-page:unlock',
+  /** A Secrets tab → main: the user is working in it, so it doesn't lock for being idle. */
+  SecretsPageActivity: 'secrets-page:activity',
   /** Main → web page: the saved secrets for this page's site, to fill into their elements. */
   TabSecretsFill: 'tab-secrets:fill',
-  /** Main → save prompt: what to offer saving, or `null` to clear. */
-  SecretPromptShow: 'secret-prompt:show',
-  /** Save prompt → main: the answer — save under these names, or not. */
-  SecretPromptAnswer: 'secret-prompt:answer',
-  /** Save prompt → main: how tall its card is, so its view is sized to it and covers no more of the page. */
-  SecretPromptHeight: 'secret-prompt:height',
+  /** Web page → main: a secret was just filled, after a click, into this kind of box — kept as its kind if it has none. */
+  TabSecretsFilled: 'tab-secrets:filled',
   PdfOpenFile: 'pdf:open-file',
   /** Chrome → main: show the open dialog for a web tab, and load the page picked from the computer in it. */
   TabsOpenLocalPage: 'tabs:open-local-page',
@@ -185,6 +189,10 @@ export const IpcChannel = {
   PdfScrollToPage: 'pdf:scroll-to-page',
   /** Chrome → main: switch a PDF, Markdown or browser tab between panning and selecting. */
   TabsSetPointerMode: 'tabs:set-pointer-mode',
+  /** Chrome → main: turn filling saved secrets into a tab's pages on or off. */
+  TabsSetAutofill: 'tabs:set-autofill',
+  /** Chrome → main: let a page opened from the computer reach the internet, or stop it. */
+  TabsSetLocalNetwork: 'tabs:set-local-network',
   /** Main → browser tab's page: its pointer mode, and whether a tool has the pointer instead. */
   TabPointerMode: 'tab:pointer-mode',
   /** Main → browser tab's page: Shift+Escape was pressed; take the caret out of any text box. */
@@ -294,6 +302,8 @@ export const IpcChannel = {
   MarkdownRunCode: 'markdown:run-code',
   ZoomWheel: 'zoom:wheel',
   TabsRevertPage: 'tabs:revert-page',
+  /** Chrome → main: delete one secret, once its popup was confirmed by typing "DELETE". */
+  TabsDeleteSecret: 'tabs:delete-secret',
   TerminalInput: 'terminal:input',
   TerminalResize: 'terminal:resize',
   TerminalData: 'terminal:data',
@@ -343,6 +353,8 @@ export const IpcChannel = {
   NewTabMenuCloseRequested: 'new-tab-menu:close-requested',
   /** Main → chrome: Revert annotations was asked for by its shortcut; the chrome confirms it, as it does the button. */
   TabsRevertRequested: 'tabs:revert-requested',
+  /** Main → chrome: a Secrets tab's × was clicked; the chrome confirms the delete before it's made. */
+  TabsSecretDeleteRequested: 'tabs:secret-delete-requested',
   ExportMenuCloseRequested: 'export-menu:close-requested',
   AccentColorSet: 'accent-color:set',
   SplitEnter: 'split:enter',
@@ -419,6 +431,8 @@ export const IpcChannel = {
   AdBlockSetEnabled: 'adblock:set-enabled',
   AdBlockSetSiteAllowed: 'adblock:set-site-allowed',
   WindowMinimize: 'window:minimize',
+  /** The toolbar's lock: covers every window with the password screen (settings.md, Security, Lock now). */
+  AppLock: 'app:lock',
   WindowToggleMaximize: 'window:toggle-maximize',
   WindowClose: 'window:close',
   WindowStateChanged: 'window:state-changed',
@@ -481,6 +495,31 @@ export const IpcChannel = {
   UiBookmarkShortcut: 'ui:bookmark-shortcut',
   /** Results page → main (invoke): save an image, asking where. */
   SearchDownloadImage: 'search:download-image',
+  /** Chrome → main (invoke): every setting (`SettingsStore`). */
+  SettingsGet: 'settings:get',
+  /** Chrome → main (invoke): change some of one category's settings, checked in main. */
+  SettingsSet: 'settings:set',
+  /** Chrome → main (invoke): put one category, or all, back to the defaults. */
+  SettingsReset: 'settings:reset',
+  /** Chrome → main (fire-and-forget): the renderer's old `localStorage` theme and accent were moved in. */
+  SettingsMigrated: 'settings:migrated',
+  /** Security → Change password: the current password and the new one, checked by main (`PasswordService.change`). */
+  SettingsChangePassword: 'settings:change-password',
+  /** Security → Reset code block approvals: every block asks again before it runs. */
+  SettingsResetCodeApprovals: 'settings:reset-code-approvals',
+  /** General → About: the version, Electron's, and when the build was made and whether it was signed. */
+  SettingsAbout: 'settings:about',
+  /** General → Spellcheck: the languages this computer can check. */
+  SettingsSpellcheckLanguages: 'settings:spellcheck-languages',
+  /** General → Downloads: a folder picked in the system's dialog. */
+  SettingsPickFolder: 'settings:pick-folder',
+  /** General → About → Licences: opens THIRD_PARTY_NOTICES.txt. */
+  SettingsOpenLicences: 'settings:open-licences',
+  /** General → Export settings / Import settings: through the system's file dialogs. */
+  SettingsExport: 'settings:export',
+  SettingsImport: 'settings:import',
+  /** Main → every chrome window and overlay: the settings changed. */
+  SettingsChanged: 'settings:changed',
 } as const;
 
 // Request validation schemas live in `@shared/ipc-schemas` (zod-based,
@@ -490,6 +529,17 @@ export const IpcChannel = {
 // ── Result shape ─────────────────────────────────────────────────────────
 // Handlers return this instead of throwing raw exceptions across the IPC
 // boundary, so the renderer never sees a main-process stack trace.
+
+/** General → About (`SettingsAbout`). */
+export interface AboutInfo {
+  readonly version: string;
+  readonly electron: string;
+  /** When the build was made (ISO 8601), from build-info.json; `null` while developing. */
+  readonly built: string | null;
+  /** Whether build.ps1 signed it. */
+  readonly signed: boolean;
+  readonly packaged: boolean;
+}
 
 export type IpcResult<T> =
   | { readonly ok: true; readonly data: T }
@@ -891,6 +941,10 @@ export interface PortalogiaApi {
   goToPdfPage(id: string, page: number): Promise<IpcResult<null>>;
   /** Sets what a drag on a PDF, Markdown or browser tab's document does: pan it, or select its text (and click its links). */
   setPointerMode(id: string, mode: PointerMode): Promise<IpcResult<null>>;
+  /** Turns filling saved secrets into a web tab's pages on or off (the toolbar's autofill button). */
+  setAutofill(id: string, autofill: boolean): Promise<IpcResult<BrowserState>>;
+  /** Lets a page opened from the computer reach the internet, or stops it (the toolbar's network button). */
+  setLocalNetwork(id: string, allowed: boolean): Promise<IpcResult<BrowserState>>;
 
   /** Opens a new Markdown tab (the toolbar's MD button, Ctrl+Shift+M, or File > New Markdown Tab). */
   createMarkdownTab(): Promise<IpcResult<BrowserState>>;
@@ -1037,6 +1091,8 @@ export interface PortalogiaApi {
   onNewTabMenuCloseRequested(listener: () => void): () => void;
   /** Subscribes to Revert annotations' shortcut, which the chrome confirms before reverting. Returns an unsubscribe function. */
   onRevertRequested(listener: () => void): () => void;
+  /** Subscribes to a Secrets tab's × being clicked, which the chrome confirms before deleting. Returns an unsubscribe function. */
+  onSecretDeleteRequested(listener: (request: SecretDeleteRequest) => void): () => void;
   /** Subscribes to the overlay asking to close — an Escape typed inside it, a click on the live page, or a row being chosen. */
   onExportMenuCloseRequested(listener: () => void): () => void;
 
@@ -1153,6 +1209,13 @@ export interface PortalogiaApi {
    * terminal tab, which has none of the three.
    */
   revertPage(id: string): Promise<IpcResult<BrowserState>>;
+  /**
+   * Deletes one secret, after its popup was confirmed. Only from a Secrets
+   * tab in edit mode, as its own delete was; otherwise nothing changes.
+   * @param id The Secrets tab.
+   * @param secretId The secret.
+   */
+  deleteSecret(id: string, secretId: string): Promise<IpcResult<BrowserState>>;
 
   /**
    * Zooms in/out/back-to-100% on the active tab's own content only — never
@@ -1215,6 +1278,33 @@ export interface PortalogiaApi {
    */
   prepareThemeFade(): Promise<void>;
 
+  /** Reads every setting (`SettingsStore`, `@shared/settings`). */
+  getSettings(): Promise<Settings>;
+  /** Changes some of one category's settings; main checks them. */
+  setSettings<C extends SettingsCategory>(category: C, patch: Partial<Settings[C]>): Promise<IpcResult<Settings>>;
+  /** Puts one category, or every setting, back to its defaults. */
+  resetSettings(target: SettingsCategory | 'all'): Promise<IpcResult<Settings>>;
+  /** Tells main the old `localStorage` theme and accent were moved into the settings. */
+  markSettingsMigrated(): void;
+  /** Changes the app password: refused unless `current` is right and `next` keeps the rules. */
+  changePassword(current: string, next: string): Promise<PasswordResult>;
+  /** Forgets every code block the user agreed to run, so each asks again. Fire-and-forget. */
+  resetCodeApprovals(): void;
+  /** General → About. */
+  getAboutInfo(): Promise<AboutInfo | null>;
+  /** The spellcheck languages this computer has. */
+  getSpellcheckLanguages(): Promise<readonly string[]>;
+  /** Asks for a downloads folder; `null` if none was picked. */
+  pickFolder(): Promise<string | null>;
+  /** Opens the third-party licences. Fire-and-forget. */
+  openLicences(): void;
+  /** Saves the settings to a file the user picks: its path, or `null` if cancelled. */
+  exportSettings(): Promise<IpcResult<string | null>>;
+  /** Replaces the settings with a file the user picks: its path, or `null` if cancelled. */
+  importSettings(): Promise<IpcResult<string | null>>;
+  /** Subscribes to every change of the settings, from any window. */
+  onSettingsChanged(listener: (settings: Settings) => void): () => void;
+
   /** Reads the ad blocker's current state — the push channel only fires on change. */
   getAdBlockState(): Promise<AdBlockState | null>;
   /** Subscribes to ad blocker state changes (a toggle, or a tab's blocked count moving). */
@@ -1238,6 +1328,8 @@ export interface PortalogiaApi {
 
   /** Minimizes the frameless window. Fire-and-forget, same as `sendTerminalInput`. */
   minimizeWindow(): void;
+  /** Locks the app now: every window is covered by the password screen until the password is given. */
+  lockApp(): void;
   /** Toggles the frameless window between maximized and restored. Fire-and-forget, same as `sendTerminalInput`. */
   toggleMaximizeWindow(): void;
   /** Closes the frameless window (and quits the app, once every window is closed). Fire-and-forget, same as `sendTerminalInput`. */
@@ -1790,7 +1882,17 @@ export interface SecretState {
   readonly element: string;
   /** The username or password itself. */
   readonly secret: string;
+  /** Whether it's filled into its page automatically; switched off, it stays saved but is left out of every fill. */
+  readonly fill: boolean;
+  /**
+   * The kind of box it was first filled into, learned then and kept: a `'password'` secret is only ever filled into a
+   * password box after that (SEC-005). `null` until its first fill.
+   */
+  readonly box: SecretBoxKind | null;
 }
+
+/** A box a secret goes in: a password box (`type="password"`), or any other typed-in box. */
+export type SecretBoxKind = 'password' | 'text';
 
 /** Which of a secret's fields an edit or an addition is refused over (the element is typed only when adding one by hand). */
 export type SecretField = 'name' | 'source' | 'element' | 'secret';
@@ -1799,6 +1901,31 @@ export type SecretField = 'name' | 'source' | 'element' | 'secret';
 export type SecretUpdateResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly field: SecretField; readonly message: string };
+
+/**
+ * What the password screen (`setup.html`) is for: setting the first password, the login screen at start, or the
+ * cover an idle app is locked behind.
+ */
+export type GateMode = 'setup' | 'login' | 'lock';
+
+/**
+ * The password screen's whole API (`src/preload/gate.ts`): the password and the window's two buttons, nothing else.
+ */
+export interface PortalogiaGateApi {
+  /** Which screen to show. */
+  mode(): Promise<GateMode>;
+  /** Sets the first password (setup), already typed twice. Main checks the rules again. */
+  setPassword(password: string): Promise<PasswordResult>;
+  /** Gives the password (login, lock). */
+  unlock(password: string): Promise<PasswordResult>;
+  minimize(): void;
+  /** Closes the window: before the password is set or given, that quits the app. */
+  close(): void;
+  /** Subscribes to the pointer coming onto or leaving the title bar, which as a drag region gets no pointer events. */
+  onTitlebarPointer(listener: (inside: boolean) => void): () => void;
+  /** Subscribes to where the pointer is while it's on the title bar, in CSS pixels from the window's top left. */
+  onTitlebarPointerPosition(listener: (point: { x: number; y: number }) => void): () => void;
+}
 
 /**
  * The narrower API surface exposed to a Secrets tab's own `WebContentsView`
@@ -1817,68 +1944,57 @@ export interface PortalogiaSecretsApi {
   onAddRow(listener: () => void): () => void;
   /** Keeps a secret typed in by hand: all four of its fields. Main checks them before keeping it. */
   add(name: string, source: string, element: string, secret: string): Promise<SecretUpdateResult>;
-  /** Deletes one secret. Fire-and-forget. */
+  /** Asks to delete one secret: the chrome shows a popup, and it's deleted only once "DELETE" is typed there. Fire-and-forget. */
   remove(id: string): void;
   /** Copies one secret's value to the clipboard — main reads it from its own record. Fire-and-forget. */
   copy(id: string): void;
+  /** Switches one secret's automatic filling on or off. Fire-and-forget; the list comes back with the change. */
+  setFill(id: string, fill: boolean): void;
+  /** Subscribes to whether the secrets are locked; called immediately with the latest if it already arrived. */
+  onLockState(listener: (locked: boolean) => void): () => void;
+  /** Gives the password to unlock the secrets. Slowed down after several wrong ones (`retryInMs`). */
+  unlock(password: string): Promise<PasswordResult>;
+  /** Reports that the user is working in the tab (at most every few seconds), so the secrets don't lock as idle. */
+  noteActivity(): void;
 }
 
-/** One field of a login a web page reports (`TabSecretsCaptured`): what was typed, and the element it was typed into. */
-export interface CapturedSecretField {
-  readonly value: string;
-  /** The element, as a CSS selector that finds it again on the page. */
-  readonly element: string;
-}
-
-/** A login a web page reports as it's sent: the password, and the username typed with it if there was one. */
-export interface CapturedLogin {
-  readonly username: CapturedSecretField | null;
-  readonly password: CapturedSecretField;
+/** A Secrets tab's × (`TabsSecretDeleteRequested`): which secret, from which tab, and its name to show. */
+export interface SecretDeleteRequest {
+  readonly tabId: string;
+  readonly secretId: string;
+  readonly name: string;
 }
 
 /** One secret main sends a web page to fill in (`TabSecretsFill`). */
 export interface SecretFill {
+  /** The secret, named back in `TabSecretsFilled`. */
+  readonly id: string;
   readonly element: string;
   readonly value: string;
-}
-
-/** What main sends a web page to fill in: only for the origin it was sent for, which the page checks it's still on. */
-export interface SecretFillPayload {
-  readonly origin: string;
-  readonly fills: readonly SecretFill[];
+  /** The kind of box it may go in, once learned; `null` lets the first fill decide. */
+  readonly box: SecretBoxKind | null;
 }
 
 /**
- * What the save prompt offers (`SecretPromptShow`): the login's page, what
- * was typed, and the names each secret starts with. Sent only to the prompt's
- * own app page, which shows the password as dots until it's hovered.
+ * What main sends a web page to have ready: the secrets saved for that page. Nothing is filled until a box of theirs is
+ * clicked or tabbed into, and only on the page they were sent for, which the page checks it's still on.
  */
-export interface SecretPromptOffer {
-  /** Identifies this offer; the answer names it, so a late answer to a replaced one is dropped. */
-  readonly id: string;
-  /** The page the login is for. */
-  readonly source: string;
-  /** The username typed, shown as typed; `null` when the login had only a password. */
-  readonly username: string | null;
-  readonly usernameName: string;
-  readonly passwordName: string;
-  /** The password typed, revealed when its dots are hovered. */
-  readonly password: string;
+export interface SecretFillPayload {
+  readonly origin: string;
+  /** The page's path, as the secrets were saved for it (no trailing `/`, except the site's root). */
+  readonly path: string;
+  readonly fills: readonly SecretFill[];
+  /**
+   * Security → When to fill: `true` fills the page's login as soon as it's ready (not recommended), rather than
+   * waiting for one of its boxes to be clicked or tabbed into.
+   */
+  readonly onLoad?: boolean;
 }
 
-/** The save prompt's answer (`SecretPromptAnswer`): save under the names typed, or not. */
-export type SecretPromptAnswer =
-  | { readonly id: string; readonly accept: true; readonly usernameName: string; readonly passwordName: string }
-  | { readonly id: string; readonly accept: false };
-
-/** The API exposed to the save prompt's own `WebContentsView` (`src/preload/secretPrompt.ts`, `secret-prompt.html`). */
-export interface PortalogiaSecretPromptApi {
-  /** Subscribes to the offer to show (`null` to clear); called immediately with the latest if one already arrived. */
-  onOffer(listener: (offer: SecretPromptOffer | null) => void): () => void;
-  /** Answers the offer. Fire-and-forget. */
-  answer(answer: SecretPromptAnswer): void;
-  /** Tells main how tall the card is, in CSS pixels, whenever that changes. Fire-and-forget. */
-  reportHeight(height: number): void;
+/** What a page reports once it has filled a secret (`TabSecretsFilled`). */
+export interface SecretFilledReport {
+  readonly id: string;
+  readonly box: SecretBoxKind;
 }
 
 /** What a tab's page reports back about a search: how many matches, and which one is current. */

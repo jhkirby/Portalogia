@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-10-29 */
+   Last Modified: 2026-12-21 */
 
 /* ── BOOKMARKS TOOLBAR ────────────────────────────────────────────────── */
 /* The Bookmarks tab's controls inside the chrome's main toolbar, in the slot a browser tab gives to NavControls +
@@ -92,9 +92,14 @@
 }
 
 .bookmarks-toolbar__mode--active {
-  /* The filled side is the cue; a grey layer growing over it would hide it. */
-  --hover-grow-bg: transparent;
+  /* Its glow is the accent, like its text (hover-glow.css reads this where it's declared). */
+  --color-hover-glow: var(--color-accent-text);
 
   background: var(--color-selection-bg);
+  color: var(--color-accent-text);
+}
+
+/* Both sides glow on hover (`.hover-glow`), with no grey layer; the chosen side keeps its accent text while it glows. */
+.bookmarks-toolbar__mode--active.hover-glow:hover:not(:disabled) {
   color: var(--color-accent-text);
 }

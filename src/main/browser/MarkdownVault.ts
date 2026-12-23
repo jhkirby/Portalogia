@@ -1,13 +1,14 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-17
 
 import { readdir, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, parse as parsePath, relative, resolve, sep } from 'node:path';
 import type { MarkdownBacklink } from '@shared/ipc-contract';
 import { splitWikiTarget } from '@shared/markdown/parser';
 import { resolvePublicAddresses, resolveWithDns, type HostResolver } from '../net/publicAddress';
+import { publicOnlyFetch } from '../net/publicOnlyFetch';
 import { readFileCapped } from '../platform/readFileCapped';
 
 /** The files a note can be: `.md` and `.markdown`. */
@@ -328,8 +329,23 @@ export async function findBacklinks(currentPath: string): Promise<MarkdownBackli
   const stem = (isNote ? noteStem(currentPath) : basename(currentPath)).toLowerCase();
   const pathFromRoot = toLinkPath(relative(root, currentPath)).replace(MARKDOWN_EXTENSION_PATTERN, '').toLowerCase();
   // An ordinary link names the file with its extension: `.md`/`.markdown` for a note, the file's own otherwise.
-  const extension = isNote ? '(?:md|markdown)' : extname(currentPath).slice(1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const relativeLinkPattern = new RegExp(`\\]\\(([^)\\s]+\\.${extension})(?:#[^)\\s]*)?\\)`, 'gi');
+  const extensions = isNote ? ['.md', '.markdown'] : [extname(currentPath).toLowerCase()];
+  // Two steps, not one pattern: the whole target is taken without backtracking, then its end checked. A single
+  // pattern that had to backtrack to find the extension took time growing with the square of a note's length.
+  const endsInExtension = (text: string): boolean =>
+    extensions.some((ending) => ending.length > 1 && text.slice(-ending.length).toLowerCase() === ending);
+  const linkTarget = (target: string): string | null => {
+    if (endsInExtension(target)) {
+      return target;
+    }
+    // Or the part before a `#heading`.
+    for (let hash = target.lastIndexOf('#'); hash > 0; hash = target.lastIndexOf('#', hash - 1)) {
+      if (endsInExtension(target.slice(0, hash))) {
+        return target.slice(0, hash);
+      }
+    }
+    return null;
+  };
   const found: MarkdownBacklink[] = [];
 
   const links = (note: string, text: string): boolean => {
@@ -340,9 +356,10 @@ export async function findBacklinks(currentPath: string): Promise<MarkdownBackli
         return true;
       }
     }
-    for (const match of text.matchAll(relativeLinkPattern)) {
-      const text2 = match[1] ?? '';
-      if (!isLocalPathText(text2)) {
+    // The closing bracket is optional in the pattern, and checked after, so a link left open never makes it backtrack.
+    for (const match of text.matchAll(/\]\(([^)\s]*)(\)?)/g)) {
+      const text2 = match[2] === ')' ? linkTarget(match[1] ?? '') : null;
+      if (text2 === null || !isLocalPathText(text2)) {
         continue;
       }
       for (const candidate of new Set([text2, safeDecode(text2)])) {
@@ -488,9 +505,9 @@ async function isPublicHost(url: URL, resolveHost: HostResolver): Promise<boolea
  * `https:` only (redirects included), public hosts only (redirects included,
  * see `isPublicHost`), no cookies, an `image/*` response only, and at most
  * `MAX_IMAGE_BYTES` — read as a stream so an oversized reply is dropped
- * without being held in memory. A host whose DNS answer changes between the
- * check and the request (DNS rebinding) isn't caught; the user's click is still
- * required first.
+ * without being held in memory. The connection itself checks the address it
+ * goes to (`publicOnlyFetch`), so a host whose DNS answer changes between the
+ * check and the request (DNS rebinding) is caught too.
  * @param url The picture's address.
  * @param fetchImpl The `fetch` to use, for tests.
  * @param resolveHost Resolves a host name, for tests.
@@ -498,7 +515,7 @@ async function isPublicHost(url: URL, resolveHost: HostResolver): Promise<boolea
  */
 export async function fetchRemoteImageDataUrl(
   url: string,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = publicOnlyFetch as typeof fetch,
   resolveHost: HostResolver = resolveWithDns,
 ): Promise<string | null> {
   if (!/^https:\/\//i.test(url)) {

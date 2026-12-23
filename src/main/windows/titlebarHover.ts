@@ -1,9 +1,9 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-12
+// Last Modified: 2026-12-21
 
-import { screen, type BrowserWindow } from 'electron';
+import { screen, type BrowserWindow, type WebContents } from 'electron';
 import { TAB_STRIP_HEIGHT_PX } from '@shared/constants';
 import { IpcChannel } from '@shared/ipc-contract';
 
@@ -21,15 +21,23 @@ const POLL_INSIDE_MS = 16;
  * drag region (for moving the window), which gets no mouse events at all, so
  * `:hover` never fires there. Main follows the pointer on the screen instead
  * and reports only the changes.
+ * The password screen's title bar is a drag region too, so it's watched the same way (`GateService`).
  * @param window The window to watch; stops by itself once it's closed.
+ * @param options Where to report (the window's own page by default) and how tall the strip is, in CSS pixels from the
+ *   top of the window's content (the tab row's by default).
  */
-export function watchTitlebarHover(window: BrowserWindow): void {
+export function watchTitlebarHover(
+  window: BrowserWindow,
+  options: { readonly contents?: WebContents; readonly height?: number } = {},
+): void {
+  const contents = options.contents ?? window.webContents;
+  const height = options.height ?? TAB_STRIP_HEIGHT_PX;
   let inside = false;
   let last: { x: number; y: number } | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const check = (): void => {
     // The page is torn down before the window while it closes; a send to it then throws.
-    if (window.isDestroyed() || window.webContents.isDestroyed()) {
+    if (window.isDestroyed() || contents.isDestroyed()) {
       return;
     }
     let next = false;
@@ -38,15 +46,15 @@ export function watchTitlebarHover(window: BrowserWindow): void {
       const cursor = screen.getCursorScreenPoint();
       const bounds = window.getContentBounds();
       point = { x: cursor.x - bounds.x, y: cursor.y - bounds.y };
-      next = point.x >= 0 && point.x < bounds.width && point.y >= 0 && point.y < TAB_STRIP_HEIGHT_PX;
+      next = point.x >= 0 && point.x < bounds.width && point.y >= 0 && point.y < height;
     }
     if (next !== inside) {
       inside = next;
-      window.webContents.send(IpcChannel.UiTitlebarPointer, inside);
+      contents.send(IpcChannel.UiTitlebarPointer, inside);
     }
     if (inside && point && (last === null || last.x !== point.x || last.y !== point.y)) {
       last = point;
-      window.webContents.send(IpcChannel.UiTitlebarPointerPosition, point);
+      contents.send(IpcChannel.UiTitlebarPointerPosition, point);
     }
     timer = setTimeout(check, inside ? POLL_INSIDE_MS : POLL_MS);
   };

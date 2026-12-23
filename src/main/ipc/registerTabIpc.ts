@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-18
 
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import type { ZodType } from 'zod';
@@ -58,6 +58,9 @@ import {
   pdfPageInfoRequestSchema,
   pdfSaveAnnotationsRequestSchema,
   pdfRenameRequestSchema,
+  autofillRequestSchema,
+  localNetworkRequestSchema,
+  secretDeleteRequestSchema,
   tabIdRequestSchema,
   zoomWheelRequestSchema,
   terminalInputRequestSchema,
@@ -845,6 +848,15 @@ export function registerTabIpc(
 
   handle(IpcChannel.TabsRevertPage, tabIdRequestSchema, (request, event) =>
     resolveTabManager(event).revertPage(request.id),
+  );
+  handle(IpcChannel.TabsSetLocalNetwork, localNetworkRequestSchema, (request, event) =>
+    resolveTabManager(event).setLocalNetwork(request.id, request.allowed),
+  );
+  handle(IpcChannel.TabsSetAutofill, autofillRequestSchema, (request, event) =>
+    resolveTabManager(event).setAutofill(request.id, request.autofill),
+  );
+  handle(IpcChannel.TabsDeleteSecret, secretDeleteRequestSchema, (request, event) =>
+    resolveTabManager(event).deleteSecret(request.id, request.secretId),
   );
 
   // `terminal:input`/`terminal:resize` are fire-and-forget (`ipcRenderer.send`,

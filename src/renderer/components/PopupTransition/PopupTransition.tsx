@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-22
+// Last Modified: 2026-12-21
 
 import type { AnimationEvent, ReactNode } from 'react';
 
@@ -13,8 +13,9 @@ interface PopupTransitionProps {
   readonly children: ReactNode;
 }
 
-/** The animation whose end means the popup has finished leaving (see popup-transition.css). */
-const EXIT_ANIMATION = 'popup-panel-out';
+/** The animations whose end means the popup has finished leaving (see popup-transition.css): the panel's shrink,
+ * or the fade of a popup that fills the page (Settings). */
+const EXIT_ANIMATIONS = new Set(['popup-panel-out', 'popup-panel-fade-out']);
 
 /**
  * The motion of a popup over the page (the bookmark popup, tab search, the
@@ -29,7 +30,7 @@ const EXIT_ANIMATION = 'popup-panel-out';
  */
 export function PopupTransition({ closing, onExited, children }: PopupTransitionProps) {
   const handleAnimationEnd = (event: AnimationEvent<HTMLDivElement>): void => {
-    if (closing && event.animationName === EXIT_ANIMATION) {
+    if (closing && EXIT_ANIMATIONS.has(event.animationName)) {
       onExited();
     }
   };

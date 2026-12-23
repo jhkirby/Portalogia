@@ -1,12 +1,14 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-21
 
 import { join } from 'node:path';
 import { app, BrowserWindow } from 'electron';
 import { buildAppPageCsp } from '@shared/csp';
 import type { AdBlocker } from '../adblock/AdBlocker';
+import { rendererDevServerUrl } from '../platform/devServer';
+import { appPagePrefix, loadAppPage } from '../protocol/appPages';
 
 /**
  * Creates the app's single top-level window: a `BrowserWindow` that loads
@@ -63,12 +65,7 @@ export function createMainWindow(adBlocker: AdBlocker): BrowserWindow {
 
   applyChromeContentSecurityPolicy(window, adBlocker);
 
-  const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
-  if (!app.isPackaged && devServerUrl) {
-    void window.loadURL(devServerUrl);
-  } else {
-    void window.loadFile(join(__dirname, '../renderer/index.html'));
-  }
+  void loadAppPage(window.webContents, 'index.html');
 
   window.once('ready-to-show', () => (offscreen ? window.showInactive() : window.show()));
 
@@ -79,7 +76,7 @@ export function createMainWindow(adBlocker: AdBlocker): BrowserWindow {
  * Attaches a strict CSP (`buildAppPageCsp`) to responses for the chrome
  * window's own document — needed for the dev server, whose page has no CSP
  * `<meta>`; the packaged build's pages carry it in the page itself (see
- * `electron.vite.config.ts`), since a header isn't a sure thing for `file://`.
+ * `electron.vite.config.ts`) as well.
  * The document is identified by URL and by which window it's for rather than applied
  * session-wide - tabs share the same default session and must be free to
  * load whatever CSP (or none) the sites they visit send. Registered with the
@@ -87,9 +84,9 @@ export function createMainWindow(adBlocker: AdBlocker): BrowserWindow {
  * @param window The chrome window to protect.
  * @param adBlocker Where to register the CSP.
  */
-function applyChromeContentSecurityPolicy(window: BrowserWindow, adBlocker: AdBlocker): void {
-  const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
-  const prefix = devServerUrl ? `${devServerUrl}/` : 'file://';
+export function applyChromeContentSecurityPolicy(window: BrowserWindow, adBlocker: AdBlocker): void {
+  const devServerUrl = rendererDevServerUrl();
+  const prefix = appPagePrefix();
   const csp = buildAppPageCsp(devServerUrl !== undefined);
   const remove = adBlocker.addHeadersInterceptor((details) => {
     if (details.webContentsId !== window.webContents.id || !details.url.startsWith(prefix)) {

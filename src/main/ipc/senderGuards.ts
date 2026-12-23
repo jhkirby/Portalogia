@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-06
+// Last Modified: 2026-12-21
 
 import { BrowserWindow, type WebContents } from 'electron';
 
@@ -17,8 +17,23 @@ import { BrowserWindow, type WebContents } from 'electron';
  * @param sender The `event.sender` of an IPC message.
  */
 export function chromeWindowOf(sender: WebContents): BrowserWindow | null {
+  if (notChrome.has(sender)) {
+    return null;
+  }
   const window = BrowserWindow.fromWebContents(sender);
   return window && !window.isDestroyed() && window.webContents === sender ? window : null;
+}
+
+/** A window's own pages that aren't the chrome: the password screen's window (`GateWindow`). */
+const notChrome = new WeakSet<WebContents>();
+
+/**
+ * Marks a window's own page as not the chrome, so none of the chrome's channels answer it: the password screen is a
+ * window's own page too, but must reach nothing until the password is given.
+ * @param contents The window's `webContents`.
+ */
+export function markNotChrome(contents: WebContents): void {
+  notChrome.add(contents);
 }
 
 /**

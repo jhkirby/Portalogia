@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-17
 
 import type { ElectronApplication, Page } from 'playwright';
 import { test, expect } from './fixtures';
@@ -101,6 +101,31 @@ test.describe('a window per workspace', () => {
     await expect.poll(async () => (await workspacesOf(second!)).taken).toEqual([firstState.all[0]]);
     // Every workspace is open now: no room for a third window.
     await expect(first!.getByLabel('Open new window')).toHaveCount(0);
+  });
+
+  // Regression: the tooltip's overlay was taken off a window that was already gone. The error left its pop-up on screen,
+  // with the whole app stuck behind it, and skipped the rest of the window's cleanup.
+  test('a window closes cleanly while a tooltip is showing in it', async ({ electronApp, window }) => {
+    await window.getByRole('button', { name: 'New workspace' }).click();
+    await window.getByLabel('Open new window').click();
+    await expect.poll(() => chromeWindows(electronApp).length).toBe(2);
+
+    await window.getByRole('button', { name: 'Search tabs' }).hover();
+    const windowWithTooltip = (): Promise<number | null> =>
+      electronApp.evaluate(({ BrowserWindow }) => {
+        const shows = (win: Electron.BrowserWindow): boolean =>
+          win.contentView.children.some((view) =>
+            (view as Electron.WebContentsView).webContents?.getURL().includes('tooltip.html'),
+          );
+        return BrowserWindow.getAllWindows().find(shows)?.id ?? null;
+      });
+    await expect.poll(windowWithTooltip).not.toBeNull();
+
+    const id = (await windowWithTooltip())!;
+    await electronApp.evaluate(({ BrowserWindow }, windowId) => BrowserWindow.fromId(windowId)!.close(), id);
+    await expect
+      .poll(() => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length))
+      .toBe(1);
   });
 
   test('a window cannot switch to a workspace another window shows, by click or by Ctrl+Down', async ({

@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-17
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { SecretField, SecretState } from '@shared/ipc-contract';
@@ -33,7 +33,7 @@ type SecretColumn = 'name' | 'source' | 'element';
 const COLUMNS: readonly { readonly column: SecretColumn; readonly label: string; readonly className: string }[] = [
   { column: 'name', label: 'Name', className: 'history__th secrets__th--name' },
   { column: 'source', label: 'Source', className: 'history__th' },
-  { column: 'element', label: 'Element', className: 'history__th secrets__th--element' },
+  { column: 'element', label: 'Fill Element', className: 'history__th secrets__th--element' },
 ];
 
 /** What a row's boxes hold while edited and not yet kept: a field absent is showing the saved value. */
@@ -86,7 +86,7 @@ function rowProblems(name: string, source: string, secret: string, element?: str
 /**
  * The whole of `secrets.html`'s page: every saved username and password as a
  * table — its name, the page it's for (Source), the box it's filled into on
- * that page (Element), and the secret itself, shown as dots until the
+ * that page (Fill Element), and the secret itself, shown as dots until the
  * pointer is on its row. Clicking a heading sorts by that column
  * (`SortHeader`); with none sorted they're listed as saved.
  *
@@ -392,8 +392,25 @@ export function SecretsViewer() {
                         secret.source
                       )}
                     </td>
-                    <td className="history__cell secrets__cell--element" title={secret.element}>
-                      {secret.element}
+                    <td className="history__cell secrets__cell--element">
+                      <div className="secrets__element">
+                        <button
+                          type="button"
+                          className="history__action-button hover-grow secrets__fill"
+                          aria-pressed={secret.fill}
+                          aria-label={`Fill ${secret.name} automatically`}
+                          title={secret.fill ? 'Filled in automatically: click to stop' : 'Not filled in: click to fill automatically'}
+                          onClick={() => window.portalogiaSecrets.setFill(secret.id, !secret.fill)}
+                        >
+                          {secret.fill ? <CheckIcon /> : '×'}
+                        </button>
+                        <span
+                          className={`secrets__element-name${secret.fill ? '' : ' secrets__element-name--off'}`}
+                          title={secret.element}
+                        >
+                          {secret.element}
+                        </span>
+                      </div>
                     </td>
                     <td className="history__cell secrets__cell--editable secrets__cell--secret">
                       {isEditing ? (
@@ -583,20 +600,28 @@ function EditField({
   onEnter,
   onFocusChange,
 }: EditFieldProps) {
+  // Hidden, a secret shows view mode's ten dots rather than one per character, so its length doesn't jump between
+  // modes (nor give the length away). It's only hidden while not being typed in: focusing it reveals it at once.
+  const showsMask = masked && value.length > 0;
   return (
     <input
-      className={`bookmarks__input${error ? ' bookmarks__input--invalid' : ''}`}
-      type={masked ? 'password' : 'text'}
+      className={`bookmarks__input${error ? ' bookmarks__input--invalid' : ''}${showsMask ? ' secrets__input--mask' : ''}`}
+      type={masked && !showsMask ? 'password' : 'text'}
       aria-label={label}
       aria-invalid={error !== null}
       title={error ? (onEnter ? error : `${error} (Enter puts back the saved one)`) : undefined}
-      value={value}
+      value={showsMask ? MASK : value}
+      readOnly={showsMask}
       maxLength={maxLength}
       placeholder={placeholder}
       autoFocus={autoFocus}
       spellCheck={false}
       autoComplete="off"
-      onChange={(event) => onChange(event.target.value)}
+      onChange={(event) => {
+        if (!showsMask) {
+          onChange(event.target.value);
+        }
+      }}
       onFocus={() => onFocusChange?.(true)}
       onBlur={() => {
         onFocusChange?.(false);

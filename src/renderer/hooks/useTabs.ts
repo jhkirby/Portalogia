@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-17
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_WORKSPACE_ID, ZOOM_PERCENT_DEFAULT } from '@shared/constants';
@@ -263,6 +263,10 @@ export function useTabs() {
     void window.portalogia.revertPage(id).then(logIfFailed);
   }, []);
 
+  const deleteSecret = useCallback((id: string, secretId: string) => {
+    void window.portalogia.deleteSecret(id, secretId).then(logIfFailed);
+  }, []);
+
   const createWorkspace = useCallback((name?: string) => {
     void window.portalogia.createWorkspace(name).then(logIfFailed);
   }, []);
@@ -471,6 +475,7 @@ export function useTabs() {
     openMarkdownPath,
     openMarkdownBookmark,
     revertPage,
+    deleteSecret,
 
     createWorkspace,
     switchWorkspace,

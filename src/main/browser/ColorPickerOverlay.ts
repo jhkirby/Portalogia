@@ -1,13 +1,14 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-06
+// Last Modified: 2026-12-18
 
 import { join } from 'node:path';
-import { app, BrowserWindow, WebContentsView } from 'electron';
+import { BrowserWindow, WebContentsView } from 'electron';
 import { COLOR_PICKER_PANEL_HEIGHT_PX, COLOR_PICKER_PANEL_WIDTH_PX, FIND_BAR_SLIDE_MS } from '@shared/constants';
 import { IpcChannel, type ColorPickerColorChangedPayload, type ColorPickerSyncPayload } from '@shared/ipc-contract';
 import { colorPickerColorChangeRequestSchema } from '@shared/ipc-schemas';
+import { loadAppPage } from '../protocol/appPages';
 
 /**
  * Owns `ColorPicker`'s dropdown — the hue ring, saturation/value square,
@@ -116,12 +117,7 @@ export class ColorPickerOverlay {
     });
     this.view.webContents.ipc.on(IpcChannel.ColorPickerCloseRequested, () => onCloseRequested());
 
-    const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
-    if (!app.isPackaged && devServerUrl) {
-      void this.view.webContents.loadURL(`${devServerUrl}/color-picker.html`);
-    } else {
-      void this.view.webContents.loadFile(join(__dirname, '../renderer/color-picker.html'));
-    }
+    void loadAppPage(this.view.webContents, 'color-picker.html');
   }
 
   /**
@@ -261,10 +257,11 @@ export class ColorPickerOverlay {
   private unmount(): void {
     this.stopSlide();
     this.isClosing = false;
-    if (this.isMounted) {
+    // Disposed from the window's `closed` event, when touching the window throws (and its views went with it).
+    if (this.isMounted && !this.window.isDestroyed()) {
       this.window.contentView.removeChildView(this.view);
-      this.isMounted = false;
     }
+    this.isMounted = false;
     this.flushClosedPayload();
   }
 

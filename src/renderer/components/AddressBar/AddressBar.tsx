@@ -1,9 +1,8 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-23
 
-import { SEARCH_SUGGESTIONS_LIMIT } from '@shared/constants';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import type { AddressSuggestionItem } from '@shared/ipc-contract';
 import type { AddressMode } from '@shared/search';
@@ -18,8 +17,10 @@ import { pageLabel } from '../../lib/pageLabel';
 import { rankSuggestions } from '../../lib/suggestionRanking';
 import { showKeyboardTooltip } from '../../lib/chromeTooltips';
 import { formatShortcut } from '../../lib/shortcuts';
-import { AddressModeIcon, BookmarkStarIcon, ReloadIcon } from '../icons';
+import { AddressModeIcon, BookmarkStarIcon, NotSecureIcon, ReloadIcon } from '../icons';
+import { useSettings } from '../../hooks/useSettings';
 import { CopyBarButton } from './CopyBarButton';
+import { isSettingsOpen } from '../../lib/settingsOpen';
 
 interface AddressBarProps {
   /** The active tab's current URL; used to keep the field in sync with navigation. */
@@ -67,6 +68,8 @@ interface AddressBarProps {
    * out of sight and the centered one (`FocusSearch`, App.tsx) takes the key instead.
    */
   readonly takesFocusShortcut?: boolean;
+  /** Whether the address bar was asked to take the caret a moment ago: one drawn since then takes it (a new tab's). */
+  readonly wasFocusJustAsked?: () => boolean;
   /** Puts the caret here as soon as it's shown: the centered bar, opened by the key. */
   readonly autoFocus?: boolean;
   /** Escape in the box, after it has put the address back: the centered bar closes. */
@@ -83,9 +86,6 @@ const NOT_A_URL_HINT_MS = 3000;
 function shortDate(at: number): string {
   return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
-
-/** Every match, up to a generous limit: the dropdown scrolls through them. */
-const MAX_SUGGESTIONS = SEARCH_SUGGESTIONS_LIMIT;
 
 /** Vertical gap, in CSS pixels, between the address bar's own bottom edge and the suggestions overlay below it. */
 const DROPDOWN_GAP_PX = 6;
@@ -136,6 +136,7 @@ export function AddressBar({
   searchesResetAt,
   onToggleAddressMode,
   takesFocusShortcut = true,
+  wasFocusJustAsked,
   autoFocus = false,
   onEscape,
 }: AddressBarProps) {
@@ -183,13 +184,22 @@ export function AddressBar({
     if (!takesFocusShortcut) {
       return undefined;
     }
-    return window.portalogia.onFocusAddressBar((clear) => {
+    const stopListening = window.portalogia.onFocusAddressBar((clear) => {
+      // Settings is open: Ctrl+/ goes to its search box instead.
+      if (isSettingsOpen()) {
+        return;
+      }
       if (clear) {
         setDraft('');
       }
       inputRef.current?.focus();
     });
-  }, [takesFocusShortcut]);
+    // A new tab's request can arrive before this bar is drawn, and go to the one it replaces.
+    if (wasFocusJustAsked?.()) {
+      inputRef.current?.focus();
+    }
+    return stopListening;
+  }, [takesFocusShortcut, wasFocusJustAsked]);
   // The centered bar: the caret goes straight in.
   useEffect(() => {
     if (autoFocus) {
@@ -198,14 +208,17 @@ export function AddressBar({
   }, [autoFocus]);
 
   const query = draft.trim().toLowerCase();
+  const { settings } = useSettings();
+  // General → Search suggestions: none at all when off, else at most the number chosen.
+  const maxSuggestions = settings.general.suggestionsEnabled ? settings.general.suggestionsCount : 0;
   // Search mode (or any bar once searches have run out, when text goes to Google): recent searches come first.
   const inSearchMode = showModeToggle && (addressMode === 'search' || searchesExhausted);
   const recentSearches = useRecentSearches(draft, isFocused && inSearchMode);
   const recentPages = useHistorySuggestions('url', draft, isFocused);
   // The bookmarks whose name matches come first, then those matching only by URL, then the pages most recently
-  // reached the same way (`rankSuggestions`) — all capped at `MAX_SUGGESTIONS`.
+  // reached the same way (`rankSuggestions`) — all capped at `maxSuggestions`.
   const suggestions = useMemo((): readonly AddressSuggestionItem[] => {
-    if (!query) {
+    if (!query || maxSuggestions === 0) {
       return [];
     }
     // A recent search's row carries the words themselves, which picking it searches for again.
@@ -214,10 +227,10 @@ export function AddressBar({
       [...bookmarks].reverse().map((bookmark) => ({ id: bookmark.id, title: bookmark.title, url: bookmark.url })),
       recentPages.map((page) => ({ id: `history:${page.url}`, title: page.title, url: page.url })),
       query,
-      MAX_SUGGESTIONS,
+      maxSuggestions,
     );
-    return [...searches, ...pages].slice(0, MAX_SUGGESTIONS);
-  }, [bookmarks, query, recentPages, recentSearches]);
+    return [...searches, ...pages].slice(0, maxSuggestions);
+  }, [bookmarks, query, recentPages, recentSearches, maxSuggestions]);
 
   const isDropdownOpen = isFocused && suggestions.length > 0;
   const clampedIndex = Math.min(selectedIndex, suggestions.length - 1);
@@ -435,7 +448,10 @@ export function AddressBar({
     : addressMode === 'search'
       ? `Search mode (${formatShortcut('Shift+L')} for URLs only)`
       : `URL mode: type an address (${formatShortcut('Shift+L')} to search)`;
-  const showBubble = !isFocused && bubbleText !== null;
+  // A plain http: page is marked as Settings → Security says (SEC-015): an open padlock in the bubble, "Not secure" in
+  // it, or no bubble at all, so the full address shows.
+  const httpMarking = /^http:/i.test(url) ? settings.security.httpMarking : null;
+  const showBubble = !isFocused && bubbleText !== null && httpMarking !== 'full';
   // While a page loads, a line runs around the domain chip; with no chip showing (typing, or an app page), around the
   // whole bar instead. Nothing is added beside the chip, so it never shifts sideways.
   const ringOnBubble = isLoading && showBubble;
@@ -520,6 +536,12 @@ export function AddressBar({
             className={`address-bar__bubble${savedName ? '' : ' address-bar__bubble--domain'}${ringOnBubble ? ' address-bar__bubble--loading' : ''}`}
             aria-hidden="true"
           >
+            {httpMarking === 'icon' && (
+              <span className="address-bar__not-secure" title="Not secure">
+                <NotSecureIcon />
+              </span>
+            )}
+            {httpMarking === 'text' && <span className="address-bar__not-secure">Not secure · </span>}
             {bubbleText}
           </span>
         )}

@@ -1,9 +1,10 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-21
 
 import { createHash, randomUUID } from 'node:crypto';
+import type { Settings } from '@shared/settings';
 import { existsSync } from 'node:fs';
 import { readFile, rename, stat, writeFile } from 'node:fs/promises';
 import QRCode from 'qrcode';
@@ -78,12 +79,12 @@ import {
   type PdfOpenResult,
   type TooltipSyncPayload,
   type PageStats,
-  type SecretPromptOffer,
 } from '@shared/ipc-contract';
 import { isNavigableUrl, normalizeUrlOrSearch, resolveAddressInput } from '@shared/url';
 import { isSearchPageUrl, parseSearchPageUrl, type SearchBookmark, type SearchEngine } from '@shared/search';
 import type { SearchService } from '../search/SearchService';
 import { LOCAL_PAGE_EXTENSIONS, localPageUrl } from './localPage';
+import { isLocalPageUrl } from '@shared/url';
 import type {
   BrowserState,
   BrowserTabState,
@@ -128,7 +129,6 @@ import {
 import type { BookmarkStore } from './BookmarkStore';
 import type { BookmarksController } from './BookmarksController';
 import type { SecretsController } from './SecretsController';
-import { SecretPromptOverlay } from './SecretPromptOverlay';
 import type { CommentController } from './CommentController';
 import type { TextBoxController } from './TextBoxController';
 import type { ElementEditController } from './ElementEditController';
@@ -157,6 +157,8 @@ import { UnfocusCover } from './UnfocusCover';
 import { TooltipOverlay } from './TooltipOverlay';
 import type { TerminalManager } from '../terminal/TerminalManager';
 import { cursorWarper } from '../platform/CursorWarper';
+import { rendererDevServerUrl } from '../platform/devServer';
+import { appPagePrefix, loadAppPage } from '../protocol/appPages';
 
 interface Rect {
   readonly x: number;
@@ -335,6 +337,11 @@ const markdownPagesReady = new Set<string>();
 
 /** Code blocks the user has agreed to run, until the app restarts — hashes of note path, language and code (see `runMarkdownCode`). */
 const markdownTrustedBlocks = new Set<string>();
+
+/** Security → Reset code block approvals: every block asks again before it next runs. */
+export function forgetTrustedCodeBlocks(): void {
+  markdownTrustedBlocks.clear();
+}
 
 /** The most of a block's code the run prompt shows; a native dialog can't scroll. */
 const CODE_PREVIEW_MAX_CHARS = 1500;
@@ -530,8 +537,6 @@ export class TabManager {
   } | null = null;
   /** Stops listening for marks changing (`canRevertActiveTab`), when the window closes. */
   private readonly stopWatchingMarks: () => void;
-  /** The "save this login?" prompt in the page area's top-right corner — see `offerSecret`. */
-  private readonly secretPrompt: SecretPromptOverlay;
   private readonly laserPointerOverlay: LaserPointerOverlay;
   private readonly findOverlay: FindOverlay;
   /** The trace view laid over one browser tab's page (the address bar's Trace button, Ctrl+Alt+T). */
@@ -611,6 +616,8 @@ export class TabManager {
     private readonly searchService: SearchService,
     private readonly recentSearchStore: RecentSearchStore,
     private readonly elementEdits: ElementEditController,
+    /** The Settings popup's settings, read as each one is needed, so a change applies from the next use. */
+    private readonly settings: () => Settings,
   ) {
     this.views = registry.views;
     // The quota (the address bar's toggle) and the Google button's setting are drawn by every window.
@@ -695,7 +702,6 @@ export class TabManager {
     );
     // A mark added or removed anywhere may change whether Revert has anything to do (`BrowserState.canRevert`).
     this.stopWatchingMarks = onAnnotationsChanged(() => this.emitState());
-    this.secretPrompt = new SecretPromptOverlay(this.window, (answer) => this.secretsController.answer(answer));
     this.contentSnapshot = new ContentSnapshot(this.window);
     this.unfocusCover = new UnfocusCover(this.window);
     this.findOverlay = new FindOverlay(this.window, {
@@ -969,6 +975,9 @@ export class TabManager {
       canTrace: false,
       isTraceOpen: false,
       addressMode: 'url',
+      // Security → Autofill in new tabs.
+      autofill: this.settings().security.autofillDefault,
+      localNetwork: false,
       workspaceId,
     });
 
@@ -979,8 +988,10 @@ export class TabManager {
     // Every new tab's first load comes through here, so the scheme allowlist `navigate` applies is applied here too:
     // a main-process `loadURL` fires no `will-navigate`, and `file://host/share` would make Windows hand the user's
     // credentials to that host.
-    const normalized = normalizeUrlOrSearch(url ?? DEFAULT_TAB_URL);
-    const target = isNavigableUrl(normalized) ? normalized : DEFAULT_TAB_URL;
+    // about:blank alone of its scheme: General → New tab opens → Blank page. It runs nothing and reaches nowhere.
+    // Checked before normalizing, which would take it for words to search.
+    const normalized = url === 'about:blank' ? url : normalizeUrlOrSearch(url ?? DEFAULT_TAB_URL);
+    const target = normalized === 'about:blank' || isNavigableUrl(normalized) ? normalized : DEFAULT_TAB_URL;
     void view.webContents.loadURL(target).catch(() => {
       // Load failures surface to the UI via the 'did-fail-load' listener
       // wired in wireEvents; the rejection itself carries nothing new.
@@ -1025,7 +1036,9 @@ export class TabManager {
     if (this.isWorkspaceFull(workspaceId ?? this.activeWorkspaceId)) {
       return this.getState();
     }
-    const state = this.createTab(url, workspaceId);
+    // General → New tab opens: the home page (the built-in one or the user's own), or a blank page.
+    const opens = url ?? (this.settings().general.newTabOpens === 'blank' ? 'about:blank' : this.homeUrl());
+    const state = this.createTab(opens, workspaceId);
     this.focusAddressBarPastTabLoad(state.activeTabId);
     return state;
   }
@@ -1108,12 +1121,7 @@ export class TabManager {
     this.openingTab = true;
     this.activateTab(id);
 
-    const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
-    if (!app.isPackaged && devServerUrl) {
-      void view.webContents.loadURL(`${devServerUrl}/terminal.html?id=${id}`);
-    } else {
-      void view.webContents.loadFile(join(__dirname, '../renderer/terminal.html'), { query: { id } });
-    }
+    void loadAppPage(view.webContents, 'terminal.html', { id });
 
     return this.getState();
   }
@@ -1201,12 +1209,7 @@ export class TabManager {
     this.openingTab = true;
     this.activateTab(id);
 
-    const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
-    if (!app.isPackaged && devServerUrl) {
-      void view.webContents.loadURL(`${devServerUrl}/pdf.html?id=${id}`);
-    } else {
-      void view.webContents.loadFile(join(__dirname, '../renderer/pdf.html'), { query: { id } });
-    }
+    void loadAppPage(view.webContents, 'pdf.html', { id });
 
     return this.getState();
   }
@@ -1250,9 +1253,8 @@ export class TabManager {
     this.makePageSeeThrough(view);
     this.wireSharedInputHandling(id, view.webContents);
 
-    const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
-    const isDev = !app.isPackaged && devServerUrl !== undefined;
-    const pagePrefix = isDev ? `${devServerUrl}/` : 'file://';
+    const isDev = rendererDevServerUrl() !== undefined;
+    const pagePrefix = appPagePrefix();
     const csp = buildMarkdownCsp(isDev);
     markdownCspRemovers.set(
       id,
@@ -1309,11 +1311,7 @@ export class TabManager {
     this.openingTab = true;
     this.activateTab(id);
 
-    if (isDev) {
-      void view.webContents.loadURL(`${devServerUrl}/markdown.html?id=${id}`);
-    } else {
-      void view.webContents.loadFile(join(__dirname, '../renderer/markdown.html'), { query: { id } });
-    }
+    void loadAppPage(view.webContents, 'markdown.html', { id });
     if (notePath) {
       void this.loadMarkdownFromPath(id, notePath, 'reset');
     }
@@ -1322,9 +1320,11 @@ export class TabManager {
   }
 
   /**
-   * Lets the user pick a web page saved on the computer and loads it in a web tab — the only way a tab shows a `file:`
-   * address (`localPageUrl`), since nothing typed, linked or restored may load one. The page's own pictures, styles and
-   * scripts beside it load with it; a link from it to another file on the computer stays refused (`wireEvents`).
+   * Lets the user pick a web page saved on the computer and loads it in a web tab — the only way a tab shows a page of
+   * the computer's, since nothing typed, linked or restored may load one. It's served under an address of its own that
+   * reaches only its own folder (`LocalPageFolders`, SEC-003): the pictures, styles and scripts beside it load with it,
+   * the rest of the computer doesn't. It starts with no internet (`localNetwork`), so nothing it reads can be sent out
+   * until the toolbar's network button allows it.
    * @param id The web tab. A no-op if it isn't one.
    */
   public async openLocalPage(id: string): Promise<void> {
@@ -1341,8 +1341,8 @@ export class TabManager {
     if (canceled || !filePath) {
       return;
     }
-    const url = localPageUrl(filePath);
-    if (url === null) {
+    // Still checked: a page on a network share would make Windows hand the user's sign-in to that server.
+    if (localPageUrl(filePath) === null) {
       dialog.showErrorBox('Can’t open this page', 'Only a page saved on this computer can be opened, not one on a network share.');
       return;
     }
@@ -1350,9 +1350,59 @@ export class TabManager {
     if (!view || view.webContents.isDestroyed()) {
       return;
     }
+    let url: string;
+    try {
+      url = this.registry.localPages.register(filePath);
+    } catch {
+      dialog.showErrorBox('Can’t open this page', 'Its folder couldn’t be read.');
+      return;
+    }
+    this.patchState(id, { localNetwork: false });
+    // WebRTC's own connections don't pass through the request guard: without a proxy, this leaves it none.
+    view.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     void view.webContents.loadURL(url).catch(() => {
       // A failed load shows through `did-fail-load` (see `wireEvents`); the rejection adds nothing.
     });
+  }
+
+  /**
+   * Lets a page opened from the computer reach the internet, or stops it again (the toolbar's network button,
+   * SEC-003). Takes effect from the next request: the page needn't reload.
+   * @param id The web tab. A no-op if it isn't one.
+   * @param allowed On or off.
+   */
+  public setLocalNetwork(id: string, allowed: boolean): BrowserState {
+    const state = this.states.get(id);
+    if (state?.kind === 'browser' && state.localNetwork !== allowed) {
+      this.patchState(id, { localNetwork: allowed });
+      const view = this.views.get(id);
+      if (view && !view.webContents.isDestroyed()) {
+        view.webContents.setWebRTCIPHandlingPolicy(allowed ? 'default' : 'disable_non_proxied_udp');
+      }
+    }
+    return this.getState();
+  }
+
+  /**
+   * Whether a page opened from the computer may go to an address (SEC-003): another page of its own folder, always;
+   * the web, only with its tab's network on; nothing else. For any other page, `null`: the usual rules apply.
+   * @param id The tab.
+   * @param from The address the page is at.
+   * @param to Where it asks to go.
+   */
+  private localPageMayOpen(id: string, from: string, to: string): boolean | null {
+    if (!isLocalPageUrl(from)) {
+      return null;
+    }
+    if (isLocalPageUrl(to)) {
+      try {
+        return new URL(to).host === new URL(from).host;
+      } catch {
+        return false;
+      }
+    }
+    const state = this.states.get(id);
+    return /^https?:/i.test(to) && state?.kind === 'browser' && state.localNetwork;
   }
 
   /**
@@ -1953,6 +2003,9 @@ export class TabManager {
     if (this.states.get(id)?.kind !== 'markdown' || !path || content === undefined) {
       return refused('No note is open.');
     }
+    if (!this.settings().security.codeBlocksEnabled) {
+      return refused('Running code blocks is turned off in Settings → Security.');
+    }
     const block = listCodeBlocks(content)[index];
     if (!block) {
       return refused('That code block is no longer in the note.');
@@ -2224,12 +2277,7 @@ export class TabManager {
     });
     this.activateTab(id);
 
-    const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
-    if (!app.isPackaged && devServerUrl) {
-      void view.webContents.loadURL(`${devServerUrl}/history.html?id=${id}`);
-    } else {
-      void view.webContents.loadFile(join(__dirname, '../renderer/history.html'), { query: { id } });
-    }
+    void loadAppPage(view.webContents, 'history.html', { id });
 
     return this.getState();
   }
@@ -2394,12 +2442,7 @@ export class TabManager {
     });
     this.activateTab(id);
 
-    const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
-    if (!app.isPackaged && devServerUrl) {
-      void view.webContents.loadURL(`${devServerUrl}/bookmarks.html?id=${id}`);
-    } else {
-      void view.webContents.loadFile(join(__dirname, '../renderer/bookmarks.html'), { query: { id } });
-    }
+    void loadAppPage(view.webContents, 'bookmarks.html', { id });
 
     return this.getState();
   }
@@ -2581,12 +2624,7 @@ export class TabManager {
     });
     this.activateTab(id);
 
-    const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
-    if (!app.isPackaged && devServerUrl) {
-      void view.webContents.loadURL(`${devServerUrl}/secrets.html?id=${id}`);
-    } else {
-      void view.webContents.loadFile(join(__dirname, '../renderer/secrets.html'), { query: { id } });
-    }
+    void loadAppPage(view.webContents, 'secrets.html', { id });
 
     return this.getState();
   }
@@ -2628,6 +2666,48 @@ export class TabManager {
   }
 
   /**
+   * Asks the chrome to confirm deleting a secret (its row's ×, `SecretsController`): it opens the popup that asks
+   * for "DELETE" to be typed, over the tab, then calls `deleteSecret`. Only for the tab on show.
+   * @param tabId The Secrets tab.
+   * @param secretId The secret.
+   * @param name Its name, for the popup.
+   */
+  public requestSecretDelete(tabId: string, secretId: string, name: string): void {
+    if (tabId === this.activeTabId && !this.window.isDestroyed()) {
+      this.window.webContents.send(IpcChannel.TabsSecretDeleteRequested, { tabId, secretId, name });
+    }
+  }
+
+  /**
+   * Turns filling saved secrets into a web tab's pages on or off (the toolbar's autofill button). Turned on, the page
+   * showing is sent its secrets at once, as a page loaded from then on is; each still fills only once its box is
+   * clicked or tabbed into.
+   * @param id The tab. A no-op if it isn't a web page tab.
+   * @param autofill On or off.
+   */
+  public setAutofill(id: string, autofill: boolean): BrowserState {
+    const state = this.states.get(id);
+    if (state?.kind === 'browser' && state.autofill !== autofill) {
+      this.patchState(id, { autofill });
+      const view = this.views.get(id);
+      if (autofill && view && !view.webContents.isDestroyed() && !view.webContents.isLoadingMainFrame()) {
+        this.secretsController.fill(view.webContents);
+      }
+    }
+    return this.getState();
+  }
+
+  /**
+   * Deletes a secret its popup confirmed (`requestSecretDelete`).
+   * @param tabId The Secrets tab it was asked from; nothing is deleted unless it's still editing.
+   * @param secretId The secret.
+   */
+  public deleteSecret(tabId: string, secretId: string): BrowserState {
+    this.secretsController.remove(tabId, secretId);
+    return this.getState();
+  }
+
+  /**
    * Starts a new, empty row in a Secrets tab's table for a secret typed in by
    * hand (the toolbar's Add button). Adding is a change, so the tab switches
    * to editing first, which is also what lets main keep the row.
@@ -2641,32 +2721,6 @@ export class TabManager {
     const view = this.views.get(id);
     if (view && !view.webContents.isDestroyed()) {
       view.webContents.send(IpcChannel.SecretsPageAddRow);
-    }
-  }
-
-  /**
-   * Puts up the "save this login?" prompt for a tab whose page just sent a
-   * login (`SecretsController`). Only over the tab on show: a login sent from
-   * a tab in the background (or the other half of a split) is let go, since
-   * a prompt over another page would offer the wrong site's secrets.
-   * @param tabId The tab the login was typed into.
-   * @param offer What to offer saving.
-   */
-  public offerSecret(tabId: string, offer: SecretPromptOffer): void {
-    if (tabId !== this.activeTabId || this.splitView) {
-      this.secretsController.discard(offer.id);
-      return;
-    }
-    this.dismissSecretPrompt();
-    this.secretPrompt.show(tabId, offer, this.computeMainBounds(this.targetLeftInset(), this.targetTopInset()));
-  }
-
-  /** Takes the save prompt down unanswered, letting its login go. */
-  private dismissSecretPrompt(): void {
-    const offerId = this.secretPrompt.offerId;
-    if (offerId) {
-      this.secretPrompt.clear();
-      this.secretsController.discard(offerId);
     }
   }
 
@@ -2743,6 +2797,18 @@ export class TabManager {
         filePath,
       });
       this.emitState();
+    }
+    // A file picked straight after the tab opened can be read before its page is there to listen: sent then, it would
+    // be lost, leaving an empty viewer under the file's name.
+    if (!view.webContents.isDestroyed() && view.webContents.isLoadingMainFrame()) {
+      await new Promise<void>((resolve) => {
+        view.webContents.once('did-finish-load', () => resolve());
+        view.webContents.once('destroyed', () => resolve());
+      });
+      // Closed, or another file opened, meanwhile.
+      if (pdfFileKeys.get(id) !== key) {
+        return;
+      }
     }
     if (!view.webContents.isDestroyed()) {
       view.webContents.send(IpcChannel.PdfFile, {
@@ -3492,6 +3558,8 @@ export class TabManager {
    * `main/index.ts`'s `window-all-closed` handler).
    */
   public dispose(): void {
+    // Calls off a sidebar's or Focus Mode's slide: its next frame would lay out a window that is gone, and throw.
+    this.boundsAnimationToken += 1;
     this.unsubscribeSearch();
     this.suggestionsOverlay.dispose();
     this.tooltipOverlay.dispose();
@@ -3500,8 +3568,6 @@ export class TabManager {
     this.newTabMenuOverlay.dispose();
     this.pageMenuOverlay.dispose();
     this.stopWatchingMarks();
-    this.dismissSecretPrompt();
-    this.secretPrompt.dispose();
     this.laserPointerOverlay.dispose();
     nativeTheme.removeListener('updated', this.keepPagesSeeThrough);
     this.findOverlay.dispose();
@@ -3803,9 +3869,6 @@ export class TabManager {
     this.historyRanges.delete(id);
     this.bookmarksQueries.delete(id);
     this.secretsQueries.delete(id);
-    if (this.secretPrompt.tabId === id) {
-      this.dismissSecretPrompt();
-    }
     this.commentController.disposeTab(id);
     this.textBoxController.disposeTab(id);
     this.penController.disposeTab(id);
@@ -3956,11 +4019,6 @@ export class TabManager {
     const switching = id !== this.activeTabId || opening;
     if (id !== this.activeTabId) {
       this.dropCover();
-    }
-
-    // The save prompt belongs to the page it offers a login from: going to another tab lets it go.
-    if (this.secretPrompt.tabId !== null && this.secretPrompt.tabId !== id) {
-      this.dismissSecretPrompt();
     }
 
     if (this.splitView && !this.splitClosing && (id === this.splitView.primaryTabId || id === this.splitView.secondaryTabId)) {
@@ -4322,7 +4380,13 @@ export class TabManager {
 
   /** Navigates a tab to the home page — the same destination the toolbar's Home button uses. A no-op for a terminal tab; see `navigate`. */
   public goHome(id: string): BrowserState {
-    return this.navigate(id, HOME_URL);
+    return this.navigate(id, this.homeUrl());
+  }
+
+  /** General → Home page: the built-in home, or the address the user chose. */
+  private homeUrl(): string {
+    const home = this.settings().general.homePage;
+    return home === 'builtin' ? HOME_URL : home;
   }
 
   /** Navigates a tab back one entry in its history, if possible. A no-op for a terminal tab; see `navigate`. */
@@ -5689,9 +5753,6 @@ export class TabManager {
     if (!view || !state || id !== this.activeTabId) {
       return null;
     }
-    // A popup is coming up over the page: the save prompt, a view of its own, would sit on top of it.
-    this.dismissSecretPrompt();
-
     // Split: both sides go behind the popup, as one still of the whole area.
     const otherId = this.splitOtherTabId();
     const otherView = otherId ? this.views.get(otherId) : undefined;
@@ -7967,6 +8028,11 @@ export class TabManager {
    * @param clear Whether to empty it too (Ctrl+Shift+?), ready for a new search.
    */
   public requestFocusAddressBar(clear = false): void {
+    // A handover still pending as the window closes (`focusAddressBarPastTabLoad`: a blank tab takes focus only then)
+    // finds the window gone.
+    if (this.window.isDestroyed() || this.window.webContents.isDestroyed()) {
+      return;
+    }
     this.window.webContents.focus();
     this.window.webContents.send(IpcChannel.UiFocusAddressBar, { clear });
   }
@@ -8843,7 +8909,6 @@ export class TabManager {
     const main = this.computeMainBounds(left, top);
     this.laserPointerOverlay.setActive(this.laserPointerActive && this.activeTabId !== null, main);
     this.syncFindOverlay();
-    this.secretPrompt.layout(main);
     if (this.splitView) {
       const { primary, secondary } = this.computeSplitPanes(left, top);
       this.views.get(this.splitView.primaryTabId)?.setBounds(primary);
@@ -8991,8 +9056,11 @@ export class TabManager {
         this.penController.restoreFor(id, state.url);
         this.elementEdits.restoreFor(id, state.url);
       }
-      // The secrets saved for this site go into their boxes (the page fills only what's still empty).
-      this.secretsController.fill(wc);
+      // The secrets saved for this site go into their boxes (the page fills only what's still empty), unless this
+      // tab's autofill is off.
+      if (state?.kind === 'browser' && state.autofill) {
+        this.secretsController.fill(wc);
+      }
     });
 
     wc.on('page-title-updated', (_event, title) => this.patchState(id, { title }));
@@ -9046,6 +9114,10 @@ export class TabManager {
       }
     });
     wc.on('did-navigate', (_event, url) => {
+      // Off a page opened from the computer: WebRTC is as any page's again (`openLocalPage` limited it).
+      if (!isLocalPageUrl(url)) {
+        wc.setWebRTCIPHandlingPolicy('default');
+      }
       // A new document: the trace view and its traces were the old page's.
       if (this.traceOverlay.tabId === id) {
         this.traceOverlay.close();
@@ -9110,6 +9182,12 @@ export class TabManager {
       if (isSearchPageUrl(url)) {
         return { action: 'deny' };
       }
+      // A page opened from the computer opens a web page only with its network on, and never another of its own
+      // pages in a new tab: that address means nothing outside this tab.
+      const local = this.localPageMayOpen(id, wc.getURL(), url);
+      if (local === false || (local === true && isLocalPageUrl(url))) {
+        return { action: 'deny' };
+      }
       if (isNavigableUrl(url)) {
         this.createTab(url);
       }
@@ -9122,7 +9200,8 @@ export class TabManager {
     wc.on('will-navigate', (event, url) => {
       // A page asking for a results page (a link, `location`, a form) is refused for the same reason as above:
       // `will-navigate` fires only for navigations a page starts, never for the chrome's own `loadURL`.
-      if (!isNavigableUrl(url) || isSearchPageUrl(url)) {
+      const local = this.localPageMayOpen(id, wc.getURL(), url);
+      if (local === false || (local === null && !isNavigableUrl(url)) || isSearchPageUrl(url)) {
         event.preventDefault();
       }
     });
@@ -9696,8 +9775,11 @@ function hasSiteLoaded(url: string): boolean {
  * @returns A filename-safe string, never empty.
  */
 function sanitizeFileName(title: string): string {
-  const cleaned = title.replace(/[\\/:*?"<>|]+/g, '_').trim().slice(0, 80);
-  return cleaned || 'page';
+  // Control characters are invalid too; and Windows drops dots and spaces at a name's end, so `..` (or `. .`) would
+  // become the parent folder: they go, and a name left with nothing but dots is no name.
+  // eslint-disable-next-line no-control-regex
+  const cleaned = title.replace(/[\u0000-\u001f\\/:*?"<>|]+/g, '_').slice(0, 80).replace(/[\s.]+$/, '').trim();
+  return cleaned === '' || /^\.+$/.test(cleaned) ? 'page' : cleaned;
 }
 
 /**

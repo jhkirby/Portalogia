@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-27
+// Last Modified: 2026-12-23
 
 import { useEffect, useState } from 'react';
 
@@ -68,14 +68,11 @@ export function batteryLevel(status: Pick<BatteryStatus, 'charging' | 'percent'>
  * The time left on battery, as the titlebar shows it beside the percent.
  * Rounded down, so the estimate never promises more than Windows does.
  * @param secondsLeft Seconds until the battery runs out, or `null` when there's no estimate.
- * @returns Whole hours ("3 h") from an hour up, whole minutes ("42 m") below; `null` with no estimate.
+ * @returns Whole minutes, however long ("42 m", "185 m"); `null` with no estimate.
  */
 export function formatBatteryTimeLeft(secondsLeft: number | null): string | null {
   if (secondsLeft === null || !Number.isFinite(secondsLeft) || secondsLeft < 0) {
     return null;
-  }
-  if (secondsLeft >= 3600) {
-    return `${Math.floor(secondsLeft / 3600)} h`;
   }
   // Under a minute still reads "1 m" rather than "0 m", which would look like it had already run out.
   return `${Math.max(1, Math.floor(secondsLeft / 60))} m`;

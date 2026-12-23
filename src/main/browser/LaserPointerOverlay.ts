@@ -1,10 +1,11 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-22
+// Last Modified: 2026-12-18
 
 import { join } from 'node:path';
-import { app, BrowserWindow, WebContentsView } from 'electron';
+import { BrowserWindow, WebContentsView } from 'electron';
+import { loadAppPage } from '../protocol/appPages';
 
 /** One wheel tick over the overlay, in the overlay's own (= the tab's) coordinates. */
 export interface LaserPointerWheel {
@@ -159,12 +160,7 @@ export class LaserPointerOverlay {
     // still composites as opaque.
     this.view.setBackgroundColor('#00000000');
 
-    const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
-    if (!app.isPackaged && devServerUrl) {
-      void this.view.webContents.loadURL(`${devServerUrl}/laser-pointer.html`);
-    } else {
-      void this.view.webContents.loadFile(join(__dirname, '../renderer/laser-pointer.html'));
-    }
+    void loadAppPage(this.view.webContents, 'laser-pointer.html');
   }
 
   /**
@@ -197,10 +193,11 @@ export class LaserPointerOverlay {
 
   /** Unmounts the overlay's view, if currently shown. A no-op otherwise. */
   private hide(): void {
-    if (this.isMounted) {
+    // Disposed from the window's `closed` event, when touching the window throws (and its views went with it).
+    if (this.isMounted && !this.window.isDestroyed()) {
       this.window.contentView.removeChildView(this.view);
-      this.isMounted = false;
     }
+    this.isMounted = false;
   }
 
   /** Removes the overlay's view for good — call this when the owning window closes. */

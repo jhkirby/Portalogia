@@ -85,6 +85,7 @@ that remains. The adversary IDs are from the table above.
 | T11 | A corrupt or planted profile file | A6 | Crash, or injected state (such as a malicious tab URL) | Every store parses with zod and falls back to defaults on failure. Restored URLs still pass the scheme allowlist. | Low |
 | T12 | Path traversal or credential leak through note links and images | A4 | Reading arbitrary files. NTLM hash leak through UNC paths. | Note and PDF reopen accepts only known paths. Renames refuse separators and reserved names. Image reads are limited by extension and size, and to the note's own folders, except for the exact files the user picked in the Picture dialog (`PickedImageStore`): a note can name any path, but only a person can choose one. UNC paths (`\\host`, `//host`) are refused. | Low |
 | T13 | Tracking across sites | A1, A5 | Profiling | Ghostery filter lists. Tracking parameters stripped from URLs. No telemetry. | Low |
+| T13a | A tampered filter list or script library | A6, A7 | Code run in every page | The lists and script library are pinned to one commit and checked against their hashes (`adblock-lock.json`); the engine built from them ships inside app.asar. At run time only the lists are refreshed, size-capped and over https, and every engine gets the pinned scripts. A bad list can only block or hide the wrong things (SEC-012). | Low |
 | T14 | The installed app is tampered with | A6 | Persistent compromise | None yet. Builds are unsigned, no Electron fuses are set, and the app is a plain folder, not an ASAR archive (SEC-008). | **High. Open.** |
 | T15 | A dependency is compromised | A7 | Anything | Lockfile with `npm ci`. electron-builder and its vulnerable build tooling removed (SEC-007). License notices generated from the real dependency tree. | Medium |
 | T16 | Developer details exposed in the repository | n/a | Information disclosure | Ad-hoc `_drive_*.mjs` scripts with local paths are still in the repository root (SEC-009) | Low. Open. |
@@ -182,6 +183,15 @@ checked against the current code:
 
 - Keep Electron on a supported major version. It is the browser engine, so
   security updates matter more here than in a typical Electron app.
+  `npm run update:win` moves to the newest release of the current major
+  version and says when a new major version is out.
+- Don't load the app's own pages from `file:`, and don't run code through
+  `ELECTRON_RUN_AS_NODE`. The packaged build's fuses turn off both.
+  - Load app pages with `loadAppPage`.
+  - Run code in a utility process.
+- Don't run anything downloaded at run time. The ad blocker's scripts come
+  only from the pinned, hash-checked library (`npm run adblock:update` moves
+  the pin; `update.ps1` runs it); only its lists are refreshed.
 - Run `npm audit` before a release. Install with `npm ci`.
 - Regenerate `license/THIRD_PARTY_NOTICES.txt` (`npm run notices`).
   `build.ps1` does this for you.

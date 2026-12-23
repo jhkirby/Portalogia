@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-12-10 */
+   Last Modified: 2026-12-21 */
 
 /* ── TAB BAR ──────────────────────────────────────────────────────────── */
 
@@ -199,24 +199,23 @@
   text-shadow: var(--hover-glow-text-shadow);
 }
 
-/* The active background sliding from the tab that was active to the newly active one (`useActiveTabSlide`). Each
-   tab draws the part of it that is over itself, so it passes under every title on the way. */
-.tab-bar__slide-layer {
+/* The active background fading out of the tab that was active and into the newly active one (`useActiveTabFade`),
+   in each tab's own effects layer so it stays under the title. */
+.tab-bar__fade-layer {
   position: absolute;
   inset: 0;
 }
 
-.tab-bar__active-slide {
+.tab-bar__active-fade {
   position: absolute;
-  top: 0;
-  bottom: 0;
+  inset: 0;
 
   background: var(--color-tab-bg-active);
   border-radius: var(--size-radius-sm) var(--size-radius-sm) 0 0;
 }
 
-/* The newly active tab waits for the sliding background rather than showing its own at once. */
-.tab-bar__tab--active[data-slide-target] {
+/* The newly active tab shows its background only as it fades in, rather than its own at once. */
+.tab-bar__tab--active[data-fade-target] {
   background: var(--color-tab-bg);
 }
 

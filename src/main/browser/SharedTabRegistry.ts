@@ -1,10 +1,11 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-18
 
 import type { BrowserWindow, WebContentsView } from 'electron';
 import type { TabState, WorkspaceState } from '@shared/tab-state';
+import { LocalPageFolders } from '../protocol/localPages';
 import type { TabManager } from './TabManager';
 
 /**
@@ -50,6 +51,8 @@ export class SharedTabRegistry {
    * way the per-origin `contents.zoomLevel` used to.
    */
   public readonly zoomPercentByTabId = new Map<string, number>();
+  /** The folders of the pages opened from the computer, by the random id each is served under — every window's. */
+  public readonly localPages = new LocalPageFolders();
 
   /** The workspace each window shows, or `null` before it has picked one (a window still opening). */
   private readonly claimProviders = new Map<BrowserWindow, () => string | null>();

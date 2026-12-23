@@ -5894,7 +5894,7 @@ Apache License
    limitations under the License.
 
 ==============================================================================
-electron@44.5.1
+electron@44.13.2
 License: MIT
 Author: Electron Community
 Source: https://github.com/electron/electron

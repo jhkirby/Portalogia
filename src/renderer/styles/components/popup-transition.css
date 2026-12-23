@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-10-22 */
+   Last Modified: 2026-12-21 */
 
 /* ── POPUP TRANSITION ─────────────────────────────────────────────────── */
 /* How a popup over the page comes and goes (see `PopupTransition`). Every such
@@ -47,6 +47,15 @@
    long as the slowest layer, so nothing is cut short. */
 .popup-transition[data-closing] [role='dialog'] {
   animation: popup-panel-out 200ms ease-in both;
+}
+
+/* A popup that fills the page's frame (Settings) only fades: grown or shrunk, it would leave the frame. */
+.popup-transition .settings-popup[role='dialog'] {
+  animation: popup-panel-fade-in 200ms ease-out both;
+}
+
+.popup-transition[data-closing] .settings-popup[role='dialog'] {
+  animation: popup-panel-fade-out 200ms ease-in both;
 }
 
 /* Nothing in a popup on its way out takes a click. */
@@ -98,11 +107,24 @@
   }
 }
 
+@keyframes popup-panel-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes popup-panel-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
 /* Still run (instantly), since a closing popup goes away when its animation ends. */
 @media (prefers-reduced-motion: reduce) {
   .popup-transition .bookmark-popup__preview,
   .popup-transition .bookmark-popup__scrim,
-  .popup-transition [role='dialog'] {
+  .popup-transition [role='dialog'],
+  .popup-transition .settings-popup[role='dialog'] {
     animation-duration: 1ms;
   }
 }

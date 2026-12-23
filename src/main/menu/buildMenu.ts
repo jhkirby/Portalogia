@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-21
 
 import { BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron';
 import type { AdBlocker } from '../adblock/AdBlocker';
@@ -40,6 +40,7 @@ export function buildMenu(
   onNewWindow: () => void,
   onOpenNewWindow: () => void,
   adBlocker: AdBlocker,
+  onLock: () => void,
 ): void {
   const template: MenuItemConstructorOptions[] = [
     {
@@ -628,6 +629,13 @@ export function buildMenu(
               window?.maximize();
             }
           },
+        },
+        {
+          // Covers every window with the password screen. The menu goes while they're covered, so this can't fire
+          // again behind it.
+          label: 'Lock',
+          accelerator: 'CmdOrCtrl+Alt+L',
+          click: () => onLock(),
         },
         {
           label: 'Close Window',

@@ -1,13 +1,13 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-17
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
-import { test, expect, openInActiveTab, openNote, pressInTab, setTabState } from './fixtures';
+import { test, expect, openInActiveTab, openNote, pressInChrome, setTabState } from './fixtures';
 
 /**
  * Presses at one point of a page, drags to another in small steps, and lets go — away from every edge, so the pan
@@ -67,12 +67,13 @@ test.describe('pointer modes on a web page', () => {
     await expect.poll(() => page.url()).toContain('/widgets');
   });
 
-  test('Alt+1 and Alt+2 pick Pan and Select on a web page', async ({ electronApp, window, server }) => {
-    const page = await openInActiveTab(electronApp, window, server.url('/tall'));
-    await page.locator('body').click({ position: { x: 600, y: 600 } });
-    await pressInTab(electronApp, '/tall', 'Alt+1');
+  test('from the chrome, Alt+1 and Alt+2 pick Pan and Select on a web page', async ({ electronApp, window, server }) => {
+    await openInActiveTab(electronApp, window, server.url('/tall'));
+    // With the keyboard in the page these are the page's keys (see tool-shortcuts.spec.ts).
+    await setTabState(electronApp, window, 'editing');
+    await pressInChrome(electronApp, 'Alt+1');
     await expect(panButton(window)).toHaveAttribute('aria-pressed', 'true');
-    await pressInTab(electronApp, '/tall', 'Alt+2');
+    await pressInChrome(electronApp, 'Alt+2');
     await expect(selectButton(window)).toHaveAttribute('aria-pressed', 'true');
   });
 

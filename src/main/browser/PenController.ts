@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-17
 
 import { ipcMain, type WebContents } from 'electron';
 import { z } from 'zod';
@@ -22,8 +22,10 @@ const PenApplyOp = 'pen:apply-op';
 const PenRestore = 'pen:restore';
 const PenClear = 'pen:clear';
 
-const rgbSchema = z.object({ r: z.number(), g: z.number(), b: z.number() });
-const pointSchema = z.object({ x: z.number(), y: z.number() });
+// The saved file's own limits, so nothing a page sends can be stored that the file would then refuse to load.
+const channelSchema = z.number().int().min(0).max(255);
+const rgbSchema = z.object({ r: channelSchema, g: channelSchema, b: channelSchema });
+const pointSchema = z.object({ x: z.number().finite(), y: z.number().finite() });
 const reportedOpSchema = z.union([
   z.object({ kind: z.literal('add'), id: z.string().min(1), points: z.array(pointSchema).min(2), color: rgbSchema }),
   z.object({ kind: z.literal('remove'), id: z.string().min(1) }),

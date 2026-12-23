@@ -1,14 +1,15 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-17
 
-import { test, expect, openInActiveTab, pressInTab, pressInChrome, setTabState } from './fixtures';
+import { test, expect, emulateWindowFocus, openInActiveTab, pressInTab, pressInChrome, setTabState } from './fixtures';
 
 test.describe('tabs', () => {
   test('the new-tab button opens another tab and focuses the address bar', async ({ window }) => {
     const tabs = window.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab');
     await expect(tabs).toHaveCount(1);
+    await emulateWindowFocus(window);
 
     await window.evaluate(() => window.portalogia.createTab());
 
@@ -147,6 +148,7 @@ test.describe('picking a tab by number', () => {
     server,
   }) => {
     const tabs = window.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab');
+    await emulateWindowFocus(window);
     await openInActiveTab(electronApp, window, server.url('/tall'));
     for (let count = 2; count <= 3; count += 1) {
       await window.evaluate(() => window.portalogia.createTab());

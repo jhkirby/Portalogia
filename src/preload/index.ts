@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-21
 
 import { contextBridge, ipcRenderer } from 'electron';
 import {
@@ -15,10 +15,12 @@ import {
   type IpcResult,
   type PortalogiaApi,
   type PageStats,
+  type SecretDeleteRequest,
   type WeatherState,
   type WifiStatus,
   type WindowState,
 } from '@shared/ipc-contract';
+import type { Settings } from '@shared/settings';
 import type { BrowserState } from '@shared/tab-state';
 
 /**
@@ -89,6 +91,8 @@ const api: PortalogiaApi = {
   renamePdfFile: (id, name) => invoke(IpcChannel.PdfRename, { id, name }),
   goToPdfPage: (id, page) => invoke(IpcChannel.PdfGoToPage, { id, page }),
   setPointerMode: (id, mode) => invoke(IpcChannel.TabsSetPointerMode, { id, mode }),
+  setAutofill: (id, autofill) => invoke(IpcChannel.TabsSetAutofill, { id, autofill }),
+  setLocalNetwork: (id, allowed) => invoke(IpcChannel.TabsSetLocalNetwork, { id, allowed }),
   createMarkdownTab: () => invoke(IpcChannel.TabsCreateMarkdown),
   openMarkdownFile: (id) => invoke(IpcChannel.MarkdownOpenFile, { id }),
   openLocalPage: (id) => invoke(IpcChannel.TabsOpenLocalPage, { id }),
@@ -105,6 +109,7 @@ const api: PortalogiaApi = {
   openMarkdownBookmark: (id, bookmarkId) => ipcRenderer.send(IpcChannel.MarkdownOpenBookmark, { id, bookmarkId }),
   openMarkdownPath: (id, path) => ipcRenderer.send(IpcChannel.MarkdownOpenPath, { id, path }),
   revertPage: (id) => invoke(IpcChannel.TabsRevertPage, { id }),
+  deleteSecret: (id, secretId) => invoke(IpcChannel.TabsDeleteSecret, { id, secretId }),
 
   createWorkspace: (name) => invoke(IpcChannel.WorkspacesCreate, { name }),
   createWorkspaceWithTab: (tabId) => invoke(IpcChannel.WorkspacesCreateWithTab, { tabId }),
@@ -143,6 +148,11 @@ const api: PortalogiaApi = {
     const handler = (): void => listener();
     ipcRenderer.on(IpcChannel.NewTabMenuCloseRequested, handler);
     return () => ipcRenderer.removeListener(IpcChannel.NewTabMenuCloseRequested, handler);
+  },
+  onSecretDeleteRequested: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, request: SecretDeleteRequest): void => listener(request);
+    ipcRenderer.on(IpcChannel.TabsSecretDeleteRequested, handler);
+    return () => ipcRenderer.removeListener(IpcChannel.TabsSecretDeleteRequested, handler);
   },
   onRevertRequested: (listener) => {
     const handler = (): void => listener();
@@ -277,6 +287,23 @@ const api: PortalogiaApi = {
   prepareThemeFade: async () => {
     await ipcRenderer.invoke(IpcChannel.ThemePrepareFade);
   },
+  getSettings: () => ipcRenderer.invoke(IpcChannel.SettingsGet),
+  setSettings: (category, patch) => ipcRenderer.invoke(IpcChannel.SettingsSet, { category, patch }),
+  resetSettings: (target) => ipcRenderer.invoke(IpcChannel.SettingsReset, { target }),
+  markSettingsMigrated: () => ipcRenderer.send(IpcChannel.SettingsMigrated),
+  changePassword: (current, next) => ipcRenderer.invoke(IpcChannel.SettingsChangePassword, { current, next }),
+  resetCodeApprovals: () => ipcRenderer.send(IpcChannel.SettingsResetCodeApprovals),
+  getAboutInfo: () => ipcRenderer.invoke(IpcChannel.SettingsAbout),
+  getSpellcheckLanguages: () => ipcRenderer.invoke(IpcChannel.SettingsSpellcheckLanguages),
+  pickFolder: () => ipcRenderer.invoke(IpcChannel.SettingsPickFolder),
+  openLicences: () => ipcRenderer.send(IpcChannel.SettingsOpenLicences),
+  exportSettings: () => ipcRenderer.invoke(IpcChannel.SettingsExport),
+  importSettings: () => ipcRenderer.invoke(IpcChannel.SettingsImport),
+  onSettingsChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, settings: Settings): void => listener(settings);
+    ipcRenderer.on(IpcChannel.SettingsChanged, handler);
+    return () => ipcRenderer.removeListener(IpcChannel.SettingsChanged, handler);
+  },
   getAdBlockState: () => ipcRenderer.invoke(IpcChannel.AdBlockGetState),
   onAdBlockState: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, state: AdBlockState): void => listener(state);
@@ -288,6 +315,7 @@ const api: PortalogiaApi = {
   setAccentColor: (rgb) => ipcRenderer.send(IpcChannel.AccentColorSet, rgb),
 
   minimizeWindow: () => ipcRenderer.send(IpcChannel.WindowMinimize),
+  lockApp: () => ipcRenderer.send(IpcChannel.AppLock),
   toggleMaximizeWindow: () => ipcRenderer.send(IpcChannel.WindowToggleMaximize),
   closeWindow: () => ipcRenderer.send(IpcChannel.WindowClose),
   getWindowState: () => ipcRenderer.invoke(IpcChannel.WindowGetState),

@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-21
+// Last Modified: 2026-12-17
 
 import type { Mark, Node } from 'prosemirror-model';
 import { parseMarkdown } from './fromMarkdown';
@@ -271,9 +271,9 @@ function destination(href: string): string {
   return /[\s()<>]/.test(href) ? `<${href.replace(/[<>]/g, (char) => encodeURIComponent(char))}>` : href;
 }
 
-/** A link or image title, quoted. */
+/** A link or image title, quoted: a backslash escaped as well as a quote, or `\\"` would end the title early. */
 function titlePart(title: string): string {
-  return title === '' ? '' : ` "${title.replace(/"/g, '\\"')}"`;
+  return title === '' ? '' : ` "${title.replace(/["\\]/g, (char) => `\\${char}`)}"`;
 }
 
 /** A mark's opening delimiter. */

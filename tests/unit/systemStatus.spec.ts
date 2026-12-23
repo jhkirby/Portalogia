@@ -347,11 +347,11 @@ test.describe('battery', () => {
     expect(batteryLevel({ percent: 31, charging: false })).toBe('normal');
   });
 
-  test('time left shows whole hours from an hour up, whole minutes below, and nothing without an estimate', () => {
+  test('time left shows whole minutes however long, and nothing without an estimate', () => {
     expect(formatBatteryTimeLeft(null)).toBeNull();
     expect(formatBatteryTimeLeft(Infinity)).toBeNull();
-    expect(formatBatteryTimeLeft(3 * 3600 + 59 * 60)).toBe('3 h');
-    expect(formatBatteryTimeLeft(3600)).toBe('1 h');
+    expect(formatBatteryTimeLeft(3 * 3600 + 59 * 60)).toBe('239 m');
+    expect(formatBatteryTimeLeft(3600)).toBe('60 m');
     expect(formatBatteryTimeLeft(3599)).toBe('59 m');
     expect(formatBatteryTimeLeft(42 * 60 + 30)).toBe('42 m');
     expect(formatBatteryTimeLeft(20)).toBe('1 m');

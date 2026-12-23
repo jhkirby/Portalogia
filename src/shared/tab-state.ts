@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-18
 
 import type { AddressMode, SearchEngine, SearchQuota } from './search';
 
@@ -46,6 +46,17 @@ export interface BrowserTabState {
    * or searches too (`'search'`, until switched back with the bar's toggle or Ctrl+Shift+L).
    */
   readonly addressMode: AddressMode;
+  /**
+   * Whether the secrets saved for a page's site are filled into it in this tab (the toolbar's autofill button, beside
+   * the ad blocker's). On for every new tab; turned off, this tab's pages are never sent a secret.
+   */
+  readonly autofill: boolean;
+  /**
+   * For a page opened from the computer (`LOCAL_PAGE_SCHEME`): whether it may reach the internet (SEC-003). Off for
+   * each page opened, so a page that read its own folder can't send it anywhere; the toolbar's network button turns
+   * it on for the tab. Means nothing for any other page.
+   */
+  readonly localNetwork: boolean;
   /** The workspace this tab belongs to; only its own workspace's tab row shows it. */
   readonly workspaceId: string;
 }

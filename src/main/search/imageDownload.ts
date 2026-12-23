@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-09
+// Last Modified: 2026-12-17
 
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -20,6 +20,10 @@ const EXTENSION_BY_TYPE: Readonly<Record<string, string>> = {
   'image/bmp': 'bmp',
 };
 
+/** A file name ending in an image's extension. */
+const IMAGE_FILE_NAME = /^[^.]+\.(?:jpe?g|png|gif|webp|svg|avif|bmp|ico)$/i;
+const IMAGE_EXTENSION = /\.(?:jpe?g|png|gif|webp|svg|avif|bmp|ico)$/i;
+
 /** Why a download didn't save. `cancelled` is the person closing the dialog, not a failure. */
 export type ImageDownloadResult =
   | { readonly ok: true; readonly path: string }
@@ -31,6 +35,8 @@ export interface ImageDownloadDeps {
   readonly chooseSavePath: (defaultPath: string) => Promise<string | null>;
   readonly fetchImage: (url: string) => Promise<Response>;
   readonly writeFile?: (path: string, data: Uint8Array) => Promise<void>;
+  /** Marks the saved file as from the internet (`markFromInternet` in the app); nothing by default. */
+  readonly markDownloaded?: (path: string, sourceUrl: string) => Promise<void>;
   /** The folder the dialog opens in (the system Pictures folder in the app). */
   readonly defaultFolder: string;
 }
@@ -48,7 +54,9 @@ export function suggestedImageName(imageUrl: string, title: string): string {
   } catch {
     fromUrl = '';
   }
-  const base = (/^[^.]+\.[a-z0-9]{2,5}$/i.test(fromUrl) ? fromUrl : title || 'image').trim();
+  // Only an image's own extension is kept: a server could otherwise suggest `photo.exe`. Anything else gets the
+  // image's extension once its type is known (`downloadImage`).
+  const base = (IMAGE_FILE_NAME.test(fromUrl) ? fromUrl : title || 'image').trim();
   // Characters Windows refuses in a file name, and control characters, become spaces; the result is kept short.
   // eslint-disable-next-line no-control-regex
   const safe = base.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
@@ -116,13 +124,14 @@ export async function downloadImage(imageUrl: string, title: string, deps: Image
     data.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  // A name typed without an extension gets the image's own, so the file opens as what it is.
+  // A name without an image's extension gets the image's own, so the file opens as what it is, never as a program.
   const extension = EXTENSION_BY_TYPE[type];
-  const finalPath = extension && !/\.[a-z0-9]{2,5}$/i.test(path) ? `${path}.${extension}` : path;
+  const finalPath = extension && !IMAGE_EXTENSION.test(path) ? `${path}.${extension}` : path;
   try {
     await (deps.writeFile ?? writeFile)(finalPath, data);
   } catch {
     return { ok: false, reason: 'write' };
   }
+  await deps.markDownloaded?.(finalPath, imageUrl);
   return { ok: true, path: finalPath };
 }

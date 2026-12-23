@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-17
 
 import { test, expect, openInActiveTab, pressInChrome, pressInTab, setTabState } from './fixtures';
 
@@ -19,7 +19,8 @@ test.describe('tool shortcuts', () => {
     server,
   }) => {
     const page = await openInActiveTab(electronApp, window, server.url('/editor'));
-    await page.locator('body').click({ position: { x: 600, y: 300 } });
+    // An empty part of the page, below its short body.
+    await page.mouse.click(600, 300);
     for (const key of ['j', 'p', 'm', 'e', 'i']) {
       await pressInTab(electronApp, '/editor', `Control+${key}`);
     }
@@ -46,7 +47,8 @@ test.describe('tool shortcuts', () => {
     server,
   }) => {
     const page = await openInActiveTab(electronApp, window, server.url('/editor'));
-    await page.locator('body').click({ position: { x: 600, y: 300 } });
+    // An empty part of the page, below its short body.
+    await page.mouse.click(600, 300);
     await pressInTab(electronApp, '/editor', 'Control+l');
     await window.waitForTimeout(300);
     await expect(window.locator('.sidebar--hidden')).toHaveCount(0);

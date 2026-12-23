@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-27
+// Last Modified: 2026-12-18
 
 /** The longest name, source and secret that can be kept (the update's caps, see `secretUpdateRequestSchema`). */
 export const MAX_SECRET_NAME_CHARS = 200;
@@ -45,17 +45,44 @@ export function secretOriginOf(source: string): string | null {
 }
 
 /**
- * The names a login's secrets start with in the save prompt: the site's
- * domain (without a leading `www.`), then what each one is.
- * @param url The page the login was typed into.
- * @returns `example.com - Username` and `example.com - Password`.
+ * A page's path as secrets are matched by it: without a trailing `/`, so `/login` and `/login/` are one page; the
+ * site's root stays `/`.
+ * @param path A URL's path.
  */
-export function defaultSecretNames(url: string): { readonly username: string; readonly password: string } {
-  let host = url;
+export function secretPathOf(path: string): string {
+  const trimmed = path.replace(/\/+$/, '');
+  return trimmed === '' ? '/' : trimmed;
+}
+
+/**
+ * Whether a secret saved for one page is for another (SEC-005): the same origin and path, ignoring a trailing `/`.
+ * A secret saved for `example.com/login` is never filled into another page of the site.
+ * @param source The secret's source (origin and path, as `secretSourceOf` keeps it).
+ * @param page The page's own source.
+ */
+export function isSamePage(source: string, page: string): boolean {
   try {
-    host = new URL(url).hostname.replace(/^www\./i, '') || url;
+    const a = new URL(source);
+    const b = new URL(page);
+    return a.origin === b.origin && secretPathOf(a.pathname) === secretPathOf(b.pathname);
   } catch {
-    // Not an address: the text itself stands in for the domain.
+    return false;
   }
-  return { username: `${host} - Username`, password: `${host} - Password` };
+}
+
+/** Host names that never leave this computer, so a plain `http:` page there can't be read or changed on the way. */
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * Whether a page may be filled with its saved secrets: `https:` only (SEC-005). A plain `http:` page can be read and
+ * rewritten by anyone on the network between, who would be handed what's filled in; one on this computer can't.
+ * @param origin The page's origin.
+ */
+export function isFillableOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    return url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname));
+  } catch {
+    return false;
+  }
 }

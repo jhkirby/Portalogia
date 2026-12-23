@@ -1,14 +1,15 @@
 # Project: Portalogia
 # Owner: Joshua H. Kirby
 # Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-# Last Modified: 2026-10-06
+# Last Modified: 2026-12-18
 
 <#
 .SYNOPSIS
     Installs the Portalogia build for the current user.
 
 .DESCRIPTION
-    Copies release\Portalogia-win32-x64 (made by build.ps1) into the install
+    Copies the build that build.ps1 made (%LOCALAPPDATA%\Portalogia-Build\
+    Portalogia-win32-x64, or -SourceDir) into the install
     folder, adds a Start Menu shortcut, and registers Portalogia under
     Settings > Apps > Installed apps so it can be uninstalled from there.
 
@@ -16,14 +17,26 @@
     again upgrades in place; browsing data in %APPDATA%\Portalogia is never
     touched.
 
+    Before copying, every program file in the build is checked: it must be
+    signed with this computer's own code-signing certificate (build.ps1) and
+    unchanged since, or by its maker. A build changed after it was made is
+    refused.
+
 .PARAMETER Build
     Run build.ps1 first.
+
+.PARAMETER SourceDir
+    The build to install, if build.ps1 was given -OutputDir.
 
 .PARAMETER InstallDir
     Where to install. Defaults to %LOCALAPPDATA%\Programs\Portalogia.
 
 .PARAMETER DesktopShortcut
     Also put a shortcut on the desktop.
+
+.PARAMETER AllowUnsigned
+    Install a build made with build.ps1 -SkipSigning. A signed file that
+    was changed is still refused.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File scripts\windows\install.ps1 -Build -DesktopShortcut
@@ -32,15 +45,16 @@
 [CmdletBinding()]
 param(
     [switch]$Build,
+    [string]$SourceDir = (Join-Path $env:LOCALAPPDATA 'Portalogia-Build\Portalogia-win32-x64'),
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\Portalogia'),
-    [switch]$DesktopShortcut
+    [switch]$DesktopShortcut,
+    [switch]$AllowUnsigned
 )
 
 $ErrorActionPreference = 'Stop'
 
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $appName = 'Portalogia'
-$sourceDir = Join-Path $repoRoot "release\$appName-win32-x64"
+$sourceDir = [IO.Path]::GetFullPath($SourceDir)
 $exeName = "$appName.exe"
 $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$appName"
 $startMenuShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "$appName.lnk"
@@ -48,6 +62,19 @@ $desktopShortcutPath = Join-Path ([Environment]::GetFolderPath('Desktop')) "$app
 
 function Write-Step([string]$message) {
     Write-Host "==> $message" -ForegroundColor Cyan
+}
+
+# Whether a file is a Windows program (starts "MZ"): the only kind Authenticode
+# signs. Dependencies also ship native files for macOS and Linux, which can't
+# be signed and never run here.
+function Test-WindowsProgram([string]$path) {
+    $stream = [IO.File]::OpenRead($path)
+    try {
+        return $stream.ReadByte() -eq 0x4D -and $stream.ReadByte() -eq 0x5A
+    }
+    finally {
+        $stream.Dispose()
+    }
 }
 
 function New-Shortcut([string]$path, [string]$target, [string]$icon) {
@@ -65,11 +92,41 @@ function New-Shortcut([string]$path, [string]$target, [string]$icon) {
 # ---------------------------------------------------------------------------
 
 if ($Build) {
-    & (Join-Path $PSScriptRoot 'build.ps1')
+    & (Join-Path $PSScriptRoot 'build.ps1') -OutputDir $sourceDir
 }
 
 if (-not (Test-Path (Join-Path $sourceDir $exeName))) {
     throw "No build found at $sourceDir. Run scripts\windows\build.ps1 first, or pass -Build."
+}
+
+# Program files signed by this computer's certificate must still match their
+# signatures; anything else must carry its maker's valid signature.
+Write-Step 'Checking the build''s signatures'
+$ownThumbprints = @(Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
+        Where-Object { $_.Subject -eq 'CN=Portalogia Local Code Signing' } |
+        ForEach-Object { $_.Thumbprint })
+$programs = Get-ChildItem $sourceDir -Recurse -File -Include '*.exe', '*.dll', '*.node' |
+    Where-Object { Test-WindowsProgram $_.FullName }
+$problems = foreach ($program in $programs) {
+    $signature = Get-AuthenticodeSignature $program.FullName
+    $relative = $program.FullName.Substring($sourceDir.Length + 1)
+    if ($signature.Status -eq 'Valid') {
+        continue
+    }
+    if ($signature.Status -eq 'NotSigned') {
+        if (-not $AllowUnsigned) {
+            "$relative is not signed"
+        }
+        continue
+    }
+    # UnknownError is an untrusted chain: fine only for this computer's own certificate.
+    $ours = $signature.SignerCertificate -and ($ownThumbprints -contains $signature.SignerCertificate.Thumbprint)
+    if (-not ($signature.Status -eq 'UnknownError' -and $ours)) {
+        "$relative - $($signature.Status): $($signature.StatusMessage)"
+    }
+}
+if ($problems) {
+    throw "The build at $sourceDir failed its signature check. Rebuild it with build.ps1.`n  $($problems -join "`n  ")"
 }
 
 $InstallDir = [IO.Path]::GetFullPath($InstallDir)
@@ -113,7 +170,7 @@ if ($DesktopShortcut) {
 }
 
 Write-Step 'Registering with Installed apps'
-$version = (Get-Content (Join-Path $InstallDir 'resources\app\package.json') -Raw | ConvertFrom-Json).version
+$version = (Get-Content (Join-Path $InstallDir 'build-info.json') -Raw | ConvertFrom-Json).version
 $sizeKb = [int]((Get-ChildItem $InstallDir -Recurse -File | Measure-Object Length -Sum).Sum / 1KB)
 $uninstallCommand = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'uninstall.ps1')`""
 

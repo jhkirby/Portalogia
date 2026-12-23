@@ -1,0 +1,383 @@
+/* Project: Portalogia
+   Owner: Joshua H. Kirby
+   Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
+   Last Modified: 2026-12-21 */
+
+/* The Settings popup's shared controls (`SettingsControls`): one look for every category's rows. */
+
+/* ── A section and its rows ─────────────────────────────────────────── */
+
+/* The one rule in a section: under the whole of it, after its last row, not between its rows. */
+.setting-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-spacing-xs);
+  padding-bottom: var(--size-spacing-sm);
+  border-bottom: 1px solid var(--color-panel-border);
+}
+
+.setting-section + .setting-section {
+  margin-top: var(--size-spacing-lg);
+}
+
+.setting-section__title {
+  margin: 0 0 var(--size-spacing-xs);
+  /* Half again the small text, so each section reads as its own block. */
+  font-size: calc(1.5 * var(--size-font-sm));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-address-placeholder);
+}
+
+.setting-section__rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-spacing-lg);
+  min-height: 48px;
+  padding: var(--size-spacing-sm) 0;
+}
+
+/* A search result's row, flashed once it's scrolled to. */
+.setting-row--flash {
+  animation: setting-row-flash 1.2s ease-out;
+}
+
+@keyframes setting-row-flash {
+  0% {
+    background: rgba(var(--color-accent-rgb), 0.25);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+.setting-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.setting-row__label {
+  font-size: var(--size-font-md);
+  color: var(--color-tab-text-active);
+}
+
+.setting-row__description {
+  font-size: var(--size-font-sm);
+  line-height: 1.4;
+  color: var(--color-address-placeholder);
+}
+
+.setting-row__control {
+  display: flex;
+  align-items: center;
+  gap: var(--size-spacing-sm);
+  flex: none;
+}
+
+.setting-row__reset {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--size-radius-sm);
+  color: var(--color-tab-text);
+  cursor: pointer;
+}
+
+.setting-row__reset:hover {
+  background: var(--color-button-hover-bg);
+}
+
+/* ── Switch ─────────────────────────────────────────────────────────── */
+
+/* The app's own switch, drawn like its other controls rather than the system's: an outlined pill in the field colour
+   with a muted knob while off; tinted in the accent with an accent knob while on. On hover the pill gets the address
+   bar's glow and the knob glows like a hovered icon (hover-glow.css); reached with the keyboard, the focus glow. */
+.settings-switch {
+  /* Declared here as well as the root, so the knob glows in this switch's own colour (the accent while on). */
+  --hover-glow-icon-filter: drop-shadow(0 0 3px var(--color-hover-glow)) drop-shadow(0 0 3px var(--color-hover-glow));
+
+  position: relative;
+  width: 40px;
+  height: 22px;
+  padding: 0;
+  flex: none;
+  box-sizing: border-box;
+
+  background: var(--color-address-bg);
+  border: 1px solid var(--color-chrome-border);
+  border-radius: var(--size-radius-pill);
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 180ms ease-out;
+}
+
+.settings-switch--on {
+  --color-hover-glow: var(--color-accent-text);
+
+  background: var(--color-selection-bg);
+  border-color: var(--color-accent-text);
+}
+
+.settings-switch:hover:not(:disabled) {
+  border-color: var(--color-address-border-hover);
+  box-shadow: var(--shadow-hover-glow);
+}
+
+/* On, the pill glows in the accent: the focus glow's colour, its own cue. */
+.settings-switch--on:hover:not(:disabled) {
+  border-color: var(--color-accent-text);
+  box-shadow: var(--shadow-focus-glow);
+}
+
+.settings-switch:focus-visible {
+  outline: none;
+  border-color: var(--color-address-border-focus);
+  box-shadow: var(--shadow-focus-glow);
+}
+
+.settings-switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.settings-switch__knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+
+  background: var(--color-tab-text);
+  border-radius: 50%;
+  transition:
+    transform 150ms ease,
+    background-color 150ms ease,
+    filter 160ms ease-out;
+}
+
+.settings-switch--on .settings-switch__knob {
+  background: var(--color-accent-text);
+  transform: translateX(18px);
+}
+
+.settings-switch:hover:not(:disabled) .settings-switch__knob {
+  filter: var(--hover-glow-icon-filter);
+}
+
+/* ── Segmented choice ───────────────────────────────────────────────── */
+
+/* Drawn like the Secrets and Bookmarks tabs' View / Edit switch (bookmarks-toolbar.css): one outlined pill of equal
+   sides parted by a rule, the chosen side tinted in the accent, and every side's text glowing on hover. */
+.settings-segmented {
+  display: inline-grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  height: 28px;
+
+  border: 1px solid var(--color-chrome-border);
+  border-radius: var(--size-radius-sm);
+}
+
+.settings-segmented__option {
+  padding: 0 var(--size-spacing-md);
+
+  background: transparent;
+  border: none;
+
+  font: inherit;
+  font-size: var(--size-font-sm);
+  color: var(--color-tab-text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.settings-segmented__option:first-child {
+  border-radius: 5px 0 0 5px;
+}
+
+.settings-segmented__option:last-child {
+  border-radius: 0 5px 5px 0;
+}
+
+.settings-segmented__option + .settings-segmented__option {
+  border-left: 1px solid var(--color-chrome-border);
+}
+
+.settings-segmented__option--on {
+  /* Its glow is the accent, like its text (hover-glow.css reads this where it's declared). */
+  --color-hover-glow: var(--color-accent-text);
+
+  background: var(--color-selection-bg);
+  color: var(--color-accent-text);
+}
+
+/* The chosen side keeps its accent text while it glows. */
+.settings-segmented__option--on.hover-glow:hover:not(:disabled) {
+  color: var(--color-accent-text);
+}
+
+/* ── Text box, slider ───────────────────────────────────────────────── */
+
+/* (Drop-downs are drawn as the History toolbar's, history-toolbar.css.) */
+.settings-text__input,
+.settings-slider__number {
+  height: 30px;
+  padding: 0 var(--size-spacing-sm);
+  background: var(--color-address-bg);
+  border: 1px solid var(--color-address-border);
+  border-radius: var(--size-radius-sm);
+  font-size: var(--size-font-sm);
+  color: var(--color-address-text);
+}
+
+.settings-text__input:hover,
+.settings-slider__number:hover {
+  border-color: var(--color-address-border-hover);
+}
+
+.settings-text__input:focus,
+.settings-slider__number:focus {
+  outline: none;
+  border-color: var(--color-address-border-focus);
+}
+
+.settings-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.settings-text__input {
+  width: 260px;
+}
+
+.settings-text__input--error {
+  border-color: var(--color-danger-text);
+}
+
+.settings-text__error {
+  font-size: var(--size-font-sm);
+  color: var(--color-danger-text);
+}
+
+.settings-slider {
+  display: flex;
+  align-items: center;
+  gap: var(--size-spacing-sm);
+}
+
+/* The note width bar's look (note-width.css `.note-width__slider`), longer: a setting has the room. */
+.note-width__slider.settings-slider__range {
+  width: 140px;
+}
+
+.settings-slider__number {
+  width: 56px;
+  text-align: right;
+}
+
+.settings-slider__unit {
+  font-size: var(--size-font-sm);
+  color: var(--color-address-placeholder);
+}
+
+/* ── Buttons ────────────────────────────────────────────────────────── */
+
+.settings-button {
+  height: 30px;
+  padding: 0 var(--size-spacing-md);
+  background: var(--color-address-bg);
+  border: 1px solid var(--color-address-border);
+  border-radius: var(--size-radius-sm);
+  font-size: var(--size-font-sm);
+  color: var(--color-tab-text-active);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.settings-button:hover:not(:disabled) {
+  background: var(--color-button-hover-bg);
+}
+
+.settings-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.settings-button--danger {
+  border-color: var(--color-danger-text);
+  color: var(--color-danger-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-switch,
+  .settings-switch__knob {
+    transition: none;
+  }
+
+  .setting-row--flash {
+    animation: none;
+  }
+}
+
+/* ── Type the word to confirm ──────────────────────────────────────── */
+
+/* Something that can't be undone (`ConfirmWordField`): the DELETE popups' box (bookmark-popup.css's
+   `.clear-history__confirm`), sized for a row. */
+.confirm-word-field {
+  flex: none;
+  width: 140px;
+  height: 30px;
+  box-sizing: border-box;
+}
+
+.confirm-word-field:focus {
+  outline: none;
+  border-color: var(--color-address-border-focus);
+}
+
+/* ── A row with more under it ───────────────────────────────────────── */
+
+/* Change password: the usual row, and the password box opening under it. */
+.setting-row--stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--size-spacing-sm);
+}
+
+.setting-row__line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-spacing-lg);
+}
+
+.setting-row__password {
+  display: flex;
+  justify-content: flex-start;
+  padding-bottom: var(--size-spacing-xs);
+}
+
+/* Two controls for one setting, one above the other (General → Home page: the choice, then the address). */
+.settings-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--size-spacing-xs);
+}

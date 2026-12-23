@@ -1,18 +1,19 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-21
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import { MAX_TABS_PER_WORKSPACE } from '@shared/constants';
 import type { Theme } from '../../hooks/useTheme';
 import { formatShortcut } from '../../lib/shortcuts';
-import { ColorPicker } from '../ColorPicker';
 import {
   DuplicateTabIcon,
   FindIcon,
+  LockIcon,
   MoveToWorkspaceIcon,
   SearchIcon,
+  SettingsIcon,
   GoogleIcon,
   SplitScreenIcon,
   SwapSidesIcon,
@@ -54,12 +55,16 @@ interface PageActionsProps {
   readonly onToggleFind: () => void;
   readonly onToggleFocusMode: () => void;
   readonly onToggleTheme: () => void;
+  /** Whether the settings popup is open (the wheel's pressed state). */
+  readonly settingsOpen: boolean;
+  /** Opens the settings popup, or closes it if it's open. */
+  readonly onOpenSettings: () => void;
 }
 
 /**
  * The toolbar's right-hand button strip, in three groups split by dividers —
  * nearest the address bar first: page and window tools (tab search, find, the
- * ad blocker, new window, Focus Mode); zoom; appearance (accent color, theme). The page-editing tools (Pan, Select, the laser pointer, pen and the
+ * ad blocker, new window, Focus Mode); zoom; appearance (accent color, theme), then the settings wheel. The page-editing tools (Pan, Select, the laser pointer, pen and the
  * rest) are in the Tools sidebar on the right (`ToolsBar`), and the other kinds
  * of tab (PDF, note, terminal, bookmarks, secrets, history) open from the tab
  * row's "+" menu (`NewTabMenu`).
@@ -84,6 +89,8 @@ export function PageActions({
   onToggleFind,
   onToggleFocusMode,
   onToggleTheme,
+  settingsOpen,
+  onOpenSettings,
 }: PageActionsProps) {
   const stripRef = useRef<HTMLDivElement>(null);
 
@@ -231,7 +238,6 @@ export function PageActions({
           <span className="page-actions__divider" role="separator" aria-hidden="true" />
         </>
       )}
-      <ColorPicker />
       <button
         type="button"
         className="page-actions__button hover-glow icon-hop chrome-tooltip"
@@ -241,6 +247,31 @@ export function PageActions({
         data-tooltip={`${theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} (${formatShortcut('D')})`}
       >
         <span className="icon-hop__glyph">{theme === 'dark' ? '☾︎' : '☀︎'}</span>
+      </button>
+      {/* Lock: every window is covered by the password screen until the password is given (main's `lockApp`). */}
+      <button
+        type="button"
+        className="page-actions__button hover-glow icon-hop chrome-tooltip"
+        data-hop="shake"
+        onClick={() => window.portalogia.lockApp()}
+        aria-label="Lock"
+        data-tooltip={`Lock (${formatShortcut('Alt+L')})`}
+      >
+        <LockIcon />
+      </button>
+      {/* Settings, in a popup over the page. */}
+      <button
+        type="button"
+        className="page-actions__button hover-glow icon-hop chrome-tooltip"
+        data-hop="spin"
+        onClick={onOpenSettings}
+        // Stays live while the Settings popup disables the rest of the window (settings-popup.css): it closes it.
+        data-settings-toggle=""
+        aria-pressed={settingsOpen}
+        aria-label="Settings"
+        data-tooltip="Settings"
+      >
+        <SettingsIcon />
       </button>
     </div>
   );

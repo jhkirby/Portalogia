@@ -1,11 +1,12 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-01
+// Last Modified: 2026-12-17
 
 import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { WebContents } from 'electron';
+import { markFromInternet } from '../platform/markOfTheWeb';
 
 /** Largest single stylesheet/script we'll save — a page can point at arbitrarily large files, and this runs unattended once the folder is picked. */
 const MAX_RESOURCE_BYTES = 25 * 1024 * 1024;
@@ -27,6 +28,28 @@ const COLLECT_RESOURCES_SCRIPT = `(() => {
 })()`;
 
 /**
+ * Keeps only well-formed entries from the page's list: a known kind and an absolute http(s) URL.
+ * @param value What the in-page script returned.
+ * @returns The resources to save.
+ */
+function toResources(value: unknown): PageResource[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const resources: PageResource[] = [];
+  for (const entry of value as unknown[]) {
+    if (typeof entry !== 'object' || entry === null) {
+      continue;
+    }
+    const { kind, url } = entry as { kind?: unknown; url?: unknown };
+    if ((kind === 'css' || kind === 'js') && typeof url === 'string' && /^https?:/i.test(url)) {
+      resources.push({ kind, url });
+    }
+  }
+  return resources;
+}
+
+/**
  * Saves a page's own web documents — its HTML plus the external CSS and JS
  * it references — into a folder, with the HTML's references rewritten to
  * the saved copies so `index.html` opens standalone.
@@ -43,7 +66,9 @@ export class PageDocumentExporter {
    * @returns Counts of what was saved and what couldn't be fetched.
    */
   public async export(contents: WebContents, directory: string): Promise<{ saved: number; failed: number }> {
-    const found = (await contents.executeJavaScript(COLLECT_RESOURCES_SCRIPT)) as PageResource[];
+    // The script runs in the page's own world, where the page can change what it returns (by replacing
+    // `Array.prototype.push`, say): every entry is checked here, and only a known kind names a folder.
+    const found = toResources(await contents.executeJavaScript(COLLECT_RESOURCES_SCRIPT));
     const unique = [...new Map(found.map((resource) => [resource.url, resource])).values()];
 
     await mkdir(join(directory, 'css'), { recursive: true });
@@ -66,12 +91,14 @@ export class PageDocumentExporter {
       }
       const relativePath = `${resource.kind}/${this.uniqueName(resource, usedNames)}`;
       await writeFile(join(directory, relativePath), body);
+      await markFromInternet(join(directory, relativePath), resource.url);
       rewrites[resource.url] = relativePath;
       saved += 1;
     }
 
     const html = (await contents.executeJavaScript(this.buildSerializeScript(rewrites))) as string;
     await writeFile(join(directory, 'index.html'), html, 'utf8');
+    await markFromInternet(join(directory, 'index.html'), contents.getURL());
     return { saved: saved + 1, failed };
   }
 
@@ -85,11 +112,26 @@ export class PageDocumentExporter {
     }
     try {
       const response = await contents.session.fetch(url);
-      if (!response.ok) {
+      if (!response.ok || !response.body) {
         return null;
       }
-      const bytes = Buffer.from(await response.arrayBuffer());
-      return bytes.length <= MAX_RESOURCE_BYTES ? bytes : null;
+      // Read in pieces and stop at the limit, rather than taking the whole file into memory first.
+      const chunks: Buffer[] = [];
+      let total = 0;
+      const reader = response.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        total += value.byteLength;
+        if (total > MAX_RESOURCE_BYTES) {
+          await reader.cancel();
+          return null;
+        }
+        chunks.push(Buffer.from(value));
+      }
+      return Buffer.concat(chunks, total);
     } catch {
       return null;
     }

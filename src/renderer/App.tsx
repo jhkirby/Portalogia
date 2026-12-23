@@ -1,12 +1,13 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-21
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { HistoryClearRange, MarkdownFormatAction, PageStats } from '@shared/ipc-contract';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { HistoryClearRange, MarkdownFormatAction, PageStats, SecretDeleteRequest } from '@shared/ipc-contract';
 import { HOME_URL, MAX_TABS_PER_WORKSPACE } from '@shared/constants';
 import type { TabState } from '@shared/tab-state';
+import { isLocalPageUrl } from '@shared/url';
 import { AddressBar } from './components/AddressBar';
 import { BookmarkPopup } from './components/BookmarkPopup';
 import { ClearHistoryPopup } from './components/ClearHistoryPopup';
@@ -61,16 +62,21 @@ import { WorkspaceBar } from './components/WorkspaceBar';
 import { ItemsStatusBar, WebStatusBar } from './components/WebStatusBar';
 import { WorkspaceImagesPopup } from './components/WorkspaceImagesPopup';
 import { MoveTabPopup, type MoveTabDestination } from './components/MoveTabPopup';
+import { SettingsPopup } from './components/SettingsPopup';
 import { hostOfUrl, useAdBlock } from './hooks/useAdBlock';
 import { useTabs } from './hooks/useTabs';
 import { useTheme } from './hooks/useTheme';
 import { usePointerGlow } from './hooks/usePointerGlow';
+import { isSettingsOpen } from './lib/settingsOpen';
 
 /** The popups that cover the page, each closed with an animation (see `PopupTransition`). */
-type PopupName = 'bookmark' | 'tabSearch' | 'focusSearch' | 'images' | 'workspaceEdit' | 'clearHistory' | 'deleteNote' | 'revert' | 'moveTab';
+type PopupName = 'bookmark' | 'tabSearch' | 'focusSearch' | 'images' | 'workspaceEdit' | 'clearHistory' | 'deleteNote' | 'revert' | 'deleteSecret' | 'moveTab' | 'settings';
 
 /** The longest a popup's closing motion may take before it closes anyway (it can't end while the window is hidden). */
 const POPUP_EXIT_FALLBACK_MS = 500;
+
+/** How long after the address bar is asked to take the caret one drawn anew still takes it: a new tab's, which replaces the one asked. */
+const ADDRESS_FOCUS_HANDOVER_MS = 300;
 
 /**
  * A file's name without its extension (`iot.md` → `iot`), the name a PDF or note bookmark starts with. A name that
@@ -168,6 +174,7 @@ export function App() {
     openMarkdownPath,
     openMarkdownBookmark,
     revertPage,
+    deleteSecret,
     createWorkspace,
     switchWorkspace,
     renameWorkspace,
@@ -293,6 +300,8 @@ export function App() {
   /** The move-tab popup while open: the tab being moved, and the still of it standing in behind the popup. */
   const [movePopup, setMovePopup] = useState<{ readonly tabId: string; readonly previewImage: string | null } | null>(null);
   const [imagesPopup, setImagesPopup] = useState<{ readonly tabId: string | null; readonly previewImage: string | null } | null>(null);
+  /** The settings popup while open, and the still of the tab standing in behind it (none with no tab open). */
+  const [settingsPopup, setSettingsPopup] = useState<{ readonly tabId: string | null; readonly previewImage: string | null } | null>(null);
   /** The workspace editor while open: which workspace, and the still of the tab standing in behind it. */
   const [workspaceEdit, setWorkspaceEdit] = useState<{ readonly workspaceId: string; readonly tabId: string | null; readonly previewImage: string | null } | null>(null);
   const { theme, toggleTheme } = useTheme();
@@ -599,6 +608,13 @@ export function App() {
     });
   };
 
+  /** When the address bar was last asked to take the caret, for one drawn just after (`wasAddressFocusJustAsked`). */
+  const addressFocusAskedAtRef = useRef(Number.NEGATIVE_INFINITY);
+  const wasAddressFocusJustAsked = useCallback(
+    () => performance.now() - addressFocusAskedAtRef.current < ADDRESS_FOCUS_HANDOVER_MS,
+    [],
+  );
+
   /**
    * The address bar for a tab: the toolbar's, or the one centered over the page in Focus Mode (`FocusSearch`).
    * @param tab The tab (a web page's; any other, or none, gets an empty bar with nothing to bookmark or reload).
@@ -651,6 +667,7 @@ export function App() {
         searchesResetAt={searchQuota.resetsAt}
         onToggleAddressMode={() => pageTab && toggleAddressMode(pageTab.id)}
         takesFocusShortcut={options.takesFocusShortcut ?? true}
+        wasFocusJustAsked={wasAddressFocusJustAsked}
         autoFocus={options.autoFocus ?? false}
         {...(options.onEscape ? { onEscape: options.onEscape } : {})}
       />
@@ -734,12 +751,30 @@ export function App() {
     afterAdBlock?: ReactNode,
   ): ReactNode => {
     const pageTab = tab?.kind === 'browser' ? tab : null;
-    const site = hostOfUrl(pageTab?.url);
+    // A page opened from the computer has no site: its address is a random id, so no QR code, autofill or ad blocker.
+    const localPage = pageTab !== null && isLocalPageUrl(pageTab.url) ? pageTab : null;
+    const site = localPage ? null : hostOfUrl(pageTab?.url);
     const siteAllowed = site !== null && adBlock.allowedSites.includes(site);
     const tablePage = tab?.kind === 'history' || tab?.kind === 'bookmarks' || tab?.kind === 'secrets';
     return (
       <TabActions
-        onSaveQrCode={pageTab && pageTab.url !== HOME_URL ? () => window.portalogia.saveQrCode(pageTab.id) : null}
+        onSaveQrCode={pageTab && !localPage && pageTab.url !== HOME_URL ? () => window.portalogia.saveQrCode(pageTab.id) : null}
+        localNetwork={
+          localPage
+            ? {
+                allowed: localPage.localNetwork,
+                onToggle: () => void window.portalogia.setLocalNetwork(localPage.id, !localPage.localNetwork),
+              }
+            : null
+        }
+        autofill={
+          pageTab && site !== null && pageTab.url !== HOME_URL
+            ? {
+                on: pageTab.autofill,
+                onToggle: () => void window.portalogia.setAutofill(pageTab.id, !pageTab.autofill),
+              }
+            : null
+        }
         showAdBlock={site !== null && pageTab?.url !== HOME_URL}
         adBlockActive={adBlock.enabled && !siteAllowed}
         adBlockGloballyOff={!adBlock.enabled}
@@ -1002,6 +1037,44 @@ export function App() {
   openRevertRef.current = openRevert;
   useEffect(() => window.portalogia.onRevertRequested(() => openRevertRef.current()), []);
 
+  // A Secrets tab's ×: confirmed the same way as Revert, by typing "delete", over its tab. Main asks
+  // (`onSecretDeleteRequested`), since the × is in the Secrets tab's own page, not the chrome.
+  const [deleteSecretPopup, setDeleteSecretPopup] = useState<{
+    readonly tabId: string;
+    readonly secretId: string;
+    readonly name: string;
+    readonly previewImage: string | null;
+  } | null>(null);
+
+  const openDeleteSecret = (request: SecretDeleteRequest): void => {
+    if (deleteSecretPopup) {
+      return;
+    }
+    setDeleteSecretPopup({ ...request, previewImage: null });
+    void beginTabPreview(request.tabId).then((previewImage) => {
+      setDeleteSecretPopup((current) => (current ? { ...current, previewImage } : current));
+    });
+  };
+
+  const closeDeleteSecret = (confirmed: boolean): void => {
+    if (!deleteSecretPopup) {
+      return;
+    }
+    const { tabId, secretId } = deleteSecretPopup;
+    closePopupAnimated('deleteSecret', () => {
+      endTabPreview(tabId);
+      setDeleteSecretPopup(null);
+      // Deleted once the table is back in view, so the row can be seen going.
+      if (confirmed) {
+        deleteSecret(tabId, secretId);
+      }
+    });
+  };
+
+  const openDeleteSecretRef = useRef(openDeleteSecret);
+  openDeleteSecretRef.current = openDeleteSecret;
+  useEffect(() => window.portalogia.onSecretDeleteRequested((request) => openDeleteSecretRef.current(request)), []);
+
   const closeDeleteNote = (confirmed: boolean): void => {
     if (!deleteNotePopup) {
       return;
@@ -1056,7 +1129,9 @@ export function App() {
   useEffect(
     () =>
       window.portalogia.onFocusAddressBar(() => {
-        if (focusModeRef.current) {
+        addressFocusAskedAtRef.current = performance.now();
+        // Settings is open: Ctrl+/ goes to its search box, not the centred address bar.
+        if (focusModeRef.current && !isSettingsOpen()) {
           openFocusSearchRef.current();
         }
       }),
@@ -1114,6 +1189,35 @@ export function App() {
     setImagesPopup({ tabId, previewImage: null });
     void beginTabPreview(tabId).then((previewImage) => {
       setImagesPopup((current) => (current ? { tabId, previewImage } : current));
+    });
+  };
+
+  // Opens like the workspace images: the active tab's view comes off the window and a blurred still of it stands in.
+  // Pressed again while open, it closes.
+  const openSettings = (): void => {
+    if (settingsPopup) {
+      closeSettings();
+      return;
+    }
+    const tabId = activeTabId;
+    setSettingsPopup({ tabId, previewImage: null });
+    if (tabId) {
+      void beginTabPreview(tabId).then((previewImage) => {
+        setSettingsPopup((current) => (current ? { tabId, previewImage } : current));
+      });
+    }
+  };
+
+  const closeSettings = (): void => {
+    if (!settingsPopup) {
+      return;
+    }
+    const { tabId } = settingsPopup;
+    closePopupAnimated('settings', () => {
+      if (tabId) {
+        endTabPreview(tabId);
+      }
+      setSettingsPopup(null);
     });
   };
 
@@ -1225,7 +1329,7 @@ export function App() {
   useEffect(() => window.portalogia.onOpenTabSearch(openTabSearch));
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-settings-open={settingsPopup ? '' : undefined}>
       <div className={`app${focusMode ? ' app--focus-mode' : ''}`}>
         {/* Both bars stay mounted and slide away together as one unit in
             Focus Mode (see `.app__bar` in app.css) rather than unmounting,
@@ -1298,6 +1402,8 @@ export function App() {
               onToggleFind={() => setFind(!findOpen)}
               onToggleFocusMode={() => setFocusMode(!focusMode)}
               onToggleTheme={toggleTheme}
+              settingsOpen={settingsPopup !== null}
+              onOpenSettings={openSettings}
             />
           </div>
         </div>
@@ -1445,6 +1551,17 @@ export function App() {
               />
             </PopupTransition>
           )}
+          {settingsPopup && (
+            <PopupTransition closing={closingPopups.has('settings')} onExited={() => finishPopupClose('settings')}>
+              <SettingsPopup
+                previewImage={settingsPopup.previewImage}
+                onClose={closeSettings}
+                searchEngine={searchEngine}
+                setSearchEngine={(engine) => void setSearchEngine(engine)}
+                searchQuota={searchQuota}
+              />
+            </PopupTransition>
+          )}
           {imagesPopup && (
             <PopupTransition closing={closingPopups.has('images')} onExited={() => finishPopupClose('images')}>
               <WorkspaceImagesPopup
@@ -1494,6 +1611,22 @@ export function App() {
                 previewImage={revertPopup.previewImage}
                 onConfirm={() => closeRevert(true)}
                 onClose={() => closeRevert(false)}
+              />
+            </PopupTransition>
+          )}
+          {deleteSecretPopup && (
+            <PopupTransition
+              closing={closingPopups.has('deleteSecret')}
+              onExited={() => finishPopupClose('deleteSecret')}
+            >
+              <ConfirmWordPopup
+                title="Are you sure you want to delete this secret?"
+                detail={`“${deleteSecretPopup.name}” is removed from your secrets for good.`}
+                word="DELETE"
+                dialogLabel="Delete secret"
+                previewImage={deleteSecretPopup.previewImage}
+                onConfirm={() => closeDeleteSecret(true)}
+                onClose={() => closeDeleteSecret(false)}
               />
             </PopupTransition>
           )}

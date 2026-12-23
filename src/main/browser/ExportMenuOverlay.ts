@@ -1,10 +1,10 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-18
 
 import { join } from 'node:path';
-import { app, BrowserWindow, WebContentsView } from 'electron';
+import { BrowserWindow, WebContentsView } from 'electron';
 import {
   EXPORT_MENU_HEIGHT_PX,
   EXPORT_MENU_MARKDOWN_HEIGHT_PX,
@@ -17,6 +17,7 @@ import {
 } from '@shared/constants';
 import { IpcChannel, type ExportMenuSyncPayload, type MenuOverlayAction } from '@shared/ipc-contract';
 import { exportMenuSelectRequestSchema } from '@shared/ipc-schemas';
+import { loadAppPage } from '../protocol/appPages';
 
 /** How long after the menu opens a loss of the keyboard is the opening click's own, not a click elsewhere. */
 const FOCUS_SETTLE_MS = 250;
@@ -96,12 +97,7 @@ this.view.webContents.ipc.on(IpcChannel.ExportMenuCloseRequested, () => onCloseR
       });
     }
 
-    const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
-    if (!app.isPackaged && devServerUrl) {
-      void this.view.webContents.loadURL(`${devServerUrl}/export-menu.html`);
-    } else {
-      void this.view.webContents.loadFile(join(__dirname, '../renderer/export-menu.html'));
-    }
+    void loadAppPage(this.view.webContents, 'export-menu.html');
   }
 
   /**

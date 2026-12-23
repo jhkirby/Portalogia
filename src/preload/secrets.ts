@@ -1,10 +1,11 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-27
+// Last Modified: 2026-12-21
 
 import { contextBridge, ipcRenderer } from 'electron';
 import type { PortalogiaSecretsApi, SecretState, SecretUpdateResult } from '@shared/ipc-contract';
+import type { PasswordResult } from '@shared/passwordRules';
 
 // Channel names inlined as literals — see `terminal.ts` for why a sandboxed
 // preload can't share the `IpcChannel` runtime object. `SecretsController`
@@ -15,8 +16,12 @@ const SecretsPageMode = 'secrets-page:mode';
 const SecretsPageUpdate = 'secrets-page:update';
 const SecretsPageDelete = 'secrets-page:delete';
 const SecretsPageCopy = 'secrets-page:copy';
+const SecretsPageSetFill = 'secrets-page:set-fill';
 const SecretsPageAddRow = 'secrets-page:add-row';
 const SecretsPageAdd = 'secrets-page:add';
+const SecretsPageLockState = 'secrets-page:lock-state';
+const SecretsPageUnlock = 'secrets-page:unlock';
+const SecretsPageActivity = 'secrets-page:activity';
 
 // The page has no zoom: stopping Ctrl+wheel here keeps Chromium's own pinch/ctrl-wheel zoom from acting on it.
 window.addEventListener(
@@ -74,6 +79,14 @@ const api: PortalogiaSecretsApi = {
   },
   copy: (id) => {
     ipcRenderer.send(SecretsPageCopy, { id });
+  },
+  setFill: (id, fill) => {
+    ipcRenderer.send(SecretsPageSetFill, { id, fill });
+  },
+  onLockState: latestFrom<boolean>(SecretsPageLockState),
+  unlock: (password) => ipcRenderer.invoke(SecretsPageUnlock, { password }) as Promise<PasswordResult>,
+  noteActivity: () => {
+    ipcRenderer.send(SecretsPageActivity);
   },
 };
 

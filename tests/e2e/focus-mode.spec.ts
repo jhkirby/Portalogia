@@ -1,25 +1,23 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-17
 
 import { test, expect, openInActiveTab, pressInChrome } from './fixtures';
 
 test.describe('focus mode', () => {
-  test('toggling focus mode hides the workspace/tab row and back', async ({ window }) => {
+  test('toggling focus mode hides the workspace/tab row and back', async ({ electronApp, window }) => {
     const tabRow = window.getByRole('tablist', { name: 'Open tabs' });
-    await expect(tabRow).toBeVisible();
+    await expect(tabRow).toBeInViewport();
 
-    const enter = window.getByRole('button', { name: 'Enter Focus Mode' });
-    await enter.click();
+    await window.getByRole('button', { name: 'Enter Focus Mode' }).click();
 
-    // App.tsx doesn't render `.tab-row` at all while focusMode is on.
-    await expect(tabRow).toBeHidden();
-    const exit = window.getByRole('button', { name: 'Exit Focus Mode' });
-    await expect(exit).toHaveAttribute('aria-pressed', 'true');
+    // The bars stay mounted and slide up out of the window (`.app__bar` in app.css), so they're gone from view, not hidden.
+    await expect(tabRow).not.toBeInViewport();
 
-    await exit.click();
-    await expect(tabRow).toBeVisible();
+    // The Exit button went with them: the keys are the way out.
+    await pressInChrome(electronApp, 'Control+Shift+f');
+    await expect(tabRow).toBeInViewport();
   });
 
   test('Ctrl+/ in Focus Mode brings the address bar up in the middle, over the blurred page; Escape or a go closes it', async ({

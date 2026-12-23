@@ -1,19 +1,33 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-18
 
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { ipcMain, type IpcMainInvokeEvent, type Session } from 'electron';
 import { ElectronBlocker, Request } from '@ghostery/adblocker-electron';
 import type { AdBlockState } from '@shared/ipc-contract';
 import type { AdBlockStore } from './AdBlockStore';
+import { buildRefreshedEngine, usePinnedResources } from './filterLists';
 import { stripTrackingParams } from './trackingParams';
 
-/** A downloaded filter engine older than this is thrown away and fetched again. */
+/** A refreshed engine older than this isn't used; the shipped one is, while the lists are fetched again. */
 const ENGINE_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
+
+/** Where the engine comes from and goes (SEC-012, `filterLists.ts`). */
+export interface AdBlockEnginePaths {
+  /**
+   * The folder holding the engine the app ships and the pinned script library (`engine.bin`, `resources.json`):
+   * inside app.asar when packaged, so covered by its integrity check.
+   */
+  readonly shippedDir: string;
+  /** Where the engine built from refreshed lists is cached between runs, in a folder of its own. */
+  readonly cache: string;
+  /** Where versions before SEC-012 cached a downloaded engine, scripts included: removed. */
+  readonly legacyCache?: string;
+}
 
 /** More than this many popups from one page within the window count as spam. */
 const POPUP_BURST_WINDOW_MS = 2000;
@@ -23,6 +37,9 @@ const POPUP_BURST_LIMIT = 2;
 const NOTIFY_THROTTLE_MS = 250;
 
 /** Takes over a response's headers (returning the replacement), or declines with `null`. */
+/** Says whether a request must be stopped before it's sent, whatever the blocker would say (`addRequestGuard`). */
+export type RequestGuard = (details: Electron.OnBeforeRequestListenerDetails) => boolean;
+
 export type HeadersInterceptor = (
   details: Electron.OnHeadersReceivedListenerDetails,
 ) => Electron.HeadersReceivedResponse | null;
@@ -114,19 +131,20 @@ export class AdBlocker {
   private blocker: ElectronBlocker | null = null;
   private session: Session | null = null;
   private readonly interceptors: HeadersInterceptor[] = [];
+  private readonly requestGuards: RequestGuard[] = [];
   private readonly blockedByContents = new Map<number, number>();
   private readonly popupTimes = new Map<number, number[]>();
   private notifyTimer: ReturnType<typeof setTimeout> | null = null;
 
   /**
    * @param store The user's settings.
-   * @param enginePath Where the compiled filter engine is cached between runs.
+   * @param paths Where the engine comes from and is cached.
    * @param tabIdOf Maps a `webContents` id to the tab showing it, so counts can be reported per tab.
    * @param onChange Called (throttled) when the state the chrome shows has changed.
    */
   public constructor(
     private readonly store: AdBlockStore,
-    private readonly enginePath: string,
+    private readonly paths: AdBlockEnginePaths,
     private readonly tabIdOf: (webContentsId: number) => string | undefined,
     private readonly onChange: () => void,
   ) {}
@@ -144,6 +162,21 @@ export class AdBlocker {
     } catch (error) {
       console.error('Ad blocker could not load its filter lists; continuing without network blocking', error);
     }
+  }
+
+  /**
+   * Adds a check that sees every request before the blocker does, and stops it if it says so — this class owns the
+   * session's one `onBeforeRequest`, so others ask through here (a page opened from the computer's network switch).
+   * @returns A function that removes it again.
+   */
+  public addRequestGuard(guard: RequestGuard): () => void {
+    this.requestGuards.push(guard);
+    return () => {
+      const index = this.requestGuards.indexOf(guard);
+      if (index >= 0) {
+        this.requestGuards.splice(index, 1);
+      }
+    };
   }
 
   /**
@@ -220,19 +253,81 @@ export class AdBlocker {
     return host === '' || !this.store.isSiteAllowed(host);
   }
 
+  /**
+   * Starts blocking with the best engine on hand, and refreshes the lists in the background when it's due. A fresh
+   * refreshed engine is used if there is one, its script library replaced with the pinned one; otherwise the shipped
+   * engine is, and the lists are fetched again.
+   */
   private async loadEngine(): Promise<void> {
-    await this.discardStaleEngine();
-    await mkdir(dirname(this.enginePath), { recursive: true });
-    const blocker = await ElectronBlocker.fromPrebuiltFull(fetch, {
-      path: this.enginePath,
-      read: async (path) => readFile(path),
-      write: async (path, buffer) => writeFile(path, buffer),
-    });
-    this.wrap(blocker);
-    this.blocker = blocker;
-    if (this.session) {
-      this.enableCosmeticFiltering(this.session, blocker);
-      this.installSessionHooks();
+    if (this.paths.legacyCache) {
+      await rm(this.paths.legacyCache, { force: true });
+    }
+    const pinnedResources = await readFile(join(this.paths.shippedDir, 'resources.json'), 'utf-8').catch(() => null);
+    if (pinnedResources === null) {
+      console.warn('Ad blocker: no pinned script library (run npm run adblock:fetch); filtering without scripts');
+    }
+    const cached = await this.readCachedEngine(pinnedResources);
+    const engine = cached ?? (await this.readShippedEngine());
+    if (engine) {
+      this.use(engine);
+    }
+    if (!cached) {
+      void this.refresh(pinnedResources);
+    }
+  }
+
+  /**
+   * The engine built from the last refresh, if it's recent enough, with the pinned script library put back in.
+   * @param pinnedResources The pinned library, or `null`.
+   * @returns The engine, or `null` if there's none, it's old, or it doesn't read.
+   */
+  private async readCachedEngine(pinnedResources: string | null): Promise<ElectronBlocker | null> {
+    try {
+      const { mtimeMs } = await stat(this.paths.cache);
+      if (Date.now() - mtimeMs > ENGINE_MAX_AGE_MS) {
+        return null;
+      }
+      const engine = ElectronBlocker.deserialize(await readFile(this.paths.cache));
+      usePinnedResources(engine, pinnedResources);
+      return engine;
+    } catch {
+      return null;
+    }
+  }
+
+  /** @returns The engine the app ships, or `null` if it's missing or from another version of the engine. */
+  private async readShippedEngine(): Promise<ElectronBlocker | null> {
+    try {
+      return ElectronBlocker.deserialize(await readFile(join(this.paths.shippedDir, 'engine.bin')));
+    } catch (error) {
+      console.warn('Ad blocker: the shipped engine could not be read; waiting for the lists', error);
+      return null;
+    }
+  }
+
+  /**
+   * Fetches the lists again, builds an engine from them and the pinned script library, caches it in a folder only
+   * this account can use, and switches to it. On any failure the engine in use stays.
+   * @param pinnedResources The pinned library, or `null`.
+   */
+  private async refresh(pinnedResources: string | null): Promise<void> {
+    try {
+      const engine = await buildRefreshedEngine((url, init) => fetch(url, init), pinnedResources);
+      await mkdir(dirname(this.paths.cache), { recursive: true, mode: 0o700 });
+      await writeFile(this.paths.cache, engine.serialize(), { mode: 0o600 });
+      this.use(engine);
+    } catch (error) {
+      console.warn('Ad blocker: refreshing the lists failed; keeping the engine in use', error);
+    }
+  }
+
+  /** Switches to an engine; the first one also turns on cosmetic filtering. */
+  private use(engine: ElectronBlocker): void {
+    this.wrap(engine);
+    const first = this.blocker === null;
+    this.blocker = engine;
+    if (first && this.session) {
+      this.enableCosmeticFiltering(this.session);
     }
   }
 
@@ -241,29 +336,19 @@ export class AdBlocker {
    * the IPC it asks main through. The blocker's own `enableBlockingInSession`
    * isn't used: it would claim `onHeadersReceived`, which this class owns.
    */
-  private enableCosmeticFiltering(session: Session, blocker: ElectronBlocker): void {
+  private enableCosmeticFiltering(session: Session): void {
     const preloadPath = createRequire(import.meta.url).resolve('@ghostery/adblocker-electron-preload');
     if (!session.getPreloadScripts().some((script) => script.filePath === preloadPath)) {
       session.registerPreloadScript({ type: 'frame', filePath: preloadPath });
     }
-    // Look the handlers up per call: `wrap` replaced them with ones that honor the switch and allowlist.
+    // Look the engine and its handlers up per call: a refresh swaps the engine, and `wrap` replaced the handlers with
+    // ones that honor the switch and allowlist.
     ipcMain.handle('@ghostery/adblocker/inject-cosmetic-filters', (event, url: string, msg) =>
-      blocker.onInjectCosmeticFilters(event, url, msg),
+      this.blocker?.onInjectCosmeticFilters(event, url, msg),
     );
     ipcMain.handle('@ghostery/adblocker/is-mutation-observer-enabled', (event) =>
-      blocker.onIsMutationObserverEnabled(event),
+      this.blocker?.onIsMutationObserverEnabled(event) ?? false,
     );
-  }
-
-  private async discardStaleEngine(): Promise<void> {
-    try {
-      const { mtimeMs } = await stat(this.enginePath);
-      if (Date.now() - mtimeMs > ENGINE_MAX_AGE_MS) {
-        await unlink(this.enginePath);
-      }
-    } catch {
-      // No cache yet - the first load downloads the lists.
-    }
   }
 
   /** Puts the on/off switch, the allowlist, and the counter in front of the engine's own handlers. */
@@ -333,12 +418,18 @@ export class AdBlocker {
         callback({});
       }
     });
-    if (this.blocker) {
-      const blocker = this.blocker;
-      session.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) =>
-        blocker.onBeforeRequest(details, callback),
-      );
-    }
+    // Claimed whether or not the lists have loaded: the guards apply from the first request.
+    session.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
+      if (this.requestGuards.some((guard) => guard(details))) {
+        callback({ cancel: true });
+        return;
+      }
+      if (this.blocker) {
+        this.blocker.onBeforeRequest(details, callback);
+      } else {
+        callback({});
+      }
+    });
     session.webRequest.onBeforeSendHeaders((details, callback) => {
       if (this.store.enabled && /^https?:/i.test(details.url)) {
         callback({ requestHeaders: { ...details.requestHeaders, DNT: '1', 'Sec-GPC': '1' } });

@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-12
+// Last Modified: 2026-12-18
 
 /**
  * Height, in CSS pixels, of the browser chrome (titlebar row + toolbar) at
@@ -114,6 +114,22 @@ export const SPLIT_ANIMATION_MS = 320;
 
 /** Internal scheme serving Portalogia's own pages (currently just the home page). */
 export const PORTALOGIA_SCHEME = 'portalogia';
+
+/**
+ * The scheme a web page opened from the computer is served under (SEC-003): `portalogia-local://<random id>/page.html`.
+ * Each opened page gets an origin of its own that reaches only its own folder, never the rest of the computer, as a
+ * `file:` page's would.
+ */
+export const LOCAL_PAGE_SCHEME = 'portalogia-local';
+
+/**
+ * Scheme of the app's own pages (`portalogia-app://app/index.html`, …) in a built app: one fixed origin for the window,
+ * the tab pages and the overlays, reaching the built pages and nothing else (`main/protocol/appPages.ts`).
+ */
+export const APP_PAGE_SCHEME = 'portalogia-app';
+
+/** The one host of `APP_PAGE_SCHEME`, so every app page shares an origin. */
+export const APP_PAGE_HOST = 'app';
 
 /**
  * The browser's home page and every new tab's starting page — a local page

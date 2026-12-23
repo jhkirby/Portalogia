@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-21
+// Last Modified: 2026-12-17
 
 import { test, expect } from '@playwright/test';
 import type { Node } from 'prosemirror-model';
@@ -142,6 +142,22 @@ test.describe('edits', () => {
       expect(back.child(0).textContent, `${text} → ${written}`).toBe(text);
       expect(back.child(0).firstChild?.marks.length ?? 0, `${text} → ${written}`).toBe(0);
     }
+  });
+
+  test('backslashes in a table cell and a link title survive a rewrite', () => {
+    const cells = ['a\\|b', 'c\\', '\\\\|d'];
+    const row = (texts: string[]) =>
+      schema.node('table_row', null, texts.map((text) => schema.node('table_cell', null, schema.text(text))));
+    const table = schema.nodes.table!.create({ md: null }, [row(['x', 'y', 'z']), row(cells)]);
+    const back = markdownToDoc(docToMarkdown(schema.node('doc', null, [table])));
+    expect(back.child(0).child(1).textContent).toBe(cells.join(''));
+    expect(back.child(0).child(1).childCount).toBe(3);
+
+    const title = 'say \\"hi\\"';
+    const link = schema.marks.link!.create({ href: 'https://example.com', title });
+    const doc = schema.node('doc', null, [schema.node('paragraph', null, schema.text('site', [link]))]);
+    const linkBack = markdownToDoc(docToMarkdown(doc)).child(0).firstChild!.marks.find((mark) => mark.type.name === 'link');
+    expect(linkBack?.attrs['title']).toBe(title);
   });
 
   test('ordinary prose is written without needless escapes', () => {
