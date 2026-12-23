@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-24
+// Last Modified: 2026-12-23
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -82,14 +82,48 @@ test.describe('vault: finding notes', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test('outside a marked vault, a note is still found one folder up', async () => {
+  test('outside a marked vault, a note reaches only its own folder and the folders inside it', async () => {
+    // The note is guide/g.md. Its own: guide/near.md, guide/deep/d.md and d.png. Not its own: top.md and top.png
+    // in the folder above (SEC-018: a note in Downloads must not reach the whole home folder), and other/sib.md and
+    // sib.png in a folder beside it.
     const dir = mkdtempSync(join(tmpdir(), 'ns-loose-'));
-    mkdirSync(join(dir, 'guide'));
+    const guide = join(dir, 'guide');
+    const picture = Buffer.from('iVBORw0KGgo=', 'base64');
+    mkdirSync(join(guide, 'deep'), { recursive: true });
+    mkdirSync(join(dir, 'other'));
     writeFileSync(join(dir, 'top.md'), '# Top');
-    writeFileSync(join(dir, 'guide', 'g.md'), '# G');
+    writeFileSync(join(dir, 'top.png'), picture);
+    writeFileSync(join(dir, 'other', 'sib.md'), '# Sib');
+    writeFileSync(join(dir, 'other', 'sib.png'), picture);
+    writeFileSync(join(guide, 'g.md'), '# G');
+    writeFileSync(join(guide, 'near.md'), '# Near');
+    writeFileSync(join(guide, 'deep', 'd.md'), '# D');
+    writeFileSync(join(guide, 'deep', 'd.png'), picture);
+    const note = join(guide, 'g.md');
     forgetVaultScans();
-    expect(await resolveWikiTarget(join(dir, 'guide', 'g.md'), 'top')).toBe(join(dir, 'top.md'));
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      // The folder above and the one beside: not by name, by a relative path, or by an absolute one.
+      expect(await resolveWikiTarget(note, 'top')).toBeNull();
+      expect(await resolveWikiTarget(note, 'sib')).toBeNull();
+      expect(await resolveWikiTarget(note, 'other/sib')).toBeNull();
+      expect(await resolveLinkTarget(note, '../top.md')).toBeNull();
+      expect(await resolveLinkTarget(note, '../other/sib.md')).toBeNull();
+      expect(await resolveLinkTarget(note, join(dir, 'top.md'))).toBeNull();
+      expect(await readImageDataUrl(note, '../top.png')).toBeNull();
+      expect(await readImageDataUrl(note, '../other/sib.png')).toBeNull();
+      expect(await readImageDataUrl(note, join(dir, 'top.png'))).toBeNull();
+      expect(await readImageDataUrl(note, 'top.png')).toBeNull();
+      expect(await readImageDataUrl(note, 'sib.png')).toBeNull();
+      // Its own folder and the folders inside it: still.
+      expect(await resolveWikiTarget(note, 'near')).toBe(join(guide, 'near.md'));
+      expect(await resolveWikiTarget(note, 'd')).toBe(join(guide, 'deep', 'd.md'));
+      expect(await resolveLinkTarget(note, './near.md')).toBe(join(guide, 'near.md'));
+      expect(await resolveLinkTarget(note, 'deep/d.md')).toBe(join(guide, 'deep', 'd.md'));
+      expect(await readImageDataUrl(note, 'deep/d.png')).toMatch(/^data:image\/png;base64,/);
+      expect(await readImageDataUrl(note, 'd.png')).toMatch(/^data:image\/png;base64,/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('note names for completion leave out the open note', async () => {

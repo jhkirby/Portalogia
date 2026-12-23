@@ -5686,7 +5686,7 @@ THE SOFTWARE.
 ```
 
 ==============================================================================
-dompurify@3.4.17
+dompurify@3.5.2
 License: (MPL-2.0 OR Apache-2.0)
 Author: Dr.-Ing. Mario Heiderich, Cure53
 Source: https://github.com/cure53/DOMPurify
@@ -7164,7 +7164,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-semver@7.8.5
+semver@7.8.6
 License: ISC
 Author: GitHub Inc.
 Source: https://github.com/npm/node-semver
@@ -7567,7 +7567,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-undici@7.30.0
+undici@7.30.5
 License: MIT
 Source: https://github.com/nodejs/undici
 

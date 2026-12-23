@@ -42,8 +42,8 @@ Fixes made on 2026-12-17, after this report was written, on branch `polish` (not
 
 | ID | Status | What changed | Where |
 |----|--------|--------------|-------|
-| CQ-001 | Awaiting a decision | Same as SEC-018: see "Awaiting a decision" in the manual report. | — |
-| CQ-002 | Awaiting a decision | Same as SEC-026: see "Awaiting a decision" in the manual report. | — |
+| CQ-001 | Fixed (2026-12-23, owner's decision) | Same as SEC-018: a note outside a vault now reaches only its own folder and the folders inside it, both when a name is looked up and when a path is read, so the parent of its folder is no longer allowed. See the manual report's fix log. **Left as is:** the check is on path text, so a symlink or junction inside an allowed folder is still followed. | `src/main/browser/MarkdownVault.ts` (`searchRoots`) |
+| CQ-002 | Fixed (2026-12-23, owner's decision) | Same as SEC-026: no app page shows web pictures, so `https:` was dropped from their `img-src`, now `'self' data: blob:`. See the manual report's fix log. | `src/shared/csp.ts` (`buildAppPageCsp`) |
 | CQ-003 | Fixed | Same as SEC-023: snapshots now go to the app's own owner-only `theme-fade` folder, emptied of crash leftovers on first use. | `src/main/windows/ThemeCrossfade.ts:20` |
 | CQ-004 | Fixed | `TabPageCopied` is accepted only from the app's own windows and tabs. | `src/main/index.ts:715` |
 | CQ-005 | Fixed | A link or image title now escapes backslashes as well as quotes. Table cells were already safe: a cell whose minimal form reads back differently is rewritten in fully escaped form, which escapes backslashes. A new unit test covers both. | `src/renderer/lib/markdown/formatted/toMarkdown.ts:275`; test in `tests/unit/markdownRoundTrip.spec.ts` |
@@ -62,7 +62,7 @@ Fixes made on 2026-12-17, after this report was written, on branch `polish` (not
 | `src/main/browser/ElementEditStore.ts:111` | `portalogia/unvalidated-json-parse` | Each entry is checked against a schema a few lines later. |
 | `src/main/platform/AudioMonitor.ts:184`, `src/main/platform/WeatherMonitor.ts:58` | `portalogia/unvalidated-json-parse` | Fields are type-checked by hand before use. |
 | `src/main/search/fixtureFetch.ts:24` | `portalogia/unvalidated-json-parse` | Test fixtures only; packaged builds ignore them. |
-| `src/shared/csp.ts:45` | `portalogia/weak-content-security-policy` | This line removes the `https:` image source for the trace page. |
+| `src/shared/csp.ts:45` | `portalogia/weak-content-security-policy` | This line removed the `https:` image source for the trace page. Since CQ-002's fix, no app page has one, and the line only drops `blob:`. |
 | `src/shared/csp.ts:61` | `portalogia/weak-content-security-policy` | The search results page has to show images from the web. |
 | `src/main/browser/MarkdownCodeRunner.ts:247` | `js/insecure-temporary-file` | Written inside a new, randomly named, owner-only folder. This is October's CS-009, now fixed. |
 | `src/shared/markdown/plainText.ts:22` (two results) | `js/incomplete-multi-character-sanitization` | The output is plain text for export, never shown as HTML. Unchanged since October. |
@@ -72,10 +72,10 @@ Fixes made on 2026-12-17, after this report was written, on branch `polish` (not
 | Earlier ID | Status in this scan |
 |---|---|
 | CS-001 | Fixed; still flagged, as a false positive. |
-| CS-002 | Fixed for absolute paths; the remainder is CQ-001. |
+| CS-002 | Fixed for absolute paths; the remainder was CQ-001, fixed (2026-12-23). |
 | CS-003, CS-005, CS-007, CS-008 | No longer reported. |
 | CS-004 | No longer reported. A smaller gap remains (SEC-019). |
-| CS-006 | Open: CQ-002. |
+| CS-006 | Fixed (2026-12-23): CQ-002. |
 | CS-009 | Fixed; still flagged, as a false positive. |
 | CS-010, CS-011, CS-012 | By design: CQ-006, CQ-007, CQ-009. |
 

@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-09
+// Last Modified: 2026-12-23
 
 import { test, expect } from '@playwright/test';
 import {
@@ -12,7 +12,7 @@ import {
   parseSearchPageUrl,
   searchPageUrl,
 } from '../../src/shared/search';
-import { buildSearchPageCsp } from '../../src/shared/csp';
+import { buildAppPageCsp, buildSearchPageCsp, buildTracePageCsp } from '../../src/shared/csp';
 import { resolveAddressInput } from '../../src/shared/url';
 import { searchPageSenderOf } from '../../src/main/ipc/searchSender';
 import { serveSearchPage } from '../../src/main/protocol/searchPage';
@@ -131,6 +131,24 @@ test.describe('results page policy', () => {
 
   test('dev: only the dev server is reachable, for hot reload', () => {
     expect(buildSearchPageCsp(true)).toContain('connect-src ws://localhost:* http://localhost:*');
+  });
+});
+
+test.describe('app and trace page policies (SEC-026)', () => {
+  test('app pages show no web images', () => {
+    for (const isDev of [false, true]) {
+      const imgSrc = buildAppPageCsp(isDev).split('; ').find((directive) => directive.startsWith('img-src'));
+      expect(imgSrc).toBe("img-src 'self' data: blob:");
+    }
+  });
+
+  test('the trace view shows no blob: images either, and is otherwise the app-page policy', () => {
+    for (const isDev of [false, true]) {
+      const trace = buildTracePageCsp(isDev);
+      expect(trace).toContain("img-src 'self' data:;");
+      expect(trace).not.toMatch(/img-src[^;]*(blob:|https:)/);
+      expect(trace).toBe(buildAppPageCsp(isDev).replace("img-src 'self' data: blob:", "img-src 'self' data:"));
+    }
   });
 });
 

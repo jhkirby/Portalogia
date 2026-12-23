@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-21
+// Last Modified: 2026-12-23
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -118,7 +118,7 @@ test.describe('picked pictures', () => {
   });
 
   test('a picked picture outside the vault can be shown; any other outside file still cannot', async () => {
-    // A loose note may reach its own folder and the one above (`searchRoots`), so "elsewhere" is a cousin of both.
+    // A loose note may reach only its own folder and those inside it (`searchRoots`), so "elsewhere" is outside.
     const base = mkdtempSync(join(tmpdir(), 'portalogia-picked-vault-'));
     const vault = join(base, 'notes', 'inner');
     const elsewhere = join(base, 'elsewhere');

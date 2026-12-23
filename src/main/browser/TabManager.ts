@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-21
+// Last Modified: 2026-12-23
 
 import { createHash, randomUUID } from 'node:crypto';
 import type { Settings } from '@shared/settings';
@@ -976,7 +976,6 @@ export class TabManager {
       loadBytes: null,
       canGoBack: false,
       canGoForward: false,
-      favicon: null,
       pointerMode: 'select',
       canTrace: false,
       isTraceOpen: false,
@@ -9101,10 +9100,6 @@ export class TabManager {
     });
 
     wc.on('page-title-updated', (_event, title) => this.patchState(id, { title }));
-    // Right-click on a web page: its own menu of page actions (a native menu, so the arrow keys and Enter work in it).
-    wc.on('page-favicon-updated', (_event, favicons) => {
-      this.patchState(id, { favicon: favicons[0] ?? null });
-    });
     // The address bar's progress line: estimated from the page's requests while it loads, 100 when it finishes, kept
     // there a second so it can be read, then cleared. A new load in that second takes over from it.
     // Only a website's load shows it: the app's own pages (a new tab's home page) load from disk in an instant, and a

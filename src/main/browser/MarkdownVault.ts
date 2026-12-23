@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-17
+// Last Modified: 2026-12-23
 
 import { readdir, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, parse as parsePath, relative, resolve, sep } from 'node:path';
@@ -73,9 +73,9 @@ function isLocalPathText(target: string): boolean {
 }
 
 /**
- * Whether a path lies inside one of the folders a note may reach: its vault, or (outside a vault) its own folder and
- * the one above, the same places `![[name]]` embeds are looked for. A note is untrusted text, so `C:/Users/...` or a
- * run of `../` must not let it read any file on the disk.
+ * Whether a path lies inside one of the folders a note may reach: its vault, or (outside a vault) its own folder, the
+ * same places `![[name]]` embeds are looked for. A note is untrusted text, so `C:/Users/...` or a run of `../` must not
+ * let it read any file on the disk. The check is on the path's text: a link on disk inside the folder is followed.
  * @param path An absolute path.
  * @param roots The folders allowed, from `searchRoots`.
  */
@@ -114,17 +114,15 @@ async function isFile(path: string): Promise<boolean> {
 }
 
 /**
- * The folders to look for a note or picture by name, best first: the vault's
- * own top, and — when the note isn't in a marked vault (a loose folder of
- * notes) — the folder above it as a second chance, so `docs/guide/a.md` can
- * still link to `docs/b.md`.
+ * The folders a note may look in for a note or picture by name, and read from:
+ * only its vault's top (`findVaultRoot`). A loose note (no `.obsidian` above it)
+ * gets its own folder and the folders inside it, never the one above — a note in
+ * Downloads must not reach the whole home folder. So a loose `docs/guide/a.md`
+ * can't link to `docs/b.md`; marking `docs` as a vault lets it.
  * @param notePath The note doing the looking.
  */
 async function searchRoots(notePath: string): Promise<string[]> {
-  const root = await findVaultRoot(notePath);
-  const hasMarker = !samePath(root, dirname(notePath));
-  const parent = dirname(root);
-  return hasMarker || parent === root ? [root] : [root, parent];
+  return [await findVaultRoot(notePath)];
 }
 
 /**

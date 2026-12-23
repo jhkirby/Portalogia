@@ -72,10 +72,15 @@ Fixes made on 2026-12-17, after this report was written, on branch `polish` (not
 | SEC-015 | Fixed (2026-12-23, owner's decision in settings.md) | A plain `http:` page is always marked, however the address bar shows it: Settings → Security → Mark plain http pages chooses an icon (the default), "Not secure" before the name, or the full address in place of the name. | `src/renderer/components/AddressBar/AddressBar.tsx`, `src/shared/settings.ts` (`httpMarking`) |
 | SEC-016 | Fixed | Annotation messages now use the saved file's limits (colour channels are whole numbers 0–255, positions must be finite). Loading a saved list drops only an entry that doesn't fit, instead of emptying the list, for comments, highlights, pen strokes and text boxes. | `src/main/browser/parseEntries.ts`; schemas in `CommentController.ts`, `HighlighterController.ts`, `PenController.ts`, `TextBoxController.ts` |
 | SEC-017 | Fixed | One helper reads `ELECTRON_RENDERER_URL` and returns nothing in a packaged build. Every place in `src/main` that read it now use the helper, including the chrome window's CSP, which was the one place that didn't check `app.isPackaged`. | `src/main/platform/devServer.ts` |
+| SEC-018 | Fixed (2026-12-23, owner's decision) | A note outside a vault (no `.obsidian` folder above it) now reaches only its own folder and the folders inside it, never the one above. This holds for `[[Name]]` links and `![[picture.png]]` embeds, which are looked for by name, and for relative and absolute paths (`../other/note.md`, `../pic.png`, `C:/Users/...`), which are refused if they land outside. A note in Downloads can no longer pull in notes or pictures from the whole home folder. A note in a vault still reaches the whole vault, as before. **Trade-off:** a loose note loses its links to notes and pictures in the folder above and in sibling folders; putting an `.obsidian` folder at the top of the folder tree makes it a vault and brings them back. **Left as is:** the check is on path text, so a symlink or junction inside an allowed folder is still followed. | `src/main/browser/MarkdownVault.ts` (`searchRoots`, `isWithinRoots`); tests in `tests/unit/markdownMain.spec.ts`, `tests/unit/securityFixes.spec.ts` |
 | SEC-019 | Fixed | A note's web picture is now fetched with a connection whose own DNS lookup accepts public addresses only. The address actually connected to is the one checked, so a DNS answer that changes after the first check can't reach a private address. | `src/main/net/publicOnlyFetch.ts`, `src/main/browser/MarkdownVault.ts:518` |
 | SEC-020 | Fixed | Exported stylesheets and scripts are read in pieces and dropped once past 25 MB, rather than read whole first. | `src/main/browser/PageDocumentExporter.ts:118` |
 | SEC-021 | Fixed | A suggested image name keeps only an image's own extension (never `.exe`), and a saved name without an image extension gets one from the reply's type. Saved images and every file the page exporter writes now carry Windows' "downloaded from the internet" mark (`Zone.Identifier`). | `src/main/search/imageDownload.ts:24`, `src/main/platform/markOfTheWeb.ts` |
 | SEC-023 | Fixed | Theme-change snapshots are written to the app's own `theme-fade` folder (owner-only), not the shared temp folder. Leftovers from a crash are removed the first time the folder is used in each run. | `src/main/windows/ThemeCrossfade.ts:20` |
+| SEC-026 | Fixed (2026-12-23, owner's decision) | No app page ever showed a favicon, or any picture from the web: popup previews are `capturePage` `data:` URLs and cursors are inline `data:` SVGs. So `https:` was dropped from app pages' `img-src`, which is now `'self' data: blob:`, and the unused `favicon` field (and the listener that filled it) was removed from tab state. The trace view still drops `blob:` too, and now throws if the policy it edits ever changes, rather than quietly keeping it. The search results and Markdown pages have their own policies and are unchanged. | `src/shared/csp.ts` (`buildAppPageCsp`, `buildTracePageCsp`), `src/shared/tab-state.ts`, `src/main/browser/TabManager.ts` |
+| SEC-025 | Partly fixed (2026-12-23, owner's decision) | `npm audit` went from 27 vulnerable packages (2 critical, 5 high, 20 moderate) to 1 (high). `npm audit fix` raised `vite` to 6.4.6, `dompurify` to 3.5.2 and patch versions of `undici`, `semver` and others. `license-checker-rseidelsohn` went back from 5.0.1 to 4.4.2: version 5 pulls in npm's own install code (`@npmcli/arborist` and its vulnerable dependencies) and the notices script needs none of it; the notices it writes are unchanged but for three version numbers. An `overrides` entry gives `read-package-json` (used by the licence checker) a fixed `glob`. The build passed and the e2e suite passed (179 in the full run; the 7 that failed there passed when run alone). **Left as is:** `zod` 3.25.76 (GHSA-mrhx-c7xc-m3w5, memory exhaustion validating oversized constrained collections). The fix is only in zod 4.6.6, a major version whose API changes touch every schema in the app, so it's a separate change. Whether a page or a file the app reads can reach it with a large enough collection wasn't traced. | `package.json`, `package-lock.json`, `license/THIRD_PARTY_NOTICES.txt` |
+| SEC-027 | Fixed (2026-12-23, owner's decision) | The seven `_drive_*.mjs` scratch scripts are deleted from the repository, and `.gitignore` now ignores `_drive_*` so new ones aren't committed. `npm run lint` passes again. **Left as is:** the files remain in git history; rewriting the branch for local paths alone wasn't worth a force-push. | `.gitignore` |
+| SEC-022 | Accepted risk (2026-12-23, owner's decision) | Not fixed. A crafted note can freeze only its own tab (or crash its parser), exposes nothing, and has to be opened by the user. | — |
 
 **Verification:** unit tests (`npm run test:unit`, 504 passed, 10 of them new in `tests/unit/securityFixesDecember.spec.ts`), type checks, and a full e2e run (`npm run test:e2e`, 148 passed, 0 failed, 0 skipped).
 
@@ -100,15 +105,7 @@ Fixes made on 2026-12-17, after this report was written, on branch `polish` (not
 
 ## Awaiting a decision
 
-These change how the app behaves, add or update dependencies, or need something only you can provide, so they weren't changed.
-
-| ID | The choice to make |
-|----|--------------------|
-| SEC-018 (CQ-001) | Stop a note outside a vault from reading its folder's parent. Links from such a note to notes and pictures in sibling folders would stop working. |
-| SEC-022 | Most of the slowness is inside the `marked` library. Options: try a newer `marked`, or render very large notes as plain text. The app's own link patterns (`structure.ts`) can be fixed too, but one change would stop links whose address contains `(` from being recognised. |
-| SEC-025 | Run `npm audit fix`, which may raise build-tool versions (`vite` among them), then retest the build. |
-| SEC-026 (CQ-002) | Narrow which `https:` hosts app pages may load pictures from. Which ones (favicons, search thumbnails) are needed has to be decided. |
-| SEC-027 | Delete the seven tracked `_drive_*.mjs` scratch scripts from the repository. They're your files, so I left them. |
+None left. Every finding that needed a decision has one: see the fix log. SEC-022 was accepted as it is, and SEC-025 leaves `zod` for a move to zod 4.
 
 ## Evidence
 
@@ -134,10 +131,10 @@ These change how the app behaves, add or update dependencies, or need something 
 | Package | Installed | Reaches users? | Note |
 |---------|-----------|----------------|------|
 | `electron` | 44.13.2 (was 44.5.1) | Yes | Updated: SEC-008. |
-| `dompurify` | 3.4.17 | Yes | Both advisories concern `SAFE_FOR_TEMPLATES`, which the app doesn't use. |
-| `zod` | 3.25.76 | Yes | GHSA-mrhx-c7xc-m3w5, memory exhaustion on oversized collections. Whether a renderer can trigger it here wasn't traced. The fixed range starts at 4.6.6, a major version up. |
-| `vite` | 6.4.5 | No | Critical, for a dev server exposed to the network. `electron.vite.config.ts` sets no host, so it isn't exposed by this config. |
-| `cross-spawn`, `tar`, `undici`, others | various | No | Pulled in by ESLint, the licence checker and Electron's installer. |
+| `dompurify` | 3.5.2 (was 3.4.17) | Yes | Updated: SEC-025. |
+| `zod` | 3.25.76 | Yes | GHSA-mrhx-c7xc-m3w5, memory exhaustion on oversized collections. The fixed range starts at 4.6.6, a major version up: left for a separate change (SEC-025). |
+| `vite` | 6.4.6 (was 6.4.5) | No | Updated: SEC-025. |
+| `cross-spawn`, `tar`, `undici`, others | various | No | Fixed by `npm audit fix` and the older licence checker (SEC-025). |
 
 ## Status of earlier findings
 
@@ -150,8 +147,8 @@ These change how the app behaves, add or update dependencies, or need something 
 | SEC-007 (build tooling) | `electron-builder` is gone. Other tooling advisories remain: SEC-025. |
 | SEC-008 (unsigned, no fuses) | Fixed: SEC-006. |
 | SEC-009 (scratch scripts) | Open: SEC-027. |
-| CS-001, CS-002, CS-003, CS-004, CS-005, CS-007, CS-009 | Fixed, by reading. SEC-018 and SEC-019 are what remains near CS-002 and CS-004. |
-| CS-006 | Open: SEC-026. |
+| CS-001, CS-002, CS-003, CS-004, CS-005, CS-007, CS-009 | Fixed, by reading. What remained near CS-002 and CS-004 was SEC-018 and SEC-019, both now fixed. |
+| CS-006 | Fixed: SEC-026. |
 | CS-008 (drag preview window) | No longer applies; that window is gone. |
 
 ## Noted, not counted

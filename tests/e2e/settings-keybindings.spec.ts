@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-23
+// Last Modified: 2026-12-21
 
 import type { ElectronApplication, Page } from '@playwright/test';
 import { expect, pressInChrome, test } from './fixtures';
@@ -57,7 +57,7 @@ test.describe('settings: keybindings', () => {
     await expect(popup).toBeVisible();
 
     await expect.poll(() => menuAccelerator(electronApp, 'Search Tabs…')).toBe('CmdOrCtrl+Shift+K');
-    await popup.getByRole('button', { name: 'Close' }).click();
+    await popup.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(window.getByRole('button', { name: 'Search tabs', exact: true })).toHaveAttribute(
       'data-tooltip',
       'Search tabs (Ctrl+Shift+K)',

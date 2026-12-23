@@ -1,20 +1,22 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-22
+// Last Modified: 2026-12-23
 
 import { test, expect } from '@playwright/test';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readImageDataUrl, resolveLinkTarget } from '../../src/main/browser/MarkdownVault';
+import { forgetVaultScans, readImageDataUrl, resolveLinkTarget, resolveWikiTarget } from '../../src/main/browser/MarkdownVault';
 import { readFileCapped } from '../../src/main/platform/readFileCapped';
 
 let root: string;
 
-// Outside the vault: a folder beside it, two levels up from the note, holding an image and a note.
-//   <root>/outside/secret.png, <root>/outside/secret.md
-//   <root>/home/vault/.obsidian/, <root>/home/vault/notes/note.md, <root>/home/vault/pics/ok.png
+// Outside the vault: a folder beside it, two levels up from the note, holding an image and a note, and a note in the
+// folder holding the vault.
+//   <root>/outside/secret.png, <root>/outside/secret.md, <root>/home/beside.md
+//   <root>/home/vault/.obsidian/, <root>/home/vault/top.md, <root>/home/vault/notes/note.md,
+//   <root>/home/vault/pics/ok.png
 test.beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'portalogia-sec-'));
   await mkdir(join(root, 'outside'), { recursive: true });
@@ -23,6 +25,8 @@ test.beforeAll(async () => {
   await mkdir(join(root, 'home', 'vault', 'pics'), { recursive: true });
   await writeFile(join(root, 'outside', 'secret.png'), Buffer.from([1, 2, 3]));
   await writeFile(join(root, 'outside', 'secret.md'), '# secret');
+  await writeFile(join(root, 'home', 'beside.md'), '# beside');
+  await writeFile(join(root, 'home', 'vault', 'top.md'), '# top');
   await writeFile(join(root, 'home', 'vault', 'notes', 'note.md'), '# note');
   await writeFile(join(root, 'home', 'vault', 'notes', 'other.md'), '# other');
   await writeFile(join(root, 'home', 'vault', 'pics', 'ok.png'), Buffer.from([4, 5, 6]));
@@ -50,6 +54,17 @@ test.describe('a note can reach only files inside its own vault', () => {
     expect(await resolveLinkTarget(note(), 'other.md')).toBe(join(root, 'home', 'vault', 'notes', 'other.md'));
     expect(await resolveLinkTarget(note(), join(root, 'outside', 'secret.md'))).toBeNull();
     expect(await resolveLinkTarget(note(), '../../../outside/secret.md')).toBeNull();
+  });
+
+  test('from a subfolder, a note in a vault still reaches the whole vault up to its top, and not the folder above', async () => {
+    // SEC-018 took the folder above away from loose notes only: a marked vault is reached whole, as before.
+    forgetVaultScans();
+    const vault = join(root, 'home', 'vault');
+    expect(await resolveWikiTarget(note(), 'top')).toBe(join(vault, 'top.md'));
+    expect(await resolveLinkTarget(note(), '../top.md')).toBe(join(vault, 'top.md'));
+    expect(await readImageDataUrl(note(), 'ok.png')).toBe('data:image/png;base64,BAUG');
+    expect(await resolveWikiTarget(note(), 'beside')).toBeNull();
+    expect(await resolveLinkTarget(note(), '../../beside.md')).toBeNull();
   });
 });
 

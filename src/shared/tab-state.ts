@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-18
+// Last Modified: 2026-12-23
 
 import type { AddressMode, SearchEngine, SearchQuota } from './search';
 
@@ -31,7 +31,6 @@ export interface BrowserTabState {
   readonly loadBytes: LoadBytes | null;
   readonly canGoBack: boolean;
   readonly canGoForward: boolean;
-  readonly favicon: string | null;
   /** What a drag on the page does — see `PointerMode`. `'select'` (the page's own behavior) by default. */
   readonly pointerMode: PointerMode;
   /**
@@ -65,8 +64,7 @@ export interface BrowserTabState {
  * A shell session backed by a `node-pty` process in the main process and
  * rendered with `xterm.js` in its own `WebContentsView` (`terminal.html`),
  * same as a browser tab's page — see `TerminalManager` and
- * `TabManager.createTerminalTab`. No URL, favicon, or navigation state
- * applies.
+ * `TabManager.createTerminalTab`. No URL or navigation state applies.
  */
 export interface TerminalTabState {
   readonly kind: 'terminal';
@@ -81,8 +79,8 @@ export interface TerminalTabState {
 
 /**
  * A PDF viewer/editor, rendered with pdf.js in its own `WebContentsView`
- * (`pdf.html`) — see `TabManager.createPdfTab`. No URL, favicon, or
- * navigation state applies; `title` is the open file's name, or "PDF"
+ * (`pdf.html`) — see `TabManager.createPdfTab`. No URL or navigation
+ * state applies; `title` is the open file's name, or "PDF"
  * before one is opened.
  */
 export interface PdfTabState {
@@ -138,7 +136,7 @@ export type ContentState = 'unfocused' | 'focused' | 'editing';
 /**
  * The browsing history: a table of the pages reached, rendered in its own
  * `WebContentsView` (`history.html`) — see `TabManager.createHistoryTab` and
- * `HistoryController`. No URL, favicon, or navigation state applies.
+ * `HistoryController`. No URL or navigation state applies.
  */
 export interface HistoryTabState {
   readonly kind: 'history';
@@ -151,7 +149,7 @@ export interface HistoryTabState {
  * The saved bookmarks: a table of every page, PDF and note bookmarked,
  * rendered in its own `WebContentsView` (`bookmarks.html`) — see
  * `TabManager.createBookmarksTab` and `BookmarksController`. Like a History
- * tab, no URL, favicon, or navigation state applies.
+ * tab, no URL or navigation state applies.
  */
 export interface BookmarksTabState {
   readonly kind: 'bookmarks';
@@ -166,7 +164,7 @@ export interface BookmarksTabState {
  * The saved secrets: a table of every username and password kept for filling
  * in on websites, rendered in its own `WebContentsView` (`secrets.html`) — see
  * `TabManager.createSecretsTab` and `SecretsController`. Like a Bookmarks tab,
- * it's viewed or edited, and no URL, favicon, or navigation state applies.
+ * it's viewed or edited, and no URL or navigation state applies.
  */
 export interface SecretsTabState {
   readonly kind: 'secrets';
@@ -180,7 +178,7 @@ export interface SecretsTabState {
 /**
  * A Markdown note, viewed rendered or edited as source in its own
  * `WebContentsView` (`markdown.html`) — see `TabManager.createMarkdownTab`
- * and `MarkdownController`. No URL or favicon applies; `title` is the open
+ * and `MarkdownController`. No URL applies; `title` is the open
  * file's name, or "Markdown" before one is opened.
  */
 export interface MarkdownTabState {

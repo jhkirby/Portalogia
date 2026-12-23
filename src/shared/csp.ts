@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-09
+// Last Modified: 2026-12-23
 
 /**
  * The content-security-policy of the app's own pages — the chrome window and
@@ -13,7 +13,8 @@
  * the backstop: only the app's own script runs, and nothing is framed,
  * embedded or posted anywhere.
  *
- * - `img-src https:` — the chrome shows websites' favicons by their URL.
+ * - No web images: nothing on these pages is loaded from a website. Popup previews are `capturePage` `data:` URLs and
+ *   cursors inline `data:` SVGs. (Search results and Markdown pages show web images under their own policies.)
  * - `blob:` images and workers, `data:` fonts — pdf.js decodes into blobs and
  *   may hand a PDF's embedded fonts over as `data:` URLs.
  * - Dev only: inline script for React Fast Refresh's preamble.
@@ -25,7 +26,7 @@ export function buildAppPageCsp(isDev: boolean): string {
     "default-src 'self'",
     scriptSrc,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: https:",
+    "img-src 'self' data: blob:",
     "font-src 'self' data:",
     "worker-src 'self' blob:",
     "object-src 'none'",
@@ -36,13 +37,19 @@ export function buildAppPageCsp(isDev: boolean): string {
 }
 
 /**
- * The trace view's policy (`trace.html`): the app-page one with no web images either. Everything the view shows
+ * The trace view's policy (`trace.html`): the app-page one with no `blob:` images either. Everything the view shows
  * comes over IPC, so it loads nothing from the network at all — a trace must never send the hosts or addresses it
  * shows anywhere.
  * @param isDev Whether the page is served by the Vite dev server.
+ * @throws If the app-page policy no longer has the `img-src` this replaces, so the trace view can't silently keep it.
  */
 export function buildTracePageCsp(isDev: boolean): string {
-  return buildAppPageCsp(isDev).replace("img-src 'self' data: blob: https:", "img-src 'self' data:");
+  const appImgSrc = "img-src 'self' data: blob:";
+  const appCsp = buildAppPageCsp(isDev);
+  if (!appCsp.split('; ').includes(appImgSrc)) {
+    throw new Error(`buildTracePageCsp: the app-page policy has no "${appImgSrc}" to replace`);
+  }
+  return appCsp.replace(appImgSrc, "img-src 'self' data:");
 }
 
 /**

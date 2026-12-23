@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-12
+// Last Modified: 2026-12-23
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -76,5 +76,11 @@ test.describe('SessionStore sidebars', () => {
     const store = new SessionStore(file);
     expect(store.get()).toBeNull();
     expect(store.getSidebars()).toBeUndefined();
+  });
+
+  test('a tab entry with a key the app no longer has (an old favicon) still loads, without it', () => {
+    const tab = { ...CONTENTS.tabs[0], favicon: 'https://example.com/favicon.ico' };
+    writeFileSync(file, JSON.stringify({ ...CONTENTS, tabs: [tab] }), 'utf-8');
+    expect(new SessionStore(file).get()?.tabs).toEqual(CONTENTS.tabs);
   });
 });

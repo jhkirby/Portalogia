@@ -18,3 +18,5 @@ resources/adblock/engine.bin
 resources/adblock/resources.json
 .env
 out-e2e/
+# Throwaway scripts that drive the app (SEC-027): never committed.
+_drive_*

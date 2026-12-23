@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-12-10
+// Last Modified: 2026-12-23
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
@@ -55,7 +55,7 @@ export type SessionContents = Omit<SessionSnapshot, 'sidebars'>;
 
 /**
  * How long to let rapid-fire state changes settle before actually writing
- * the session file. `TabManager.emitState()` fires on every title/favicon/
+ * the session file. `TabManager.emitState()` fires on every title/progress/
  * loading-flag update while a page loads, not just the structural changes
  * (new tab, closed tab, switched workspace) that make a saved session
  * actually differ — debouncing collapses a burst of those into one
