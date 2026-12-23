@@ -1,10 +1,10 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-05
+// Last Modified: 2026-12-18
 
 import { join } from 'node:path';
-import { app, type BrowserWindow, WebContentsView } from 'electron';
+import { type BrowserWindow, WebContentsView } from 'electron';
 import {
   FIND_BAR_HEIGHT_PX,
   FIND_BAR_MARGIN_PX,
@@ -18,6 +18,7 @@ import {
   findStepRequestSchema,
 } from '@shared/ipc-schemas';
 import type { FindOptions } from '@shared/find';
+import { loadAppPage } from '../protocol/appPages';
 
 /** A rectangle in window coordinates, the same space `WebContentsView.setBounds` uses. */
 interface Rect {
@@ -112,12 +113,7 @@ export class FindOverlay {
       }
     });
 
-    const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
-    if (!app.isPackaged && devServerUrl) {
-      void this.view.webContents.loadURL(`${devServerUrl}/find.html`);
-    } else {
-      void this.view.webContents.loadFile(join(__dirname, '../renderer/find.html'));
-    }
+    void loadAppPage(this.view.webContents, 'find.html');
   }
 
   /**
@@ -209,10 +205,11 @@ export class FindOverlay {
   private unmount(): void {
     this.stopTimer();
     this.isClosing = false;
-    if (this.isMounted) {
+    // Disposed from the window's `closed` event, when touching the window throws (and its views went with it).
+    if (this.isMounted && !this.window.isDestroyed()) {
       this.window.contentView.removeChildView(this.view);
-      this.isMounted = false;
     }
+    this.isMounted = false;
   }
 
   /** Re-adds the view on top of everything — call after something else was added above it. */

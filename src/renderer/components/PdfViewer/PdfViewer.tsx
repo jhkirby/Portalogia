@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-12
 
 import {
   useCallback,
@@ -26,6 +26,7 @@ import { PdfSidePanel, type EditableSection } from './PdfSidePanel';
 import { PdfStatusBar, type PdfDocumentStats } from './PdfStatusBar';
 import { readPdfStructure, type PdfOutboundLink } from './readPdfStructure';
 import { usePdfFind } from './usePdfFind';
+import { useHighlightSelectionRequest } from '../../hooks/useHighlightSelectionRequest';
 import type { PagePoint, PdfComment, PdfStroke, PdfTextBoxModel, PdfTextBoxPatch } from './PdfAnnotationLayer';
 import { TEXT_BOX_FONT_SIZE_DEFAULT } from '@shared/constants';
 import { PAN_WRAP_TIMEOUT_MS, wrapTargetAt, type PanWrap } from '@shared/panWrap';
@@ -930,6 +931,8 @@ export function PdfViewer() {
     selection.removeAllRanges();
     CSS.highlights.delete(PREVIEW_HIGHLIGHT_NAME);
   };
+  // The right-click menu's Highlight does the same, the highlighter on or not.
+  useHighlightSelectionRequest(commitSelectionAsHighlight);
 
   const endPan = (event?: ReactPointerEvent<HTMLDivElement>): void => {
     if (activeTool === 'highlighter') {

@@ -1,16 +1,17 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-18
 
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, WebContentsView, type WebContents } from 'electron';
+import { BrowserWindow, clipboard, dialog, WebContentsView, type WebContents } from 'electron';
 import { CONTENT_FRAME_BORDER_PX, CONTENT_FRAME_RADIUS_PX } from '@shared/constants';
 import { IpcChannel } from '@shared/ipc-contract';
 import type { TooltipSyncPayload } from '@shared/ipc-contract';
 import { traceHostRequestSchema, tooltipSyncRequestSchema } from '@shared/ipc-schemas';
 import type { SiteTraceService } from './SiteTraceService';
+import { loadAppPage } from '../protocol/appPages';
 
 /** A rectangle in window coordinates, the same space `WebContentsView.setBounds` uses. */
 interface Rect {
@@ -253,12 +254,7 @@ export class TraceOverlay {
       });
     });
 
-    const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
-    if (!app.isPackaged && devServerUrl) {
-      void view.webContents.loadURL(`${devServerUrl}/trace.html`);
-    } else {
-      void view.webContents.loadFile(join(__dirname, '../renderer/trace.html'));
-    }
+    void loadAppPage(view.webContents, 'trace.html');
     this.view = view;
     return view;
   }

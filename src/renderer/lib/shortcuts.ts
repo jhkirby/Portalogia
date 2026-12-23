@@ -1,7 +1,9 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-09-18
+// Last Modified: 2026-12-23
+
+import { displayChord, effectiveBindings, type CommandId, type EffectiveBindings, type KeyOverrides } from '@shared/keybindings';
 
 const isMac = navigator.platform.toLowerCase().includes('mac');
 
@@ -38,4 +40,37 @@ export function formatShortcut(keys: string): string {
  */
 export function formatAltShortcut(key: string): string {
   return isMac ? `⌥${key}` : `Alt+${key}`;
+}
+
+// ── Settings → Keybindings ──────────────────────────────────────────────
+
+let bindings: EffectiveBindings = effectiveBindings({});
+let bindingsFor = '{}';
+
+/**
+ * Takes the user's keys (Settings → Keybindings) for every label `shortcutOf` gives from now on. Called as the app
+ * renders (`useKeyOverrides`), before the components that show the labels do, so a change shows in the same render.
+ * @param overrides `keybindings.overrides` from the settings.
+ */
+export function setKeyOverrides(overrides: KeyOverrides): void {
+  const key = JSON.stringify(overrides);
+  if (key !== bindingsFor) {
+    bindings = effectiveBindings(overrides);
+    bindingsFor = key;
+  }
+}
+
+/** @returns Every command's keys, as the labels show them now. */
+export function currentBindings(): EffectiveBindings {
+  return bindings;
+}
+
+/**
+ * A command's keys as a tooltip shows them ("Ctrl+K", or "⌘K" on a Mac): its first shortcut, the one the menu shows.
+ * @param id The command.
+ * @returns The keys, or "No Shortcut" if the user took them all away.
+ */
+export function shortcutOf(id: CommandId): string {
+  const first = bindings.keys.get(id)?.[0];
+  return first === undefined ? 'No Shortcut' : displayChord(first, isMac);
 }

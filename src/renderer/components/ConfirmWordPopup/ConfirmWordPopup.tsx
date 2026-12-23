@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-22
 
 import { useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { acceptConfirmInput } from '../ClearHistoryPopup';
@@ -58,7 +58,7 @@ export function ConfirmWordPopup({ title, detail, word, dialogLabel, previewImag
       >
         <div className="bookmark-popup__header">
           <h2 className="bookmark-popup__title">{title}</h2>
-          <button type="button" className="bookmark-popup__close hover-grow" onClick={onClose} aria-label="Cancel">
+          <button type="button" className="bookmark-popup__close hover-glow" onClick={onClose} aria-label="Cancel">
             ×
           </button>
         </div>

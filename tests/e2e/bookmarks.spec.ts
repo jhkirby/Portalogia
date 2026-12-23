@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-09-15
+// Last Modified: 2026-12-10
 
 import { test, expect } from './fixtures';
 
@@ -46,8 +46,8 @@ test.describe('bookmarks', () => {
     const bookmarkButton = window.getByRole('button', { name: 'Bookmark this page' });
     await expect(bookmarkButton).toBeDisabled();
 
-    // The Ctrl+B accelerator goes straight to the main process, past the button.
-    await window.keyboard.press('Control+b');
+    // The Ctrl+Shift+B accelerator goes straight to the main process, past the button.
+    await window.keyboard.press('Control+Shift+B');
     await expect(window.locator('.bookmark-popup')).toHaveCount(0);
     await expect(bookmarkButton).toHaveAttribute('aria-pressed', 'false');
   });

@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { NEW_TAB_MENU_WIDTH_PX } from '@shared/constants';
-import { formatShortcut } from '../../lib/shortcuts';
+import { shortcutOf } from '../../lib/shortcuts';
 
 /** Vertical gap, in CSS pixels, between the button's bottom edge and the menu — the export menu's. */
 const DROPDOWN_GAP_PX = 6;
@@ -99,7 +99,7 @@ export function NewTabMenu({ style }: NewTabMenuProps) {
       aria-haspopup="menu"
       aria-expanded={isOpen}
       onClick={() => setIsOpen((open) => !open)}
-      data-tooltip={`New tab, PDF, note, terminal… (a plain new tab: ${formatShortcut('N')})`}
+      data-tooltip={`New tab, PDF, note, terminal… (a plain new tab: ${shortcutOf('newTab')})`}
     >
       +
     </button>

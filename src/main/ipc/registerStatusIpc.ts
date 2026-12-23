@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-21
 
 import { execFile } from 'node:child_process';
 import { join } from 'node:path';
@@ -10,6 +10,7 @@ import { IpcChannel } from '@shared/ipc-contract';
 import { AudioMonitor } from '../platform/AudioMonitor';
 import { BluetoothMonitor } from '../platform/BluetoothMonitor';
 import { WeatherMonitor } from '../platform/WeatherMonitor';
+import type { SettingsStore } from '../settings/SettingsStore';
 import { WifiMonitor } from '../platform/WifiMonitor';
 import { isChromeSender } from './senderGuards';
 
@@ -61,9 +62,12 @@ function findBattery(): Promise<boolean | null> {
  * the whole app, pushed to every window. Only the chrome may ask: a tab's page
  * has no business knowing.
  *
+ * The temperature only while Privacy → Weather is on (SEC-024: off until the user turns it on), for its cities.
+ *
  * Call this exactly once for the app's lifetime, same as `registerTabIpc`.
+ * @param settings The settings, for Privacy → Weather.
  */
-export function registerStatusIpc(): void {
+export function registerStatusIpc(settings: SettingsStore): void {
   const weather = new WeatherMonitor((state) => broadcast(IpcChannel.StatusWeatherChanged, state));
   const audio = new AudioMonitor((status) => broadcast(IpcChannel.StatusAudioChanged, status));
   const bluetooth = new BluetoothMonitor((status) => broadcast(IpcChannel.StatusBluetoothChanged, status));
@@ -89,7 +93,21 @@ export function registerStatusIpc(): void {
   audio.start();
   wifi.start();
   bluetooth.start();
-  weather.start();
+  const followWeatherSettings = (): void => {
+    const { weatherEnabled, weatherCities } = settings.get().privacy;
+    weather.setPlaces(weatherCities);
+    if (weatherEnabled) {
+      weather.start();
+    } else {
+      weather.clear();
+    }
+  };
+  followWeatherSettings();
+  settings.onChange((_settings, changed) => {
+    if (changed.includes('privacy')) {
+      followWeatherSettings();
+    }
+  });
   app.on('before-quit', () => {
     audio.stop();
     wifi.stop();

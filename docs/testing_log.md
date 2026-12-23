@@ -149,7 +149,7 @@ stay valid.
 | UT-MDM-01 | Unit | vault: finding notes | a wikilink finds a note by name in another folder, ignoring case and extension | [F10.6](features.md#f10-markdown-notes) |
 | UT-MDM-02 | Unit | vault: finding notes | an ordinary link resolves relative to the note, and only to notes that exist | [F10.6](features.md#f10-markdown-notes) |
 | UT-MDM-03 | Unit | vault: finding notes | backlinks find both wikilinks and relative links | [F10.6](features.md#f10-markdown-notes) |
-| UT-MDM-04 | Unit | vault: finding notes | outside a marked vault, a note is still found one folder up | [F10.6](features.md#f10-markdown-notes) |
+| UT-MDM-04 | Unit | vault: finding notes | outside a marked vault, a note reaches only its own folder and the folders inside it | [F10.6](features.md#f10-markdown-notes) |
 | UT-MDM-05 | Unit | vault: finding notes | note names for completion leave out the open note | [F10.6](features.md#f10-markdown-notes) |
 | UT-MDM-06 | Unit | vault: finding notes | images are read only if they are pictures | [F10.7](features.md#f10-markdown-notes) |
 | UT-MDM-07 | Unit | fetchRemoteImageDataUrl | an https picture comes back as a data URL, fetched without cookies | [F10.7](features.md#f10-markdown-notes) |

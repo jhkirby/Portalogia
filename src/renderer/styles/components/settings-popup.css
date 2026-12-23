@@ -1,0 +1,251 @@
+/* Project: Portalogia
+   Owner: Joshua H. Kirby
+   Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
+   Last Modified: 2026-12-21 */
+
+/* The Settings popup (`SettingsPopup`): the shared popup frame (bookmark-popup.css), made large, with the categories
+   down the left and the open one scrolling on its own on the right. Its rows are settings-controls.css's. */
+
+/* ── FRAME ──────────────────────────────────────────────────────────── */
+
+/* Exactly the page's frame (the same insets as the frame bookmark-popup.css draws around a popup), so it fills the
+   rendering area at any window size; the body takes what the header and footer leave. A container, so the panel can
+   fold to icons when the popup itself is narrow. */
+.bookmark-popup.settings-popup {
+  position: absolute;
+  top: var(--size-content-frame-y);
+  right: var(--size-content-frame-x);
+  bottom: var(--popup-frame-bottom);
+  left: var(--size-content-frame-x);
+  width: auto;
+  box-sizing: border-box;
+  container-type: inline-size;
+
+  border-radius: var(--size-content-frame-radius);
+  /* The scrollbar along its edge is cut by its rounded corners, as a note's is by its frame's. */
+  overflow: hidden;
+}
+
+/* Twice the other popups' title: this one fills the page. Centred over the category panel below it (as wide as the
+   panel's own content: the search box and the categories). */
+.settings-popup .bookmark-popup__title {
+  width: var(--size-settings-panel);
+  font-size: calc(2 * var(--size-font-md));
+  text-align: center;
+}
+
+/* In the top right corner, as far from the top as from the right, rather than centred on the tall title's line. */
+.settings-popup .bookmark-popup__close {
+  position: absolute;
+  top: var(--size-spacing-md);
+  right: var(--size-spacing-md);
+}
+
+/* ── THE REST OF THE WINDOW WHILE OPEN ──────────────────────────────── */
+
+/* Only the popup, the toolbar's Settings button (which closes it) and the window's own buttons take the pointer;
+   everything else is dimmed like a disabled button until the popup closes. The popup keeps Tab inside itself. */
+.app-shell[data-settings-open] {
+  pointer-events: none;
+}
+
+.app-shell[data-settings-open] :is(.settings-popup, [data-settings-toggle], .window-controls) {
+  pointer-events: auto;
+}
+
+.app-shell[data-settings-open]
+  :is(button, input, [role='tab'], .tab-bar__tab, .zoom-control__suffix):not(.settings-popup *, [data-settings-toggle], .window-controls *) {
+  opacity: 0.4;
+  transition: opacity 120ms ease-out;
+}
+
+.settings-popup__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: var(--size-spacing-md);
+}
+
+/* ── CATEGORY PANEL ─────────────────────────────────────────────────── */
+
+/* A vertical rule down its right side parts the categories from the open one, down to the popup's bottom edge like
+   the content's scrollbar. */
+.settings-popup__panel {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-spacing-sm);
+  width: var(--size-settings-panel);
+  margin-bottom: calc(-1 * var(--size-spacing-md));
+  padding: 0 var(--size-spacing-md) var(--size-spacing-md) 0;
+
+  border-right: 1px solid var(--color-panel-border);
+}
+
+/* Drawn by the address bar's rules (address-bar.css): the same pill, hover border and glow, and focus border and
+   glow, fading in and out the same way. */
+.settings-popup__search {
+  display: flex;
+  align-items: center;
+  gap: var(--size-spacing-sm);
+  height: 30px;
+  padding: 0 var(--size-spacing-md);
+
+  background: var(--color-address-bg);
+  border: 1px solid var(--color-address-border);
+  border-radius: var(--size-radius-pill);
+  color: var(--color-address-placeholder);
+
+  transition:
+    border-color 180ms ease-out,
+    box-shadow 180ms ease-out;
+}
+
+.settings-popup__search:hover {
+  border-color: var(--color-address-border-hover);
+  box-shadow: var(--shadow-hover-glow);
+}
+
+/* After the hover rule, as in the address bar: focused, it keeps its accent border under the pointer. */
+.settings-popup__search:focus-within {
+  border-color: var(--color-address-border-focus);
+  box-shadow: var(--shadow-focus-glow);
+}
+
+.settings-popup__search-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+
+  background: transparent;
+  border: none;
+  outline: none;
+
+  font-size: var(--size-font-md);
+  color: var(--color-address-text);
+}
+
+.settings-popup__search-input::placeholder {
+  color: var(--color-address-placeholder);
+}
+
+.settings-popup__categories {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-popup__category {
+  display: flex;
+  align-items: center;
+  gap: var(--size-spacing-sm);
+  height: 34px;
+  padding: 0 var(--size-spacing-sm);
+
+  background: transparent;
+  border: none;
+  border-radius: var(--size-radius-sm);
+
+  font-size: var(--size-font-sm);
+  color: var(--color-tab-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+/* The open one: the accent behind it, as a selected workspace has. */
+.settings-popup__category--selected {
+  background: rgba(var(--color-accent-rgb), 0.18);
+  color: var(--color-tab-text-active);
+}
+
+/* ── CONTENT ────────────────────────────────────────────────────────── */
+
+/* Reaches out over the popup's own padding to its right and bottom edges, so its scrollbar runs down the popup's
+   side as a note's does down its frame; the padding put back inside keeps the settings where they were. */
+.settings-popup__content {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  margin: 0 calc(-1 * var(--size-spacing-md)) calc(-1 * var(--size-spacing-md)) 0;
+  padding: 0 calc(var(--size-spacing-sm) + var(--size-spacing-md)) calc(2 * var(--size-spacing-md))
+    var(--size-spacing-sm);
+  outline: none;
+}
+
+.settings-popup__empty {
+  margin: var(--size-spacing-lg) 0;
+  font-size: var(--size-font-sm);
+  font-style: italic;
+  color: var(--color-address-placeholder);
+}
+
+/* Search's matches: one row each, the category it's in on the right. */
+.settings-popup__results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-popup__result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 var(--size-spacing-sm);
+
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--color-panel-border);
+
+  font-size: var(--size-font-sm);
+  color: var(--color-tab-text-active);
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-popup__result:hover,
+.settings-popup__result:focus-visible {
+  background: var(--color-button-hover-bg);
+}
+
+.settings-popup__result-category {
+  color: var(--color-address-placeholder);
+}
+
+/* ── RESET ──────────────────────────────────────────────────────────── */
+
+/* The category's Reset, below its last setting, at the end of what scrolls. No rule above it: the only rules are under
+   the sections' titles. */
+.settings-popup__reset {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-spacing-md);
+  margin-top: var(--size-spacing-lg);
+}
+
+.settings-popup__reset-label {
+  font-size: var(--size-font-md);
+  color: var(--color-tab-text-active);
+}
+
+/* ── NARROW ─────────────────────────────────────────────────────────── */
+
+/* A narrow popup keeps only the categories' icons, and search waits for a wider one. */
+@container (max-width: 640px) {
+  .settings-popup__panel {
+    width: auto;
+  }
+
+  /* The panel is only icons now: the title goes back to the left. */
+  .settings-popup .bookmark-popup__title {
+    width: auto;
+    text-align: left;
+  }
+
+  .settings-popup__search,
+  .settings-popup__category-title {
+    display: none;
+  }
+}

@@ -1,13 +1,13 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-17
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFDocument } from 'pdf-lib';
-import { test, expect, findTabPage, openNote } from './fixtures';
+import { test, expect, openNote, openPdf } from './fixtures';
 
 let dir = '';
 
@@ -27,15 +27,9 @@ test.describe('a PDF tab', () => {
     }
     const pdfPath = join(dir, 'six.pdf');
     writeFileSync(pdfPath, await document.save());
-    await electronApp.evaluate(({ dialog }, path) => {
-      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [path] })) as typeof dialog.showOpenDialog;
-    }, pdfPath);
-
-    await window.evaluate(() => window.portalogia.createPdfTab());
+    const pdf = await openPdf(electronApp, window, pdfPath);
     const toolbar = window.locator('.pdf-toolbar');
-    await toolbar.getByRole('button', { name: /^Open/ }).first().click();
     // The page box is in the PDF page's own stat bar.
-    const pdf = await findTabPage(electronApp, 'pdf.html');
     await expect(pdf.locator('.pdf-status__total')).toHaveText('/ 6');
 
     const back = toolbar.getByRole('button', { name: 'Back' });

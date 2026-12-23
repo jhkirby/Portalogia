@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-21
 
 import { contextBridge, ipcRenderer } from 'electron';
 import {
@@ -9,15 +9,17 @@ import {
   type AdBlockState,
   type AudioStatus,
   type BluetoothStatus,
-  type ColorPickerColorChangedPayload,
   type ContentSnapshotMessage,
+  type UnfocusCoverMessage,
   type IpcResult,
   type PortalogiaApi,
   type PageStats,
+  type SecretDeleteRequest,
   type WeatherState,
   type WifiStatus,
   type WindowState,
 } from '@shared/ipc-contract';
+import type { Settings } from '@shared/settings';
 import type { BrowserState } from '@shared/tab-state';
 
 /**
@@ -35,6 +37,8 @@ const api: PortalogiaApi = {
   createTab: (url) => invoke(IpcChannel.TabsCreate, { url }),
   closeTab: (id) => invoke(IpcChannel.TabsClose, { id }),
   duplicateTab: (id) => invoke(IpcChannel.TabsDuplicate, { id }),
+  copyTabAddress: (id) => invoke(IpcChannel.TabsCopyAddress, { id }),
+  saveQrCode: (id) => ipcRenderer.send(IpcChannel.TabsSaveQrCode, { id }),
   activateTab: (id) => invoke(IpcChannel.TabsActivate, { id }),
   toggleTabSelection: (id) => invoke(IpcChannel.TabsToggleSelect, { id }),
   selectTabRange: (id) => invoke(IpcChannel.TabsSelectRange, { id }),
@@ -46,6 +50,8 @@ const api: PortalogiaApi = {
   reload: (id) => invoke(IpcChannel.TabsReload, { id }),
   stop: (id) => invoke(IpcChannel.TabsStop, { id }),
   toggleTrace: (id) => invoke(IpcChannel.TraceToggle, { id }),
+  toggleAddressMode: (id) => invoke(IpcChannel.TabsToggleAddressMode, { id }),
+  setSearchEngine: (engine) => invoke(IpcChannel.SearchSetEngine, { engine }),
   getState: () => invoke(IpcChannel.TabsGetState),
   onStateChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, state: BrowserState): void => {
@@ -78,11 +84,14 @@ const api: PortalogiaApi = {
     return () => ipcRenderer.removeListener(IpcChannel.HistoryChanged, handler);
   },
   searchHistory: (type, query) => invoke(IpcChannel.HistorySearch, { type, query }),
+  recentSearches: (query) => invoke(IpcChannel.RecentSearches, { query }),
   openPdfPath: (id, path) => ipcRenderer.send(IpcChannel.PdfOpenPath, { id, path }),
   openPdfFile: (id) => invoke(IpcChannel.PdfOpenFile, { id }),
   renamePdfFile: (id, name) => invoke(IpcChannel.PdfRename, { id, name }),
   goToPdfPage: (id, page) => invoke(IpcChannel.PdfGoToPage, { id, page }),
   setPointerMode: (id, mode) => invoke(IpcChannel.TabsSetPointerMode, { id, mode }),
+  setAutofill: (id, autofill) => invoke(IpcChannel.TabsSetAutofill, { id, autofill }),
+  setLocalNetwork: (id, allowed) => invoke(IpcChannel.TabsSetLocalNetwork, { id, allowed }),
   createMarkdownTab: () => invoke(IpcChannel.TabsCreateMarkdown),
   openMarkdownFile: (id) => invoke(IpcChannel.MarkdownOpenFile, { id }),
   openLocalPage: (id) => invoke(IpcChannel.TabsOpenLocalPage, { id }),
@@ -99,6 +108,7 @@ const api: PortalogiaApi = {
   openMarkdownBookmark: (id, bookmarkId) => ipcRenderer.send(IpcChannel.MarkdownOpenBookmark, { id, bookmarkId }),
   openMarkdownPath: (id, path) => ipcRenderer.send(IpcChannel.MarkdownOpenPath, { id, path }),
   revertPage: (id) => invoke(IpcChannel.TabsRevertPage, { id }),
+  deleteSecret: (id, secretId) => invoke(IpcChannel.TabsDeleteSecret, { id, secretId }),
 
   createWorkspace: (name) => invoke(IpcChannel.WorkspacesCreate, { name }),
   createWorkspaceWithTab: (tabId) => invoke(IpcChannel.WorkspacesCreateWithTab, { tabId }),
@@ -113,7 +123,7 @@ const api: PortalogiaApi = {
   openWorkspaceImage: (id) => invoke(IpcChannel.WorkspaceImagesOpen, { id }),
   removeWorkspaceImage: (id) => invoke(IpcChannel.WorkspaceImagesRemove, { id }),
   renameWorkspaceImage: (id, name) => invoke(IpcChannel.WorkspaceImagesRename, { id, name }),
-  openWorkspaceInNewWindow: () => ipcRenderer.send(IpcChannel.WorkspaceOpenInNewWindow),
+  openNewWindow: () => ipcRenderer.send(IpcChannel.WindowOpenNew),
 
   addBookmark: (title, url) => invoke(IpcChannel.BookmarksAdd, { title, url }),
   removeBookmark: (id) => invoke(IpcChannel.BookmarksRemove, { id }),
@@ -138,6 +148,11 @@ const api: PortalogiaApi = {
     ipcRenderer.on(IpcChannel.NewTabMenuCloseRequested, handler);
     return () => ipcRenderer.removeListener(IpcChannel.NewTabMenuCloseRequested, handler);
   },
+  onSecretDeleteRequested: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, request: SecretDeleteRequest): void => listener(request);
+    ipcRenderer.on(IpcChannel.TabsSecretDeleteRequested, handler);
+    return () => ipcRenderer.removeListener(IpcChannel.TabsSecretDeleteRequested, handler);
+  },
   onRevertRequested: (listener) => {
     const handler = (): void => listener();
     ipcRenderer.on(IpcChannel.TabsRevertRequested, handler);
@@ -148,18 +163,6 @@ const api: PortalogiaApi = {
     ipcRenderer.on(IpcChannel.ExportMenuCloseRequested, handler);
     return () => ipcRenderer.removeListener(IpcChannel.ExportMenuCloseRequested, handler);
   },
-  syncColorPicker: (payload) => ipcRenderer.send(IpcChannel.ColorPickerSync, payload),
-  onColorPickerColorChanged: (listener) => {
-    const handler = (_event: Electron.IpcRendererEvent, payload: ColorPickerColorChangedPayload): void =>
-      listener(payload);
-    ipcRenderer.on(IpcChannel.ColorPickerColorChanged, handler);
-    return () => ipcRenderer.removeListener(IpcChannel.ColorPickerColorChanged, handler);
-  },
-  onColorPickerCloseRequested: (listener) => {
-    const handler = (): void => listener();
-    ipcRenderer.on(IpcChannel.ColorPickerCloseRequested, handler);
-    return () => ipcRenderer.removeListener(IpcChannel.ColorPickerCloseRequested, handler);
-  },
 
   enterSplitView: (secondaryId) => invoke(IpcChannel.SplitEnter, { secondaryId }),
   exitSplitView: () => invoke(IpcChannel.SplitExit),
@@ -169,6 +172,7 @@ const api: PortalogiaApi = {
   toggleSplitScreen: () => invoke(IpcChannel.SplitToggle),
   swapSplitSides: () => invoke(IpcChannel.SplitSwap),
   focusContent: () => invoke(IpcChannel.TabsFocusContent),
+  setContentState: (state, source) => invoke(IpcChannel.TabsSetContentState, { state, source }),
 
   setFocusMode: (enabled) => invoke(IpcChannel.FocusModeSet, { enabled }),
   setLaserPointer: (enabled) => invoke(IpcChannel.LaserPointerSet, { enabled }),
@@ -177,6 +181,7 @@ const api: PortalogiaApi = {
   setTextTool: (enabled) => invoke(IpcChannel.TextToolSet, { enabled }),
   setPen: (enabled) => invoke(IpcChannel.PenSet, { enabled }),
   setCrop: (enabled) => invoke(IpcChannel.CropSet, { enabled }),
+  setElementSelector: (enabled) => invoke(IpcChannel.ElementSelectorSet, { enabled }),
   closePdfFile: (id) => invoke(IpcChannel.PdfCloseFile, { id }),
   deletePdfFile: (id) => invoke(IpcChannel.PdfDeleteFile, { id }),
   exportPdfFile: (id) => invoke(IpcChannel.PdfExport, { id }),
@@ -203,12 +208,33 @@ const api: PortalogiaApi = {
     return () => ipcRenderer.removeListener(IpcChannel.UiContentSnapshot, handler);
   },
   reportContentSnapshotShown: (id) => ipcRenderer.send(IpcChannel.ContentSnapshotShown, { id }),
+  onUnfocusCover: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, message: UnfocusCoverMessage): void => listener(message);
+    ipcRenderer.on(IpcChannel.UiUnfocusCover, handler);
+    return () => ipcRenderer.removeListener(IpcChannel.UiUnfocusCover, handler);
+  },
+  reportUnfocusCoverShown: (id) => ipcRenderer.send(IpcChannel.UnfocusCoverShown, { id }),
   onOpenTabSearch: (listener) => {
     const handler = (): void => listener();
     ipcRenderer.on(IpcChannel.UiOpenTabSearch, handler);
     return () => ipcRenderer.removeListener(IpcChannel.UiOpenTabSearch, handler);
   },
 
+  onBookmarkShortcut: (listener) => {
+    const handler = (): void => listener();
+    ipcRenderer.on(IpcChannel.UiBookmarkShortcut, handler);
+    return () => ipcRenderer.removeListener(IpcChannel.UiBookmarkShortcut, handler);
+  },
+  onOpenBookmarkPopup: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: unknown): void => {
+      const request = payload as { tabId?: unknown; title?: unknown; url?: unknown } | null;
+      if (request && typeof request.tabId === 'string' && typeof request.title === 'string' && typeof request.url === 'string') {
+        listener({ tabId: request.tabId, title: request.title, url: request.url });
+      }
+    };
+    ipcRenderer.on(IpcChannel.UiOpenBookmarkPopup, handler);
+    return () => ipcRenderer.removeListener(IpcChannel.UiOpenBookmarkPopup, handler);
+  },
   onFocusAddressBar: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, payload?: { clear?: boolean }): void => listener(payload?.clear === true);
     ipcRenderer.on(IpcChannel.UiFocusAddressBar, handler);
@@ -248,6 +274,32 @@ const api: PortalogiaApi = {
   prepareThemeFade: async () => {
     await ipcRenderer.invoke(IpcChannel.ThemePrepareFade);
   },
+  getSettings: () => ipcRenderer.invoke(IpcChannel.SettingsGet),
+  setSettings: (category, patch) => ipcRenderer.invoke(IpcChannel.SettingsSet, { category, patch }),
+  resetSettings: (target) => ipcRenderer.invoke(IpcChannel.SettingsReset, { target }),
+  markSettingsMigrated: () => ipcRenderer.send(IpcChannel.SettingsMigrated),
+  changePassword: (current, next) => ipcRenderer.invoke(IpcChannel.SettingsChangePassword, { current, next }),
+  resetCodeApprovals: () => ipcRenderer.send(IpcChannel.SettingsResetCodeApprovals),
+  getAboutInfo: () => ipcRenderer.invoke(IpcChannel.SettingsAbout),
+  getSpellcheckLanguages: () => ipcRenderer.invoke(IpcChannel.SettingsSpellcheckLanguages),
+  pickFolder: () => ipcRenderer.invoke(IpcChannel.SettingsPickFolder),
+  openLicences: () => ipcRenderer.send(IpcChannel.SettingsOpenLicences),
+  exportSettings: () => ipcRenderer.invoke(IpcChannel.SettingsExport),
+  importSettings: () => ipcRenderer.invoke(IpcChannel.SettingsImport),
+  exportKeybindings: () => ipcRenderer.invoke(IpcChannel.SettingsKeysExport),
+  importKeybindings: () => ipcRenderer.invoke(IpcChannel.SettingsKeysImport),
+  setKeyRecording: (on: boolean) => ipcRenderer.send(IpcChannel.SettingsKeyRecording, on === true),
+  getPrivacyInfo: () => ipcRenderer.invoke(IpcChannel.SettingsPrivacyInfo),
+  refreshAdBlockLists: () => ipcRenderer.invoke(IpcChannel.SettingsAdBlockRefresh),
+  findCity: (query) => ipcRenderer.invoke(IpcChannel.SettingsFindCity, query),
+  clearBrowsingData: (request) => ipcRenderer.invoke(IpcChannel.SettingsClearData, request),
+  revokePermission: (origin, permission) =>
+    ipcRenderer.invoke(IpcChannel.SettingsRevokePermission, { origin, permission }),
+  onSettingsChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, settings: Settings): void => listener(settings);
+    ipcRenderer.on(IpcChannel.SettingsChanged, handler);
+    return () => ipcRenderer.removeListener(IpcChannel.SettingsChanged, handler);
+  },
   getAdBlockState: () => ipcRenderer.invoke(IpcChannel.AdBlockGetState),
   onAdBlockState: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, state: AdBlockState): void => listener(state);
@@ -259,6 +311,7 @@ const api: PortalogiaApi = {
   setAccentColor: (rgb) => ipcRenderer.send(IpcChannel.AccentColorSet, rgb),
 
   minimizeWindow: () => ipcRenderer.send(IpcChannel.WindowMinimize),
+  lockApp: () => ipcRenderer.send(IpcChannel.AppLock),
   toggleMaximizeWindow: () => ipcRenderer.send(IpcChannel.WindowToggleMaximize),
   closeWindow: () => ipcRenderer.send(IpcChannel.WindowClose),
   getWindowState: () => ipcRenderer.invoke(IpcChannel.WindowGetState),
@@ -315,6 +368,19 @@ const api: PortalogiaApi = {
 };
 
 contextBridge.exposeInMainWorld('portalogia', api satisfies PortalogiaApi);
+
+// A copy or cut in the chrome (the address bar…): main reads what went on the clipboard and says how much in return,
+// kept on `<html>` for the stat bar's "Copied N bytes" (`CopiedNotice`) — the same as a note's, PDF's or terminal's
+// page does for its own.
+const reportCopy = (): void => ipcRenderer.send(IpcChannel.TabPageCopied);
+window.addEventListener('copy', reportCopy, true);
+window.addEventListener('cut', reportCopy, true);
+ipcRenderer.on(IpcChannel.TabCopied, (_event, bytes: unknown) => {
+  if (typeof bytes === 'number' && Number.isFinite(bytes) && bytes > 0) {
+    document.documentElement.dataset.copiedBytes = String(Math.round(bytes));
+    window.dispatchEvent(new Event('portalogia-copied'));
+  }
+});
 
 // Tells main whether the keyboard is in something you type into, so a shortcut that is also an editing key
 // (Ctrl+Left/Right jumping a word) can leave the caret alone instead of switching tabs. A `contenteditable`

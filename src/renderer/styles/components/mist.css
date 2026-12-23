@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-11-12 */
+   Last Modified: 2026-12-21 */
 
 /* ── MIST ─────────────────────────────────────────────────────────────── */
 /* Mist drifting across the tab row's and the sidebar's backgrounds (`Mist`). Like the pointer's glow
@@ -100,6 +100,61 @@
 
   to {
     transform: translate(-36%, -8%) scale(0.9, 1.15);
+  }
+}
+
+/* ── A large panel (the password screen's): broad wisps wandering across it, both ways ── */
+
+.mist--panel .mist__wisp {
+  width: 55%;
+  height: 60%;
+  filter: blur(28px);
+}
+
+.mist--panel .mist__wisp--1 {
+  --mist-path: mist-panel-a;
+  --mist-duration: 29s;
+  --mist-delay: -7s;
+
+  top: 5%;
+  left: -10%;
+}
+
+.mist--panel .mist__wisp--2 {
+  --mist-path: mist-panel-b;
+  --mist-duration: 37s;
+  --mist-delay: -19s;
+
+  top: 40%;
+  left: 40%;
+}
+
+.mist--panel .mist__wisp--3 {
+  --mist-path: mist-panel-a;
+  --mist-duration: 43s;
+  --mist-delay: -31s;
+
+  top: 55%;
+  left: 0;
+}
+
+@keyframes mist-panel-a {
+  from {
+    transform: translate(-12%, -10%) scale(1, 0.9);
+  }
+
+  to {
+    transform: translate(60%, 18%) scale(1.2, 1.1);
+  }
+}
+
+@keyframes mist-panel-b {
+  from {
+    transform: translate(20%, 12%) scale(1.1, 1);
+  }
+
+  to {
+    transform: translate(-55%, -24%) scale(0.9, 1.15);
   }
 }
 

@@ -1,9 +1,9 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-27
+// Last Modified: 2026-12-21
 
-import type { WeatherState } from '@shared/ipc-contract';
+import type { WeatherReading, WeatherState } from '@shared/ipc-contract';
 
 /**
  * Approximate location from the computer's public IP address, tried in order. No key needed for either. ipapi.co
@@ -38,7 +38,7 @@ export type Fetcher = (url: string) => Promise<{ ok: boolean; json(): Promise<un
  * @param url The address.
  * @returns Whether it succeeded, and its parsed body.
  */
-async function fetchJsonCapped(url: string): Promise<{ ok: boolean; json(): Promise<unknown> }> {
+export async function fetchJsonCapped(url: string): Promise<{ ok: boolean; json(): Promise<unknown> }> {
   const response = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(15_000) });
   if (!response.ok || !response.body) {
     return { ok: false, json: async () => null };
@@ -63,6 +63,13 @@ interface Coordinates {
   readonly longitude: number;
 }
 
+/** A city from Privacy → Weather. */
+export interface WeatherPlace extends Coordinates {
+  readonly name: string;
+}
+
+const NO_WEATHER: WeatherState = { temperatureF: null, readings: [] };
+
 /**
  * Reads a finite number field off a JSON object of unknown shape.
  * @param value The parsed JSON.
@@ -81,10 +88,12 @@ function numberField(value: unknown, key: string): number | null {
  * The outside temperature where the computer is, in whole degrees Fahrenheit,
  * for the titlebar (Portalogia may cover the whole screen, taskbar included).
  * The place comes from the public IP address (ipapi.co, or ipwho.is), which is close enough
- * for weather, and the temperature from Open-Meteo.
+ * for weather, and the temperature from Open-Meteo. With cities typed in Privacy → Weather
+ * (`setPlaces`), only they are asked about, and the IP address is never looked up.
  */
 export class WeatherMonitor {
-  private state: WeatherState = { temperatureF: null };
+  private state: WeatherState = NO_WEATHER;
+  private places: readonly WeatherPlace[] = [];
   private location: { coordinates: Coordinates; foundAt: number } | null = null;
   private timer: NodeJS.Timeout | null = null;
   private active = false;
@@ -103,6 +112,33 @@ export class WeatherMonitor {
   /** The state as last fetched. */
   public get current(): WeatherState {
     return this.state;
+  }
+
+  /**
+   * Privacy → Weather's cities. With any, only they are asked about and the computer's location is never looked up
+   * (SEC-024); with none, the location comes from the IP address, as before. A change fetches again at once.
+   */
+  public setPlaces(places: readonly WeatherPlace[]): void {
+    const same =
+      places.length === this.places.length &&
+      places.every((place, at) => {
+        const before = this.places[at];
+        return before?.name === place.name && before.latitude === place.latitude && before.longitude === place.longitude;
+      });
+    if (same) {
+      return;
+    }
+    this.places = places;
+    this.setState(NO_WEATHER);
+    if (this.active) {
+      this.schedule(0);
+    }
+  }
+
+  /** Stops fetching and forgets the temperatures: Privacy → Weather was turned off. */
+  public clear(): void {
+    this.stop();
+    this.setState(NO_WEATHER);
   }
 
   /** Fetches the temperature now, then every `REFRESH_MS` (sooner after a failure) until `stop`. */
@@ -160,28 +196,55 @@ export class WeatherMonitor {
    */
   public async refresh(): Promise<boolean> {
     try {
-      const coordinates = await this.locate();
-      const url =
-        `${FORECAST_URL}?latitude=${coordinates.latitude}&longitude=${coordinates.longitude}` +
-        '&current=temperature_2m&temperature_unit=fahrenheit';
-      const response = await this.fetcher(url);
-      if (!response.ok) {
+      const places = this.places;
+      const readings: WeatherReading[] = [];
+      if (places.length > 0) {
+        for (const place of places) {
+          const temperatureF = await this.temperatureAt(place);
+          // A city that didn't answer keeps its last reading.
+          const last = this.state.readings.find((reading) => reading.place === place.name);
+          const reading = temperatureF !== null ? { place: place.name, temperatureF } : last;
+          if (reading) {
+            readings.push(reading);
+          }
+        }
+      } else {
+        const temperatureF = await this.temperatureAt(await this.locate());
+        if (temperatureF !== null) {
+          readings.push({ place: null, temperatureF });
+        }
+      }
+      // Cities changed while this ran: its readings are for the old ones.
+      if (places !== this.places || readings.length === 0) {
         return false;
       }
-      const body = await response.json();
-      const current = typeof body === 'object' && body !== null ? (body as Record<string, unknown>)['current'] : null;
-      const temperature = numberField(current, 'temperature_2m');
-      if (temperature === null) {
-        return false;
-      }
-      const rounded = Math.round(temperature);
-      if (rounded !== this.state.temperatureF) {
-        this.state = { temperatureF: rounded };
-        this.onChange(this.state);
-      }
+      this.setState({ temperatureF: readings[0]?.temperatureF ?? null, readings });
       return true;
     } catch {
       return false;
+    }
+  }
+
+  /** @returns The temperature at a place in whole degrees Fahrenheit, or `null` if it couldn't be fetched. */
+  private async temperatureAt(coordinates: Coordinates): Promise<number | null> {
+    const url =
+      `${FORECAST_URL}?latitude=${coordinates.latitude}&longitude=${coordinates.longitude}` +
+      '&current=temperature_2m&temperature_unit=fahrenheit';
+    const response = await this.fetcher(url);
+    if (!response.ok) {
+      return null;
+    }
+    const body = await response.json();
+    const current = typeof body === 'object' && body !== null ? (body as Record<string, unknown>)['current'] : null;
+    const temperature = numberField(current, 'temperature_2m');
+    return temperature === null ? null : Math.round(temperature);
+  }
+
+  /** Changes the state, telling the listener only if something it shows changed. */
+  private setState(next: WeatherState): void {
+    if (JSON.stringify(next) !== JSON.stringify(this.state)) {
+      this.state = next;
+      this.onChange(next);
     }
   }
 

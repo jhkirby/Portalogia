@@ -1,9 +1,10 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-21
 
 import { BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron';
+import { toAccelerator, type CommandId } from '@shared/keybindings';
 import type { AdBlocker } from '../adblock/AdBlocker';
 import type { TabManager } from '../browser/TabManager';
 
@@ -26,26 +27,72 @@ import type { TabManager } from '../browser/TabManager';
  *   workspace (and that workspace's fresh home tab) rather than the
  *   restored session `launchWindow`'s default `onReady` would otherwise
  *   give it — see "New Window" below.
- * @param onOpenWorkspaceInNewWindow Opens an independent, navigation-linked
- *   twin of the frontmost window's active tab in a brand-new window, leaving
- *   that tab (and everything else about the frontmost window) untouched —
- *   see "Open Tab in New Window" below.
+ * @param onOpenNewWindow Opens a new window on the next workspace no window
+ *   shows yet, leaving the frontmost window untouched — see "Open New Window"
+ *   below.
  * @param adBlocker The app-wide ad blocker, for the View menu's on/off switch.
+ * @param onLock Covers every window until the password is given.
+ * @param keysFor Each command's keys now (Settings → Keybindings): the menu is built again when they change.
  */
+/**
+ * A menu item as the template writes it: with the command whose keys it shows (Settings → Keybindings) in place of a
+ * fixed accelerator. `withKeys` turns it into Electron's own.
+ */
+interface TemplateItem extends Omit<MenuItemConstructorOptions, 'submenu'> {
+  readonly command?: CommandId;
+  readonly submenu?: TemplateItem[];
+}
+
+/**
+ * The template with each command's keys now: its first as the item's accelerator, and each other as a hidden copy of
+ * the item (a hidden item's accelerator still works), so one action doesn't show twice. A display-only item
+ * (`registerAccelerator: false`, whose keys `TabManager` takes itself) gets no copies.
+ * @param items The template.
+ * @param keysFor A command's keys now.
+ */
+function withKeys(items: readonly TemplateItem[], keysFor: (id: CommandId) => readonly string[]): MenuItemConstructorOptions[] {
+  return items.flatMap((item): MenuItemConstructorOptions[] => {
+    const { command, submenu, ...rest } = item;
+    const resolved: MenuItemConstructorOptions = submenu ? { ...rest, submenu: withKeys(submenu, keysFor) } : rest;
+    if (command === undefined) {
+      return [resolved];
+    }
+    const [first, ...others] = keysFor(command);
+    if (first === undefined) {
+      return [resolved];
+    }
+    const copies =
+      item.registerAccelerator === false
+        ? []
+        : others.map((chord): MenuItemConstructorOptions => {
+            // A copy has no id: `getMenuItemById` finds the shown item.
+            const copy = { ...resolved };
+            delete copy.id;
+            return { ...copy, accelerator: toAccelerator(chord), visible: false };
+          });
+    return [{ ...resolved, accelerator: toAccelerator(first) }, ...copies];
+  });
+}
+
+/** The "Open New Window" item's id, for `main/index.ts` to enable it only while some workspace is open in no window. */
+export const OPEN_NEW_WINDOW_MENU_ID = 'open-new-window';
+
 export function buildMenu(
   getTabManager: () => TabManager | null,
   getActiveTabId: () => string | null,
   onNewWindow: () => void,
-  onOpenWorkspaceInNewWindow: () => void,
+  onOpenNewWindow: () => void,
   adBlocker: AdBlocker,
+  onLock: () => void,
+  keysFor: (id: CommandId) => readonly string[],
 ): void {
-  const template: MenuItemConstructorOptions[] = [
+  const template: TemplateItem[] = [
     {
       label: 'File',
       submenu: [
         {
           label: 'New Tab',
-          accelerator: 'CmdOrCtrl+N',
+          command: 'newTab',
           click: () => getTabManager()?.createTabAndFocusAddressBar(),
         },
         {
@@ -54,33 +101,35 @@ export function buildMenu(
           // seeded into a new window (`onNewWindow`), rather than the
           // current window's shared workspace list.
           label: 'New Window',
-          accelerator: 'CmdOrCtrl+Alt+N',
+          command: 'newWindow',
           click: () => onNewWindow(),
         },
         {
-          label: 'Open Tab in New Window',
-          accelerator: 'CmdOrCtrl+Shift+O',
-          click: () => onOpenWorkspaceInNewWindow(),
+          // Greyed out, its shortcut with it, while every workspace is open in a window (`main/index.ts`).
+          id: OPEN_NEW_WINDOW_MENU_ID,
+          label: 'Open New Window',
+          command: 'openNewWindow',
+          click: () => onOpenNewWindow(),
         },
         {
           label: 'New Terminal',
-          accelerator: 'CmdOrCtrl+>',
+          command: 'newTerminal',
           click: () => getTabManager()?.createTerminalTab(),
         },
         {
           label: 'New PDF Viewer',
-          accelerator: 'CmdOrCtrl+Shift+P',
+          command: 'newPdf',
           click: () => getTabManager()?.createPdfTab(),
         },
         {
           label: 'New Markdown Tab',
-          accelerator: 'CmdOrCtrl+Shift+M',
+          command: 'newMarkdown',
           click: () => getTabManager()?.createMarkdownTab(),
         },
         {
           // Does nothing unless the active tab is a Markdown note.
           label: 'Toggle Note View/Edit',
-          accelerator: 'CmdOrCtrl+Shift+G',
+          command: 'toggleNoteMode',
           click: () => {
             const id = getActiveTabId();
             if (id) {
@@ -91,7 +140,7 @@ export function buildMenu(
         {
           // The toolbar's Close button: does nothing unless the active tab is a PDF or Markdown tab with a file open.
           label: 'Close Open PDF or Note',
-          accelerator: 'CmdOrCtrl+Shift+C',
+          command: 'closeFile',
           click: () => {
             const id = getActiveTabId();
             if (id) {
@@ -102,22 +151,24 @@ export function buildMenu(
         },
         {
           label: 'New History Tab',
-          accelerator: 'CmdOrCtrl+Shift+H',
+          command: 'newHistory',
           click: () => getTabManager()?.createHistoryTab(),
         },
         {
           label: 'New Bookmarks Tab',
+          command: 'newBookmarks',
           click: () => getTabManager()?.createBookmarksTab(),
         },
         {
           label: 'New Secrets Tab',
+          command: 'newSecrets',
           click: () => getTabManager()?.createSecretsTab(),
         },
         {
           // Opens what the active tab shows: a PDF, a note, or a web page saved on the computer (each ignores the
           // others' kinds).
           label: 'Open File',
-          accelerator: 'CmdOrCtrl+O',
+          command: 'openFile',
           click: () => {
             const id = getActiveTabId();
             if (id) {
@@ -129,7 +180,7 @@ export function buildMenu(
         },
         {
           label: 'Duplicate Tab',
-          accelerator: 'CmdOrCtrl+Shift+D',
+          command: 'duplicateTab',
           click: () => {
             const id = getActiveTabId();
             if (id) {
@@ -139,37 +190,17 @@ export function buildMenu(
         },
         {
           label: 'Reopen Closed Tab',
-          accelerator: 'CmdOrCtrl+T',
-          click: () => getTabManager()?.restoreLastClosedTab(),
-        },
-        {
-          // Same action as above under its more conventional accelerator
-          // (most browsers use Shift+T for this, not plain T) — hidden so
-          // the menu doesn't show two entries for one action; the
-          // accelerator still registers regardless of visibility.
-          label: 'Reopen Closed Tab',
-          accelerator: 'CmdOrCtrl+Shift+T',
-          visible: false,
+          command: 'reopenClosedTab',
           click: () => getTabManager()?.restoreLastClosedTab(),
         },
         {
           label: 'New Workspace',
-          accelerator: 'CmdOrCtrl+Shift+N',
-          click: () => getTabManager()?.createWorkspace(),
-        },
-        {
-          // Same action as the visible entry above, under a second
-          // accelerator — hidden so the menu doesn't show two entries for
-          // one action; the accelerator still registers regardless of
-          // visibility.
-          label: 'New Workspace',
-          accelerator: 'CmdOrCtrl+Q',
-          visible: false,
+          command: 'newWorkspace',
           click: () => getTabManager()?.createWorkspace(),
         },
         {
           label: 'Close Tab',
-          accelerator: 'CmdOrCtrl+W',
+          command: 'closeTab',
           click: () => {
             const id = getActiveTabId();
             if (id) {
@@ -179,7 +210,7 @@ export function buildMenu(
         },
         {
           label: 'Close All Tabs',
-          accelerator: 'CmdOrCtrl+Shift+W',
+          command: 'closeAllTabs',
           click: () => getTabManager()?.closeAllTabs(),
         },
         {
@@ -188,7 +219,7 @@ export function buildMenu(
           // `removeWorkspace` itself refuses to act on the last remaining
           // workspace, so this can never close the window either.
           label: 'Close Workspace',
-          accelerator: 'CmdOrCtrl+Alt+W',
+          command: 'closeWorkspace',
           click: () => {
             const tabManager = getTabManager();
             tabManager?.removeSelectionOrActiveWorkspace();
@@ -196,22 +227,31 @@ export function buildMenu(
         },
         {
           label: 'Close All Workspaces',
-          accelerator: 'CmdOrCtrl+Shift+Alt+W',
+          command: 'closeAllWorkspaces',
           click: () => getTabManager()?.closeAllWorkspaces(),
         },
         { type: 'separator' },
         {
           label: 'Bookmark Page',
-          accelerator: 'CmdOrCtrl+B',
+          command: 'bookmarkPage',
+          // As the bookmark star: the popup asks for the name first (or, if bookmarked already, it's taken off).
+          click: () => getTabManager()?.requestBookmarkPopup(),
+        },
+        {
+          label: 'Create QR Code',
+          command: 'qrCode',
           click: () => {
             const id = getActiveTabId();
             if (id) {
-              getTabManager()?.toggleBookmark(id);
+              getTabManager()
+                ?.saveQrCode(id)
+                .catch((error: unknown) => console.error('[qr code] save failed:', error));
             }
           },
         },
         {
           label: 'Export Page to PDF…',
+          command: 'exportPdf',
           click: () => {
             const id = getActiveTabId();
             if (id) {
@@ -242,46 +282,48 @@ export function buildMenu(
     },
     {
       // A note's formatting, while it's being edited (a no-op otherwise). Display only: the keys reach the note through
-      // `TabManager` (`toggleBookmark`'s Ctrl+B, `handleMarkdownFormatShortcut`…), so they stay free everywhere else.
+      // `TabManager` (the page's Ctrl+B, `handleMarkdownFormatShortcut`…), so they stay free everywhere else.
       label: 'Format',
       submenu: (
         [
-          ['Bold', 'CmdOrCtrl+B', 'bold'],
-          ['Italic', 'CmdOrCtrl+I', 'italic'],
-          ['Highlight', null, 'highlight'],
-          ['Inline Code', null, 'inlineCode'],
-          ['Make a Link…', 'CmdOrCtrl+Shift+U', 'link'],
+          ['Bold', 'bold'],
+          ['Italic', 'italic'],
+          ['Highlight', 'highlight'],
+          ['Inline Code', 'inlineCode'],
+          ['Make a Link…', 'link'],
           null,
-          ['Normal Text', 'CmdOrCtrl+Alt+0', 'heading0'],
-          ['Heading 1', 'CmdOrCtrl+Alt+1', 'heading1'],
-          ['Heading 2', 'CmdOrCtrl+Alt+2', 'heading2'],
-          ['Heading 3', 'CmdOrCtrl+Alt+3', 'heading3'],
-          ['Heading 4', 'CmdOrCtrl+Alt+4', 'heading4'],
-          ['Heading 5', 'CmdOrCtrl+Alt+5', 'heading5'],
-          ['Heading 6', 'CmdOrCtrl+Alt+6', 'heading6'],
+          ['Normal Text', 'heading0'],
+          ['Heading 1', 'heading1'],
+          ['Heading 2', 'heading2'],
+          ['Heading 3', 'heading3'],
+          ['Heading 4', 'heading4'],
+          ['Heading 5', 'heading5'],
+          ['Heading 6', 'heading6'],
           null,
-          ['Numbered List', 'CmdOrCtrl+Shift+7', 'orderedList'],
-          ['Bulleted List', 'CmdOrCtrl+Shift+8', 'bulletList'],
-          ['Checklist', 'CmdOrCtrl+Shift+9', 'taskList'],
+          ['Numbered List', 'orderedList'],
+          ['Bulleted List', 'bulletList'],
+          ['Checklist', 'taskList'],
           null,
-          ['Callout…', 'CmdOrCtrl+Alt+C', 'callout'],
-          ['Divider', 'CmdOrCtrl+Alt+D', 'divider'],
-          ['Code Block', 'CmdOrCtrl+Shift+K', 'code'],
-          ['LaTeX Block', 'CmdOrCtrl+Shift+L', 'latex'],
-          ['Table…', null, 'table'],
-          ['Picture…', 'CmdOrCtrl+Alt+I', 'image'],
-          ['Raw HTML', 'CmdOrCtrl+Alt+H', 'html'],
+          ['Callout…', 'callout'],
+          ['Divider', 'divider'],
+          ['Code Block', 'code'],
+          ['LaTeX Block', 'latex'],
+          ['Table…', 'table'],
+          ['Picture…', 'image'],
+          ['Raw HTML', 'html'],
         ] as const
-      ).map((entry): MenuItemConstructorOptions =>
+      ).map((entry): TemplateItem =>
         entry === null
           ? { type: 'separator' }
           : {
               label: entry[0],
-              ...(entry[1] === null ? {} : { accelerator: entry[1], registerAccelerator: false }),
+              // Display only: the keys reach the note through `TabManager` (`handleMarkdownFormatShortcut`).
+              command: entry[1],
+              registerAccelerator: false,
               click: () => {
                 const id = getActiveTabId();
                 if (id) {
-                  getTabManager()?.applyMarkdownFormat(id, entry[2]);
+                  getTabManager()?.applyMarkdownFormat(id, entry[1]);
                 }
               },
             },
@@ -292,7 +334,7 @@ export function buildMenu(
       submenu: [
         {
           label: 'Back',
-          accelerator: 'Alt+Left',
+          command: 'back',
           // Display only, like Next Tab below: a text box edits with this key, so `TabManager` dispatches it
           // (standing aside while the caret is in one) instead of the menu.
           registerAccelerator: false,
@@ -305,7 +347,7 @@ export function buildMenu(
         },
         {
           label: 'Forward',
-          accelerator: 'Alt+Right',
+          command: 'forward',
           registerAccelerator: false,
           click: () => {
             const id = getActiveTabId();
@@ -316,7 +358,7 @@ export function buildMenu(
         },
         {
           label: 'Reload',
-          accelerator: 'CmdOrCtrl+R',
+          command: 'reload',
           click: () => {
             const id = getActiveTabId();
             if (id) {
@@ -325,8 +367,28 @@ export function buildMenu(
           },
         },
         {
+          label: 'Toggle URL / Search',
+          command: 'toggleAddressMode',
+          // Display only: `TabManager.handleWindowShortcut` takes the key for a web tab (in a note it stays LaTeX).
+          registerAccelerator: false,
+          click: () => {
+            const id = getActiveTabId();
+            if (id) {
+              getTabManager()?.toggleAddressMode(id);
+            }
+          },
+        },
+        {
+          label: 'Toggle Search with Google',
+          command: 'searchWithGoogle',
+          // Display only: `TabManager.handleWindowShortcut` takes the key from the chrome and every page alike,
+          // matched by physical key since Ctrl+Alt is AltGr on some layouts.
+          registerAccelerator: false,
+          click: () => getTabManager()?.toggleSearchWithGoogle(),
+        },
+        {
           label: 'Trace Site',
-          accelerator: 'CmdOrCtrl+Alt+T',
+          command: 'traceSite',
           // Display only: `TabManager.handleWindowShortcut` takes the key from the chrome and every page alike (and
           // the trace view's own page), matched by physical key since Ctrl+Alt is AltGr on some layouts.
           registerAccelerator: false,
@@ -339,7 +401,7 @@ export function buildMenu(
         },
         {
           label: 'Home',
-          accelerator: 'CmdOrCtrl+H',
+          command: 'home',
           click: () => {
             const id = getActiveTabId();
             if (id) {
@@ -351,17 +413,17 @@ export function buildMenu(
         { type: 'separator' },
         {
           label: 'Edit Workspace…',
-          accelerator: 'CmdOrCtrl+Shift+E',
+          command: 'editWorkspace',
           click: () => getTabManager()?.requestEditWorkspace(),
         },
         {
           label: 'Workspace Images…',
-          accelerator: 'CmdOrCtrl+Shift+S',
+          command: 'workspaceImages',
           click: () => getTabManager()?.requestWorkspaceImages(),
         },
         {
           label: 'Search Tabs…',
-          accelerator: 'CmdOrCtrl+K',
+          command: 'searchTabs',
           click: () => getTabManager()?.requestTabSearch(),
         },
         {
@@ -372,32 +434,20 @@ export function buildMenu(
         },
         {
           label: 'Toggle Ad Blocker for This Site',
-          accelerator: 'CmdOrCtrl+Shift+B',
-          click: () => {
-            const state = getTabManager()?.getState();
-            const tab = state?.tabs.find((candidate) => candidate.id === state.activeTabId);
-            if (tab?.kind !== 'browser') {
-              return;
-            }
-            let host = '';
-            try {
-              host = new URL(tab.url).hostname;
-            } catch {
-              return;
-            }
-            if (host) {
-              adBlocker.setSiteAllowed(host, !adBlocker.getState().allowedSites.includes(host));
-            }
-          },
+          command: 'adBlockSite',
+          // Display only: Ctrl+Alt is AltGr on many layouts, so `TabManager.handleWindowShortcut` takes the key by its
+          // physical place instead.
+          registerAccelerator: false,
+          click: () => getTabManager()?.toggleAdBlockForActiveSite(),
         },
         {
           label: 'Find',
-          accelerator: 'CmdOrCtrl+F',
+          command: 'find',
           click: () => getTabManager()?.openFind(),
         },
         {
           label: 'Focus Address Bar',
-          accelerator: 'CmdOrCtrl+/',
+          command: 'focusAddressBar',
           // Display only, like Next Tab below: the note editor binds this key, so `TabManager` dispatches it
           // (standing aside while the caret is in one) instead of the menu.
           registerAccelerator: false,
@@ -405,17 +455,17 @@ export function buildMenu(
         },
         {
           label: 'Toggle Focus Mode',
-          accelerator: 'CmdOrCtrl+Shift+F',
+          command: 'focusMode',
           click: () => getTabManager()?.toggleFocusMode(),
         },
         {
           label: 'Toggle Side Panel',
-          accelerator: 'CmdOrCtrl+Alt+B',
+          command: 'sidePanel',
           click: () => getTabManager()?.toggleSidePanel(),
         },
         {
           label: 'Edit PDF Sections',
-          accelerator: 'CmdOrCtrl+Alt+E',
+          command: 'editPdfSections',
           click: () => getTabManager()?.toggleSectionEditing(),
         },
         // The tools' entries below are display only: `TabManager.handleToolShortcut` dispatches their keys from the
@@ -423,81 +473,90 @@ export function buildMenu(
         // accelerator would take its key before any page saw it.
         {
           label: 'Pan Tool',
-          accelerator: 'Alt+1',
+          command: 'panTool',
           registerAccelerator: false,
           click: () => getTabManager()?.setActivePointerMode('pan'),
         },
         {
           label: 'Select Tool',
-          accelerator: 'Alt+2',
+          command: 'selectTool',
           registerAccelerator: false,
           click: () => getTabManager()?.setActivePointerMode('select'),
         },
         {
           label: 'Toggle Laser Pointer',
-          accelerator: 'CmdOrCtrl+I',
+          command: 'laserPointer',
           registerAccelerator: false,
           click: () => getTabManager()?.toggleLaserPointer(),
         },
         {
           label: 'Toggle Pen',
-          accelerator: 'CmdOrCtrl+P',
+          command: 'pen',
           registerAccelerator: false,
           click: () => getTabManager()?.togglePen(),
         },
         {
           label: 'Toggle Highlighter',
-          accelerator: 'CmdOrCtrl+J',
+          command: 'highlighter',
           registerAccelerator: false,
           click: () => getTabManager()?.toggleHighlighter(),
         },
         {
           label: 'Toggle Comments',
-          accelerator: 'CmdOrCtrl+M',
+          command: 'comments',
           registerAccelerator: false,
           click: () => getTabManager()?.toggleCommentTool(),
         },
         {
           label: 'Toggle Text Box',
-          accelerator: 'CmdOrCtrl+E',
+          command: 'textBox',
           registerAccelerator: false,
           click: () => getTabManager()?.toggleTextTool(),
         },
         {
           label: 'Toggle Crop',
-          accelerator: 'CmdOrCtrl+Shift+X',
+          command: 'crop',
           registerAccelerator: false,
           click: () => getTabManager()?.toggleCrop(),
         },
         {
+          label: 'Toggle Element Selector',
+          command: 'elementSelector',
+          registerAccelerator: false,
+          click: () => getTabManager()?.toggleElementSelector(),
+        },
+        {
           label: 'Revert Annotations',
-          accelerator: 'CmdOrCtrl+Shift+R',
+          command: 'revertAnnotations',
           registerAccelerator: false,
           // Confirmed first, as the Tools sidebar's Revert is: the chrome asks for "REVERT" to be typed.
           click: () => getTabManager()?.requestRevert(),
         },
         {
           label: 'Toggle Theme',
-          accelerator: 'CmdOrCtrl+D',
+          command: 'toggleTheme',
           click: () => getTabManager()?.requestToggleTheme(),
         },
         {
           // The two selected tabs side by side, or back to one; the key itself is handled in `handleWindowShortcut`.
           label: 'Split Screen',
-          accelerator: 'CmdOrCtrl+Alt+S',
+          command: 'splitScreen',
           registerAccelerator: false,
           click: () => getTabManager()?.toggleSplitScreen(),
         },
         { type: 'separator' },
         {
           label: 'Toggle Sidebar',
-          accelerator: 'CmdOrCtrl+L',
+          command: 'toggleSidebar',
+          // Display only: a focused tab's page keeps Ctrl+L, so `TabManager` takes it (`handleAppNavigationKey`), and
+          // only while the tab is unfocused or being edited.
+          registerAccelerator: false,
           click: () => getTabManager()?.toggleSidebar(),
         },
         { type: 'separator' },
         {
           label: 'Next Tab',
-          accelerator: 'CmdOrCtrl+Right',
+          command: 'nextTab',
           // Display only: Ctrl+Left/Right also jumps a word in a text box, so `TabManager`'s own key handling
           // (which can tell when the caret is in one) does the switching instead of the menu.
           registerAccelerator: false,
@@ -505,13 +564,13 @@ export function buildMenu(
         },
         {
           label: 'Previous Tab',
-          accelerator: 'CmdOrCtrl+Left',
+          command: 'previousTab',
           registerAccelerator: false,
           click: () => getTabManager()?.cycleTab(-1),
         },
         {
           label: 'Next Workspace',
-          accelerator: 'CmdOrCtrl+Down',
+          command: 'nextWorkspace',
           // Display only, like Next Tab below: a text box edits with this key, so `TabManager` dispatches it
           // (standing aside while the caret is in one) instead of the menu.
           registerAccelerator: false,
@@ -519,7 +578,7 @@ export function buildMenu(
         },
         {
           label: 'Previous Workspace',
-          accelerator: 'CmdOrCtrl+Up',
+          command: 'previousWorkspace',
           registerAccelerator: false,
           click: () => getTabManager()?.cycleWorkspace(-1),
         },
@@ -532,7 +591,7 @@ export function buildMenu(
           // zoom that tab's own `WebContentsView` instead, leaving the
           // chrome at native size.
           label: 'Actual Size',
-          accelerator: 'CmdOrCtrl+0',
+          command: 'actualSize',
           click: () => getTabManager()?.resetZoom(),
         },
         {
@@ -540,26 +599,17 @@ export function buildMenu(
           // Plain '=' rather than 'Plus' — 'Plus' matches only the
           // Shift-held report of the key on most layouts, which is why
           // this used to require Ctrl+Shift+= instead of just Ctrl+=.
-          accelerator: 'CmdOrCtrl+=',
-          click: () => getTabManager()?.zoomIn(),
-        },
-        {
-          // Same action under the accelerator some keyboard layouts need
-          // Shift to actually produce '+' on — hidden so the menu doesn't
-          // show two entries for one action.
-          label: 'Zoom In',
-          accelerator: 'CmdOrCtrl+Shift+=',
-          visible: false,
+          command: 'zoomIn',
           click: () => getTabManager()?.zoomIn(),
         },
         {
           label: 'Zoom Out',
-          accelerator: 'CmdOrCtrl+-',
+          command: 'zoomOut',
           click: () => getTabManager()?.zoomOut(),
         },
         {
           label: 'Focus Zoom',
-          accelerator: 'CmdOrCtrl+Shift+0',
+          command: 'focusZoom',
           click: () => getTabManager()?.requestFocusZoom(),
         },
         { type: 'separator' },
@@ -585,12 +635,12 @@ export function buildMenu(
       submenu: [
         {
           label: 'Minimize',
-          accelerator: 'CmdOrCtrl+Alt+M',
+          command: 'minimize',
           click: () => BrowserWindow.getFocusedWindow()?.minimize(),
         },
         {
           label: 'Maximize / Restore',
-          accelerator: 'CmdOrCtrl+Alt+Return',
+          command: 'maximize',
           click: () => {
             const window = BrowserWindow.getFocusedWindow();
             if (window?.isMaximized()) {
@@ -601,8 +651,15 @@ export function buildMenu(
           },
         },
         {
+          // Covers every window with the password screen. The menu goes while they're covered, so this can't fire
+          // again behind it.
+          label: 'Lock',
+          command: 'lock',
+          click: () => onLock(),
+        },
+        {
           label: 'Close Window',
-          accelerator: 'Alt+F4',
+          command: 'closeWindow',
           registerAccelerator: false,
           click: () => BrowserWindow.getFocusedWindow()?.close(),
         },
@@ -610,5 +667,5 @@ export function buildMenu(
     },
   ];
 
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(withKeys(template, keysFor)));
 }

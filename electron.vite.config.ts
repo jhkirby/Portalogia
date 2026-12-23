@@ -1,12 +1,12 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-21
 
 import { resolve } from 'node:path';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 import react from '@vitejs/plugin-react';
-import { buildAppPageCsp, buildTracePageCsp } from './src/shared/csp';
+import { buildAppPageCsp, buildSearchPageCsp, buildTracePageCsp } from './src/shared/csp';
 import { buildMarkdownCsp } from './src/shared/markdown/csp';
 
 // Shared alias so main, preload, and renderer all import the IPC contract
@@ -29,13 +29,13 @@ export default defineConfig({
     resolve: { alias: sharedAlias },
     build: {
       rollupOptions: {
-        // `terminal`, `suggestions`, `tooltip`, `colorPicker`, and
+        // `terminal`, `suggestions`, `tooltip` and
         // `tabZoom` are narrower preloads for a terminal tab's, the
         // address bar's suggestions overlay's, the collapsed sidebar's
-        // tooltip overlay's, the accent color picker's overlay's, and a
+        // tooltip overlay's, and a
         // browser tab's own `WebContentsView`s (see
         // `src/preload/terminal.ts`, `src/preload/suggestions.ts`,
-        // `src/preload/tooltip.ts`, `src/preload/colorPicker.ts`, and
+        // `src/preload/tooltip.ts`, and
         // `src/preload/tabZoom.ts`) — separate bundles so neither
         // sandboxed renderer ever has the full chrome-facing `PortalogiaApi`
         // in its preload, only the handful of channels each one needs.
@@ -44,18 +44,17 @@ export default defineConfig({
           terminal: resolve(__dirname, 'src/preload/terminal.ts'),
           suggestions: resolve(__dirname, 'src/preload/suggestions.ts'),
           tooltip: resolve(__dirname, 'src/preload/tooltip.ts'),
-          colorPicker: resolve(__dirname, 'src/preload/colorPicker.ts'),
           exportMenu: resolve(__dirname, 'src/preload/exportMenu.ts'),
           pdf: resolve(__dirname, 'src/preload/pdf.ts'),
           markdown: resolve(__dirname, 'src/preload/markdown.ts'),
           history: resolve(__dirname, 'src/preload/history.ts'),
           bookmarks: resolve(__dirname, 'src/preload/bookmarks.ts'),
           secrets: resolve(__dirname, 'src/preload/secrets.ts'),
-          secretPrompt: resolve(__dirname, 'src/preload/secretPrompt.ts'),
           find: resolve(__dirname, 'src/preload/find.ts'),
           tabZoom: resolve(__dirname, 'src/preload/tabZoom.ts'),
           laserPointer: resolve(__dirname, 'src/preload/laserPointer.ts'),
           trace: resolve(__dirname, 'src/preload/trace.ts'),
+          gate: resolve(__dirname, 'src/preload/gate.ts'),
         },
         // Sandboxed preload scripts are loaded through a synchronous
         // CommonJS loader and can't use `import` — with the package set to
@@ -68,6 +67,9 @@ export default defineConfig({
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
     resolve: { alias: sharedAlias },
+    // Bundled when the dev server starts, not found later: the password screen doesn't use zod but the app's window
+    // does, and a dependency found that late reloads every open page, the app's window mid-load among them.
+    optimizeDeps: { include: ['zod'] },
     plugins: [
       react(),
       {
@@ -82,7 +84,10 @@ export default defineConfig({
             ? buildMarkdownCsp(false)
             : context.filename.endsWith('trace.html')
               ? buildTracePageCsp(false)
-              : buildAppPageCsp(false);
+              : context.filename.endsWith('search.html')
+                ? // `frame-ancestors` only works as a header (main sends the full policy); a meta tag ignores it.
+                  buildSearchPageCsp(false).replace("; frame-ancestors 'none'", '')
+                : buildAppPageCsp(false);
           return html.replace('<head>', `<head>
     <meta http-equiv="Content-Security-Policy" content="${csp}" />`);
         },
@@ -90,29 +95,29 @@ export default defineConfig({
     ],
     build: {
       rollupOptions: {
-        // `terminal`, `suggestions`, `tooltip`, `colorPicker`, and
+        // `terminal`, `suggestions`, `tooltip` and
         // `laserPointer` are additional pages for a terminal tab's, the
         // address bar's suggestions overlay's, the collapsed sidebar's
-        // tooltip overlay's, the accent color picker's overlay's, and the
+        // tooltip overlay's, and the
         // laser pointer overlay's own `WebContentsView`s to load — see
         // `TabManager.createTerminalTab`, `SuggestionsOverlay`,
-        // `TooltipOverlay`, `ColorPickerOverlay`, and `LaserPointerOverlay`.
+        // `TooltipOverlay`, and `LaserPointerOverlay`.
         input: {
           index: resolve(__dirname, 'src/renderer/index.html'),
           terminal: resolve(__dirname, 'src/renderer/terminal.html'),
           suggestions: resolve(__dirname, 'src/renderer/suggestions.html'),
           tooltip: resolve(__dirname, 'src/renderer/tooltip.html'),
-          colorPicker: resolve(__dirname, 'src/renderer/color-picker.html'),
           exportMenu: resolve(__dirname, 'src/renderer/export-menu.html'),
           pdf: resolve(__dirname, 'src/renderer/pdf.html'),
           markdown: resolve(__dirname, 'src/renderer/markdown.html'),
           history: resolve(__dirname, 'src/renderer/history.html'),
           bookmarks: resolve(__dirname, 'src/renderer/bookmarks.html'),
           secrets: resolve(__dirname, 'src/renderer/secrets.html'),
-          secretPrompt: resolve(__dirname, 'src/renderer/secret-prompt.html'),
           find: resolve(__dirname, 'src/renderer/find.html'),
           laserPointer: resolve(__dirname, 'src/renderer/laser-pointer.html'),
           trace: resolve(__dirname, 'src/renderer/trace.html'),
+          search: resolve(__dirname, 'src/renderer/search.html'),
+          setup: resolve(__dirname, 'src/renderer/setup.html'),
         },
       },
     },

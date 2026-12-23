@@ -1,10 +1,11 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-12
 
 import { contextBridge, ipcRenderer } from 'electron';
 import type { FindCommand, FindResult, PortalogiaTerminalApi } from '@shared/ipc-contract';
+import type { PointerMode } from '@shared/tab-state';
 import type { RGB } from '@shared/color';
 
 // Deliberately NOT importing the `IpcChannel` runtime object from
@@ -78,6 +79,33 @@ ipcRenderer.on('tab:pointer-position', (_event, point: { x: number; y: number } 
   );
 });
 
+// A copy or cut in the page: main reads what went on the clipboard and says how much in return (`tab:copied`), kept on
+// `<html>` for the stat bar's "Copied N bytes" (`useCopiedBytes`), with an event to say so. Same as the other page
+// preloads (no shared modules).
+const reportCopy = (): void => ipcRenderer.send('tab:page-copied');
+window.addEventListener('copy', reportCopy, true);
+window.addEventListener('cut', reportCopy, true);
+ipcRenderer.on('tab:copied', (_event, bytes: unknown) => {
+  if (typeof bytes === 'number' && Number.isFinite(bytes) && bytes > 0) {
+    document.documentElement.dataset.copiedBytes = String(Math.round(bytes));
+    window.dispatchEvent(new Event('portalogia-copied'));
+  }
+});
+
+// How the tab is held (main's `ContentState`): kept on `<html>` for the stat bar's badge and the frame's look
+// (`usePageContentState`), with an event to say it changed. Same as the other page preloads (no shared modules).
+ipcRenderer.on('tab:content-state', (_event, state: unknown) => {
+  if (state === 'unfocused' || state === 'focused' || state === 'editing') {
+    document.documentElement.dataset.contentState = state;
+  } else if (state === 'none') {
+    // Nothing loaded in it: no states at all.
+    delete document.documentElement.dataset.contentState;
+  } else {
+    return;
+  }
+  window.dispatchEvent(new Event('portalogia-content-state'));
+});
+
 // Whether the window is in Focus Mode: the stat bar hides with the chrome. Kept, so a listener added later hears it.
 const TabFocusMode = 'tab:focus-mode';
 let latestFocusMode = false;
@@ -85,6 +113,18 @@ const focusModeListeners = new Set<(focusMode: boolean) => void>();
 ipcRenderer.on(TabFocusMode, (_event, focusMode: unknown) => {
   latestFocusMode = focusMode === true;
   focusModeListeners.forEach((listener) => listener(latestFocusMode));
+});
+
+// The tab's pointer mode, pushed by main (`TabManager.pushPointerModeTo`). Kept, for a listener added after the push.
+const TerminalPointerMode = 'terminal:pointer-mode';
+let latestPointerMode: PointerMode | null = null;
+const pointerModeListeners = new Set<(mode: PointerMode) => void>();
+ipcRenderer.on(TerminalPointerMode, (_event, mode: unknown) => {
+  if (mode !== 'pan' && mode !== 'select') {
+    return;
+  }
+  latestPointerMode = mode;
+  pointerModeListeners.forEach((listener) => listener(mode));
 });
 
 const api: PortalogiaTerminalApi = {
@@ -117,6 +157,16 @@ const api: PortalogiaTerminalApi = {
     };
     ipcRenderer.on(TerminalExited, handler);
     return () => ipcRenderer.removeListener(TerminalExited, handler);
+  },
+
+  onPointerMode: (listener) => {
+    if (latestPointerMode !== null) {
+      listener(latestPointerMode);
+    }
+    pointerModeListeners.add(listener);
+    return () => {
+      pointerModeListeners.delete(listener);
+    };
   },
 
   onHighlighterState: (listener) => {

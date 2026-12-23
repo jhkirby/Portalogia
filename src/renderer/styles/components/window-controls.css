@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-10-29 */
+   Last Modified: 2026-12-12 */
 
 /* ── WINDOW CONTROLS ──────────────────────────────────────────────────── */
 /* Lives inside `.titlebar` (see app.css), which is the frameless window's
@@ -37,7 +37,7 @@
 }
 
 /* Hovered, the buttons glow (`.hover-glow`) rather than filling in. Close glows red in either theme, the OS
-   convention of a red close button, so it stays distinct from the other two. */
+   convention of a red close button, so it stays distinct from the others. */
 .window-controls__button--close {
   --color-hover-glow: rgba(232, 17, 35, 0.85);
 }

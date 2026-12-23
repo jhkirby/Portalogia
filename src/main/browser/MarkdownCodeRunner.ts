@@ -1,15 +1,16 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-22
+// Last Modified: 2026-12-18
 
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { MarkdownRunResult } from '@shared/ipc-contract';
+import { findProgram } from '../platform/findProgram';
 import { system32Path } from '../platform/systemPaths';
 
 /** How long a block may run before it is stopped. */
@@ -24,6 +25,54 @@ interface Launcher {
   readonly args: (file: string) => readonly string[];
   /** Extra environment for the process, over this app's own. */
   readonly env?: Readonly<Record<string, string>>;
+  /** Run in an Electron utility process (`utilityProcess.fork`) rather than as a program: `command` is ignored. */
+  readonly utility?: boolean;
+}
+
+/** After a utility process exits, how long its last output may still take to arrive. */
+const OUTPUT_GRACE_MS = 1_000;
+
+/**
+ * What a utility process runs: the block's script in a worker thread. A utility process stays alive after its script
+ * is done (its link to the app keeps it), but a worker ends when it has nothing left to do, so the process exits with
+ * the worker, with the script's exit code, once the worker's output has been passed on.
+ */
+const utilityHost = (script: string): string => `'use strict';
+const { Worker } = require('node:worker_threads');
+let failed = false;
+let exitCode = 0;
+let open = 3;
+const done = () => {
+  if (--open === 0) {
+    process.stdout.write('', () => process.stderr.write('', () => process.exit(failed && exitCode === 0 ? 1 : exitCode)));
+  }
+};
+const worker = new Worker(${JSON.stringify(script)}, { stdout: true, stderr: true });
+worker.stdout.on('data', (chunk) => process.stdout.write(chunk));
+worker.stderr.on('data', (chunk) => process.stderr.write(chunk));
+worker.stdout.on('end', done);
+worker.stderr.on('end', done);
+worker.on('error', (error) => {
+  failed = true;
+  process.stderr.write((error && error.stack ? error.stack : String(error)) + '\\n');
+});
+worker.on('exit', (code) => {
+  exitCode = code;
+  done();
+});
+`;
+
+/** Resolves when a stream ends, or right away if there is none. */
+const ended = (stream: NodeJS.ReadableStream | null): Promise<void> =>
+  new Promise((resolveEnd) => (stream ? stream.once('end', () => resolveEnd()) : resolveEnd()));
+
+/** A started run, whatever started it: a program, or a utility process. */
+interface RunningProcess {
+  readonly pid: number | undefined;
+  readonly stdout: NodeJS.ReadableStream | null;
+  readonly stderr: NodeJS.ReadableStream | null;
+  /** Called once with the exit code when it ends. */
+  onExit(listener: (exitCode: number | null) => void): void;
 }
 
 /** A language a code block can be run in. */
@@ -56,8 +105,11 @@ const LANGUAGES: readonly Language[] = [
     names: ['js', 'javascript', 'node', 'mjs', 'cjs'],
     // `import`/`export` need a module; everything else runs as a CommonJS script, so `require` works.
     extension: (code) => (/^\s*(?:import\s|export\s)/m.test(code) ? '.mjs' : '.cjs'),
-    // This app's own Electron binary running as plain Node — so JavaScript runs even where Node isn't installed.
-    launchers: [{ command: process.execPath, args: (file) => [file], env: { ELECTRON_RUN_AS_NODE: '1' } }],
+    // In the app, an Electron utility process: Node, without Node being installed, and without the `RunAsNode` fuse,
+    // which the packaged app turns off (SEC-006). Outside Electron (the unit tests), the Node running them.
+    launchers: process.versions['electron']
+      ? [{ command: 'node (built in)', args: () => [], utility: true }]
+      : [{ command: process.execPath, args: (file) => [file] }],
   },
   {
     names: ['python', 'py', 'python3'],
@@ -81,7 +133,7 @@ const LANGUAGES: readonly Language[] = [
       ...(IS_WINDOWS
         ? [
             {
-              command: 'powershell.exe',
+              command: system32Path(['WindowsPowerShell', 'v1.0', 'powershell.exe']),
               args: (file: string) => ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file],
             },
           ]
@@ -93,7 +145,7 @@ const LANGUAGES: readonly Language[] = [
   {
     names: ['cmd', 'bat', 'batch'],
     extension: () => '.bat',
-    launchers: IS_WINDOWS ? [{ command: 'cmd.exe', args: (file) => ['/d', '/c', file] }] : [],
+    launchers: IS_WINDOWS ? [{ command: system32Path(['cmd.exe']), args: (file) => ['/d', '/c', file] }] : [],
   },
   { names: ['ruby', 'rb'], extension: () => '.rb', launchers: [{ command: 'ruby', args: (file) => [file] }] },
   { names: ['perl', 'pl'], extension: () => '.pl', launchers: [{ command: 'perl', args: (file) => [file] }] },
@@ -128,52 +180,110 @@ function notRun(error: string): MarkdownRunResult {
 }
 
 /** Stops a process and everything it started — a script's own children would otherwise outlive a timeout. */
-function killTree(child: ChildProcess): void {
-  if (child.pid === undefined) {
+function killTree(pid: number | undefined): void {
+  if (pid === undefined) {
     return;
   }
   if (IS_WINDOWS) {
     // By full path: a bare `taskkill` would be searched for in the working directory first (`system32Path`).
-    spawn(system32Path(['taskkill.exe']), ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on(
+    spawn(system32Path(['taskkill.exe']), ['/pid', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on(
       'error',
       () => undefined,
     );
   } else {
-    child.kill('SIGKILL');
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // Already gone.
+    }
   }
+}
+
+/**
+ * Starts a launcher on a script file.
+ * @returns The running process; `'missing'` if its program isn't installed; or the message of a start that failed.
+ */
+async function start(launcher: Launcher, file: string, cwd: string): Promise<RunningProcess | 'missing' | string> {
+  const env = { ...process.env, ...launcher.env };
+  if (launcher.utility) {
+    // Loaded only here: outside Electron there's no such module to load.
+    const { utilityProcess } = await import('electron');
+    const host = join(dirname(file), 'host.cjs');
+    await writeFile(host, utilityHost(file), 'utf-8');
+    const child = utilityProcess.fork(host, [], {
+      cwd,
+      // Plain output, as from a program: a worker's console otherwise colours what it prints.
+      env: { ...env, FORCE_COLOR: '0' },
+      stdio: 'pipe',
+      serviceName: 'Portalogia code block',
+    });
+    const outputEnded = Promise.all([ended(child.stdout), ended(child.stderr)]);
+    return {
+      get pid() {
+        return child.pid;
+      },
+      stdout: child.stdout,
+      stderr: child.stderr,
+      // The exit can be reported before the last output arrives: wait for both streams to end, but not for ever
+      // (the first utility process of a session has been seen never to end its streams).
+      onExit: (listener) =>
+        child.once('exit', (code) => {
+          const grace = new Promise<void>((resolveGrace) => setTimeout(resolveGrace, OUTPUT_GRACE_MS));
+          void Promise.race([outputEnded, grace]).then(() => listener(code));
+        }),
+    };
+  }
+  // By full path: a bare name is looked for in the note's folder first, where a same-named program could be waiting.
+  const program = findProgram(launcher.command);
+  if (program === null) {
+    return 'missing';
+  }
+  const child = spawn(program, [...launcher.args(file)], {
+    cwd,
+    env,
+    windowsHide: true,
+    // Nothing is typed to a block: a script that reads input gets the end of it at once instead of hanging.
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  return new Promise((resolveStart) => {
+    child.once('spawn', () =>
+      resolveStart({
+        pid: child.pid,
+        stdout: child.stdout,
+        stderr: child.stderr,
+        // `close`, not `exit`: it waits for the output streams to finish too.
+        onExit: (listener) => child.once('close', (code) => listener(code)),
+      }),
+    );
+    child.once('error', (error: NodeJS.ErrnoException) => {
+      resolveStart(error.code === 'ENOENT' ? 'missing' : `Could not start ${launcher.command}: ${error.message}`);
+    });
+  });
 }
 
 /**
  * Starts one launcher on a script and collects what it prints.
  * @returns The result, or `'missing'` if the program isn't installed (so the next launcher can be tried).
  */
-function runLauncher(
+async function runLauncher(
   launcher: Launcher,
   file: string,
   cwd: string,
   timeoutMs: number,
 ): Promise<MarkdownRunResult | 'missing'> {
+  const startedAt = Date.now();
+  const child = await start(launcher, file, cwd);
+  if (child === 'missing') {
+    return 'missing';
+  }
+  if (typeof child === 'string') {
+    return notRun(child);
+  }
   return new Promise((resolveRun) => {
-    const startedAt = Date.now();
     let stdout = '';
     let stderr = '';
     let truncated = false;
     let timedOut = false;
-    let settled = false;
-    const child = spawn(launcher.command, [...launcher.args(file)], {
-      cwd,
-      env: { ...process.env, ...launcher.env },
-      windowsHide: true,
-      // Nothing is typed to a block: a script that reads input gets the end of it at once instead of hanging.
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    const settle = (result: MarkdownRunResult | 'missing'): void => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        resolveRun(result);
-      }
-    };
     const take = (current: string, chunk: Buffer): string => {
       const room = MAX_OUTPUT_CHARS - current.length;
       if (room <= 0) {
@@ -187,30 +297,19 @@ function runLauncher(
       }
       return current + text;
     };
-    child.stdout.on('data', (chunk: Buffer) => {
+    child.stdout?.on('data', (chunk: Buffer) => {
       stdout = take(stdout, chunk);
     });
-    child.stderr.on('data', (chunk: Buffer) => {
+    child.stderr?.on('data', (chunk: Buffer) => {
       stderr = take(stderr, chunk);
     });
     const timer = setTimeout(() => {
       timedOut = true;
-      killTree(child);
+      killTree(child.pid);
     }, timeoutMs);
-    child.on('error', (error: NodeJS.ErrnoException) => {
-      settle(error.code === 'ENOENT' ? 'missing' : notRun(`Could not start ${launcher.command}: ${error.message}`));
-    });
-    child.on('close', (exitCode) => {
-      settle({
-        ran: true,
-        error: null,
-        stdout,
-        stderr,
-        exitCode,
-        timedOut,
-        truncated,
-        durationMs: Date.now() - startedAt,
-      });
+    child.onExit((exitCode) => {
+      clearTimeout(timer);
+      resolveRun({ ran: true, error: null, stdout, stderr, exitCode, timedOut, truncated, durationMs: Date.now() - startedAt });
     });
   });
 }

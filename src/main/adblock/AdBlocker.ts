@@ -1,19 +1,35 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-21
 
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { ipcMain, type IpcMainInvokeEvent, type Session } from 'electron';
 import { ElectronBlocker, Request } from '@ghostery/adblocker-electron';
 import type { AdBlockState } from '@shared/ipc-contract';
+import type { Settings } from '@shared/settings';
+import { isThirdParty } from '../net/thirdParty';
 import type { AdBlockStore } from './AdBlockStore';
+import { buildRefreshedEngine, usePinnedResources } from './filterLists';
 import { stripTrackingParams } from './trackingParams';
 
-/** A downloaded filter engine older than this is thrown away and fetched again. */
+/** A refreshed engine older than this isn't used; the shipped one is, while the lists are fetched again. */
 const ENGINE_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
+
+/** Where the engine comes from and goes (SEC-012, `filterLists.ts`). */
+export interface AdBlockEnginePaths {
+  /**
+   * The folder holding the engine the app ships and the pinned script library (`engine.bin`, `resources.json`):
+   * inside app.asar when packaged, so covered by its integrity check.
+   */
+  readonly shippedDir: string;
+  /** Where the engine built from refreshed lists is cached between runs, in a folder of its own. */
+  readonly cache: string;
+  /** Where versions before SEC-012 cached a downloaded engine, scripts included: removed. */
+  readonly legacyCache?: string;
+}
 
 /** More than this many popups from one page within the window count as spam. */
 const POPUP_BURST_WINDOW_MS = 2000;
@@ -23,6 +39,31 @@ const POPUP_BURST_LIMIT = 2;
 const NOTIFY_THROTTLE_MS = 250;
 
 /** Takes over a response's headers (returning the replacement), or declines with `null`. */
+/** The Privacy settings the blocker follows, read at each request so a change applies at once. */
+export type PrivacyOptions = Pick<
+  Settings['privacy'],
+  'doNotTrack' | 'globalPrivacyControl' | 'stripTracking' | 'adBlockListRefresh' | 'blockThirdPartyCookies'
+>;
+
+/** Removes the named headers (any case) from a header map; `null` if none was there. */
+function withoutHeaders<T extends Record<string, unknown>>(headers: T | undefined, names: readonly string[]): T | null {
+  if (!headers) {
+    return null;
+  }
+  const remove = Object.keys(headers).filter((key) => names.includes(key.toLowerCase()));
+  if (remove.length === 0) {
+    return null;
+  }
+  const copy = { ...headers };
+  for (const key of remove) {
+    delete copy[key];
+  }
+  return copy;
+}
+
+/** Says whether a request must be stopped before it's sent, whatever the blocker would say (`addRequestGuard`). */
+export type RequestGuard = (details: Electron.OnBeforeRequestListenerDetails) => boolean;
+
 export type HeadersInterceptor = (
   details: Electron.OnHeadersReceivedListenerDetails,
 ) => Electron.HeadersReceivedResponse | null;
@@ -103,7 +144,8 @@ function hostOf(url: string): string {
  *  3. popups to ad hosts, and bursts of popups, are dropped;
  *  4. tracking query parameters (`utm_*`, `fbclid`, ...) are stripped from
  *     page navigations;
- *  5. every request says "Do Not Track" and "Global Privacy Control".
+ *  5. requests say "Do Not Track" and "Global Privacy Control", and third-party
+ *     cookies are held back, each as Privacy in Settings says.
  * Blocking is switchable globally and per site (`AdBlockStore`).
  *
  * Electron allows one listener per `webRequest` event, so this class owns
@@ -114,21 +156,26 @@ export class AdBlocker {
   private blocker: ElectronBlocker | null = null;
   private session: Session | null = null;
   private readonly interceptors: HeadersInterceptor[] = [];
+  private readonly requestGuards: RequestGuard[] = [];
   private readonly blockedByContents = new Map<number, number>();
   private readonly popupTimes = new Map<number, number[]>();
   private notifyTimer: ReturnType<typeof setTimeout> | null = null;
+  private pinnedResources: string | null = null;
+  private refreshing: Promise<boolean> | null = null;
 
   /**
    * @param store The user's settings.
-   * @param enginePath Where the compiled filter engine is cached between runs.
+   * @param paths Where the engine comes from and is cached.
    * @param tabIdOf Maps a `webContents` id to the tab showing it, so counts can be reported per tab.
    * @param onChange Called (throttled) when the state the chrome shows has changed.
+   * @param privacy The Privacy settings (Do Not Track, GPC, tracking parameters, list refresh, third-party cookies).
    */
   public constructor(
     private readonly store: AdBlockStore,
-    private readonly enginePath: string,
+    private readonly paths: AdBlockEnginePaths,
     private readonly tabIdOf: (webContentsId: number) => string | undefined,
     private readonly onChange: () => void,
+    private readonly privacy: () => PrivacyOptions,
   ) {}
 
   /**
@@ -144,6 +191,21 @@ export class AdBlocker {
     } catch (error) {
       console.error('Ad blocker could not load its filter lists; continuing without network blocking', error);
     }
+  }
+
+  /**
+   * Adds a check that sees every request before the blocker does, and stops it if it says so — this class owns the
+   * session's one `onBeforeRequest`, so others ask through here (a page opened from the computer's network switch).
+   * @returns A function that removes it again.
+   */
+  public addRequestGuard(guard: RequestGuard): () => void {
+    this.requestGuards.push(guard);
+    return () => {
+      const index = this.requestGuards.indexOf(guard);
+      if (index >= 0) {
+        this.requestGuards.splice(index, 1);
+      }
+    };
   }
 
   /**
@@ -205,6 +267,40 @@ export class AdBlocker {
     return false;
   }
 
+  /**
+   * Privacy → Refresh Now: fetches the lists again and switches to the engine built from them.
+   * @returns Whether it worked; on failure the engine in use stays.
+   */
+  public refreshNow(): Promise<boolean> {
+    this.refreshing ??= this.refresh(this.pinnedResources).finally(() => {
+      this.refreshing = null;
+    });
+    return this.refreshing;
+  }
+
+  /** @returns When the lists were last refreshed on this computer (ms), or `null` if never. */
+  public async listsRefreshedAt(): Promise<number | null> {
+    try {
+      return (await stat(this.paths.cache)).mtimeMs;
+    } catch {
+      return null;
+    }
+  }
+
+  /** @returns The pin of the lists the app ships (`adblock-lock.json`), or `null`s if it can't be read. */
+  public async listsPin(): Promise<{ commit: string | null; pinned: string | null }> {
+    try {
+      const lock: unknown = JSON.parse(await readFile(join(this.paths.shippedDir, 'adblock-lock.json'), 'utf-8'));
+      const field = (key: string): string | null => {
+        const value = typeof lock === 'object' && lock !== null ? (lock as Record<string, unknown>)[key] : null;
+        return typeof value === 'string' ? value : null;
+      };
+      return { commit: field('commit'), pinned: field('pinned') };
+    } catch {
+      return { commit: null, pinned: null };
+    }
+  }
+
   /** Forgets a closed page's counters. */
   public forget(webContentsId: number): void {
     this.blockedByContents.delete(webContentsId);
@@ -220,19 +316,85 @@ export class AdBlocker {
     return host === '' || !this.store.isSiteAllowed(host);
   }
 
+  /**
+   * Starts blocking with the best engine on hand, and refreshes the lists in the background when it's due. A fresh
+   * refreshed engine is used if there is one, its script library replaced with the pinned one; otherwise the shipped
+   * engine is, and the lists are fetched again.
+   */
   private async loadEngine(): Promise<void> {
-    await this.discardStaleEngine();
-    await mkdir(dirname(this.enginePath), { recursive: true });
-    const blocker = await ElectronBlocker.fromPrebuiltFull(fetch, {
-      path: this.enginePath,
-      read: async (path) => readFile(path),
-      write: async (path, buffer) => writeFile(path, buffer),
-    });
-    this.wrap(blocker);
-    this.blocker = blocker;
-    if (this.session) {
-      this.enableCosmeticFiltering(this.session, blocker);
-      this.installSessionHooks();
+    if (this.paths.legacyCache) {
+      await rm(this.paths.legacyCache, { force: true });
+    }
+    const pinnedResources = await readFile(join(this.paths.shippedDir, 'resources.json'), 'utf-8').catch(() => null);
+    this.pinnedResources = pinnedResources;
+    if (pinnedResources === null) {
+      console.warn('Ad blocker: no pinned script library (run npm run adblock:fetch); filtering without scripts');
+    }
+    const cached = await this.readCachedEngine(pinnedResources);
+    const engine = cached ?? (await this.readShippedEngine());
+    if (engine) {
+      this.use(engine);
+    }
+    // Privacy → "Refresh the lists while the app runs" off: the shipped engine (or the last refreshed one) is kept.
+    if (!cached && this.privacy().adBlockListRefresh) {
+      void this.refreshNow();
+    }
+  }
+
+  /**
+   * The engine built from the last refresh, if it's recent enough, with the pinned script library put back in.
+   * @param pinnedResources The pinned library, or `null`.
+   * @returns The engine, or `null` if there's none, it's old, or it doesn't read.
+   */
+  private async readCachedEngine(pinnedResources: string | null): Promise<ElectronBlocker | null> {
+    try {
+      const { mtimeMs } = await stat(this.paths.cache);
+      if (Date.now() - mtimeMs > ENGINE_MAX_AGE_MS) {
+        return null;
+      }
+      const engine = ElectronBlocker.deserialize(await readFile(this.paths.cache));
+      usePinnedResources(engine, pinnedResources);
+      return engine;
+    } catch {
+      return null;
+    }
+  }
+
+  /** @returns The engine the app ships, or `null` if it's missing or from another version of the engine. */
+  private async readShippedEngine(): Promise<ElectronBlocker | null> {
+    try {
+      return ElectronBlocker.deserialize(await readFile(join(this.paths.shippedDir, 'engine.bin')));
+    } catch (error) {
+      console.warn('Ad blocker: the shipped engine could not be read; waiting for the lists', error);
+      return null;
+    }
+  }
+
+  /**
+   * Fetches the lists again, builds an engine from them and the pinned script library, caches it in a folder only
+   * this account can use, and switches to it. On any failure the engine in use stays.
+   * @param pinnedResources The pinned library, or `null`.
+   */
+  private async refresh(pinnedResources: string | null): Promise<boolean> {
+    try {
+      const engine = await buildRefreshedEngine((url, init) => fetch(url, init), pinnedResources);
+      await mkdir(dirname(this.paths.cache), { recursive: true, mode: 0o700 });
+      await writeFile(this.paths.cache, engine.serialize(), { mode: 0o600 });
+      this.use(engine);
+      return true;
+    } catch (error) {
+      console.warn('Ad blocker: refreshing the lists failed; keeping the engine in use', error);
+      return false;
+    }
+  }
+
+  /** Switches to an engine; the first one also turns on cosmetic filtering. */
+  private use(engine: ElectronBlocker): void {
+    this.wrap(engine);
+    const first = this.blocker === null;
+    this.blocker = engine;
+    if (first && this.session) {
+      this.enableCosmeticFiltering(this.session);
     }
   }
 
@@ -241,29 +403,19 @@ export class AdBlocker {
    * the IPC it asks main through. The blocker's own `enableBlockingInSession`
    * isn't used: it would claim `onHeadersReceived`, which this class owns.
    */
-  private enableCosmeticFiltering(session: Session, blocker: ElectronBlocker): void {
+  private enableCosmeticFiltering(session: Session): void {
     const preloadPath = createRequire(import.meta.url).resolve('@ghostery/adblocker-electron-preload');
     if (!session.getPreloadScripts().some((script) => script.filePath === preloadPath)) {
       session.registerPreloadScript({ type: 'frame', filePath: preloadPath });
     }
-    // Look the handlers up per call: `wrap` replaced them with ones that honor the switch and allowlist.
+    // Look the engine and its handlers up per call: a refresh swaps the engine, and `wrap` replaced the handlers with
+    // ones that honor the switch and allowlist.
     ipcMain.handle('@ghostery/adblocker/inject-cosmetic-filters', (event, url: string, msg) =>
-      blocker.onInjectCosmeticFilters(event, url, msg),
+      this.blocker?.onInjectCosmeticFilters(event, url, msg),
     );
     ipcMain.handle('@ghostery/adblocker/is-mutation-observer-enabled', (event) =>
-      blocker.onIsMutationObserverEnabled(event),
+      this.blocker?.onIsMutationObserverEnabled(event) ?? false,
     );
-  }
-
-  private async discardStaleEngine(): Promise<void> {
-    try {
-      const { mtimeMs } = await stat(this.enginePath);
-      if (Date.now() - mtimeMs > ENGINE_MAX_AGE_MS) {
-        await unlink(this.enginePath);
-      }
-    } catch {
-      // No cache yet - the first load downloads the lists.
-    }
   }
 
   /** Puts the on/off switch, the allowlist, and the counter in front of the engine's own handlers. */
@@ -274,7 +426,8 @@ export class AdBlocker {
         // A new page: its counter starts over, and tracking parameters come off its address.
         this.blockedByContents.delete(details.webContentsId ?? -1);
         this.notify();
-        const cleaned = this.isActiveFor(details.url) ? stripTrackingParams(details.url) : null;
+        const cleaned =
+          this.privacy().stripTracking && this.isActiveFor(details.url) ? stripTrackingParams(details.url) : null;
         callback(cleaned ? { redirectURL: cleaned } : {});
         return;
       }
@@ -320,31 +473,61 @@ export class AdBlocker {
       return;
     }
     session.webRequest.onHeadersReceived((details, callback) => {
+      // Privacy → Block third-party cookies: a response from another site than the tab's page sets none, whatever the
+      // interceptors or the blocker answer.
+      const stripCookies =
+        this.privacy().blockThirdPartyCookies && isThirdParty(details.url, details.webContents?.getURL());
+      const done = (response: Electron.HeadersReceivedResponse): void => {
+        if (!stripCookies || response.cancel === true) {
+          callback(response);
+          return;
+        }
+        const stripped = withoutHeaders(response.responseHeaders ?? details.responseHeaders, ['set-cookie']);
+        callback(stripped ? { ...response, responseHeaders: stripped } : response);
+      };
       for (const interceptor of this.interceptors) {
         const response = interceptor(details);
         if (response) {
-          callback(response);
+          done(response);
           return;
         }
       }
       if (this.blocker) {
-        this.blocker.onHeadersReceived(details, callback);
+        this.blocker.onHeadersReceived(details, done);
+      } else {
+        done({});
+      }
+    });
+    // Claimed whether or not the lists have loaded: the guards apply from the first request.
+    session.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
+      if (this.requestGuards.some((guard) => guard(details))) {
+        callback({ cancel: true });
+        return;
+      }
+      if (this.blocker) {
+        this.blocker.onBeforeRequest(details, callback);
       } else {
         callback({});
       }
     });
-    if (this.blocker) {
-      const blocker = this.blocker;
-      session.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) =>
-        blocker.onBeforeRequest(details, callback),
-      );
-    }
     session.webRequest.onBeforeSendHeaders((details, callback) => {
-      if (this.store.enabled && /^https?:/i.test(details.url)) {
-        callback({ requestHeaders: { ...details.requestHeaders, DNT: '1', 'Sec-GPC': '1' } });
+      if (!/^https?:/i.test(details.url)) {
+        callback({ requestHeaders: details.requestHeaders });
         return;
       }
-      callback({ requestHeaders: details.requestHeaders });
+      // Privacy → Tracking and Cookies, each its own switch (no longer tied to the ad blocker being on).
+      const privacy = this.privacy();
+      const thirdParty = privacy.blockThirdPartyCookies && isThirdParty(details.url, details.webContents?.getURL());
+      const headers: Record<string, string> = {
+        ...(thirdParty ? (withoutHeaders(details.requestHeaders, ['cookie']) ?? details.requestHeaders) : details.requestHeaders),
+      };
+      if (privacy.doNotTrack) {
+        headers['DNT'] = '1';
+      }
+      if (privacy.globalPrivacyControl) {
+        headers['Sec-GPC'] = '1';
+      }
+      callback({ requestHeaders: headers });
     });
   }
 

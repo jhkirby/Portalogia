@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-09-25
+// Last Modified: 2026-12-21
 
 import type { RGB } from '@shared/color';
 
@@ -106,6 +106,25 @@ export function hsvToRgb({ h, s, v }: HSV): RGB {
 /** The pure, fully-saturated color for a given hue (`s`/`v` both 1) — `ColorPicker`'s square gradient is painted against this, as the color its bottom-right corner would be. */
 export function hueToRgb(h: number): RGB {
   return hsvToRgb({ h, s: 1, v: 1 });
+}
+
+/** `h` in degrees (0–360), `s`/`l` as fractions (0–1): HSL, whose lightness is the one a theme's backgrounds are limited by. */
+export interface HSL {
+  readonly h: number;
+  readonly s: number;
+  readonly l: number;
+}
+
+/** The same colour in HSL: the hue is unchanged, saturation and lightness are HSL's. */
+export function hsvToHsl({ h, s, v }: HSV): HSL {
+  const l = v * (1 - s / 2);
+  return { h, s: l === 0 || l === 1 ? 0 : (v - l) / Math.min(l, 1 - l), l };
+}
+
+/** The same colour in HSV. */
+export function hslToHsv({ h, s, l }: HSL): HSV {
+  const v = l + s * Math.min(l, 1 - l);
+  return { h, s: v === 0 ? 0 : 2 * (1 - l / v), v };
 }
 
 export function rgbEquals(a: RGB, b: RGB): boolean {

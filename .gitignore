@@ -11,3 +11,12 @@ blob-report/
 # Site tracing's location databases: downloaded at build time (`npm run geo:fetch`), pinned by
 # resources/geo/geo-lock.json.
 resources/geo/*.mmdb
+# The ad blocker's lists, script library and built engine: downloaded and built at build time (`npm run adblock:fetch`),
+# pinned by resources/adblock/adblock-lock.json.
+resources/adblock/lists/
+resources/adblock/engine.bin
+resources/adblock/resources.json
+.env
+out-e2e/
+# Throwaway scripts that drive the app (SEC-027): never committed.
+_drive_*

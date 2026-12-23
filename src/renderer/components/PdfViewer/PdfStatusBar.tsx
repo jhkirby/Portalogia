@@ -1,12 +1,13 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-10
 
 import { useState } from 'react';
 import { formatPointerPosition, usePointerPosition } from '../../hooks/usePointerPosition';
 import { formatScrollExtent, SCROLL_EXTENT_TITLE, useScrollExtent } from '../../hooks/useScrollExtent';
-import { FocusHint, PAGE_UNFOCUS_KEYS, usePageHasFocus } from '../FocusHint';
+import { ContentStateBadge, usePageContentState } from '../ContentStateBadge';
+import { StatusStrip } from '../StatusStrip';
 
 /** The document's text and links, counted once it has loaded; `null` while still counting. */
 export interface PdfDocumentStats {
@@ -41,19 +42,27 @@ export function PdfStatusBar({ page, pageCount, stats, bytes, selection, onGoToP
   // Measured in the framed document, as a web page's is in its own view: blank over the background around it.
   const pointer = usePointerPosition('.pdf-viewer__body');
   const scrollExtent = useScrollExtent('.pdf-viewer__body');
-  const pageFocused = usePageHasFocus();
+  const contentState = usePageContentState();
   const count = (value: number): string => value.toLocaleString();
   const counted = (value: number | undefined, one: string, many: string): string =>
     value === undefined ? `… ${many}` : `${count(value)} ${value === 1 ? one : many}`;
 
   return (
-    <footer className="pdf-status" aria-label="PDF statistics">
-      <span className="pdf-status__item pdf-status__pointer" title="Pointer position in the page (x×y, in CSS pixels from its top-left)">
-        {formatPointerPosition(pointer)}
-      </span>
-      <span className="pdf-status__item pdf-status__scroll" title={SCROLL_EXTENT_TITLE}>
-        {formatScrollExtent(scrollExtent)}
-      </span>
+    <StatusStrip
+      className="pdf-status"
+      label="PDF statistics"
+      pinned={
+        <>
+          <span className="pdf-status__item pdf-status__pointer" title="Pointer position in the page (x×y, in CSS pixels from its top-left)">
+            {formatPointerPosition(pointer)}
+          </span>
+          <span className="pdf-status__item pdf-status__scroll" title={SCROLL_EXTENT_TITLE}>
+            {formatScrollExtent(scrollExtent)}
+          </span>
+        </>
+      }
+      hint={contentState ? <ContentStateBadge state={contentState} tooltip="native" /> : null}
+    >
       <span className="pdf-status__item">
         <input
           type="text"
@@ -98,7 +107,6 @@ export function PdfStatusBar({ page, pageCount, stats, bytes, selection, onGoToP
           <span className="pdf-status__item">{counted(selection.characters, 'character', 'characters')}</span>
         </span>
       )}
-      <FocusHint focused={pageFocused} unfocusKeys={PAGE_UNFOCUS_KEYS} />
-    </footer>
+    </StatusStrip>
   );
 }

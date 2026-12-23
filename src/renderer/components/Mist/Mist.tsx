@@ -1,14 +1,15 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-21
 
 interface MistProps {
   /**
    * Which area it fills: the tab row (`row`, wisps drifting along it), the workspace sidebar (`rail`, up and down
-   * it) or the Tools sidebar (`tools`, up and down it too, on timings of its own).
+   * it), the Tools sidebar (`tools`, up and down it too, on timings of its own) or a large panel (`panel`, the
+   * password screen's: wide wisps wandering across it).
    */
-  readonly variant: 'row' | 'rail' | 'tools';
+  readonly variant: 'row' | 'rail' | 'tools' | 'panel';
 }
 
 /** How many wisps each area has: enough to never look empty, few enough to stay faint. */

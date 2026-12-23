@@ -1,13 +1,30 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-21
 
 import { rm } from 'node:fs/promises';
 import { existsSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, protocol, safeStorage, session } from 'electron';
-import { PORTALOGIA_SCHEME } from '@shared/constants';
+import {
+  app,
+  BrowserWindow,
+  clipboard as electronClipboard,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  net,
+  powerMonitor,
+  protocol,
+  safeStorage,
+  session,
+  webContents,
+} from 'electron';
+import { pathToFileURL } from 'node:url';
+import { APP_PAGE_SCHEME, LOCAL_PAGE_SCHEME, MAX_WORKSPACES, PORTALOGIA_SCHEME } from '@shared/constants';
+import { isAppPageAddress, serveAppPage } from './protocol/appPageFiles';
+import { isLocalPageUrl } from '@shared/url';
+import { isNetworkShareUrl } from './net/networkShare';
 import { IpcChannel } from '@shared/ipc-contract';
 import { AdBlocker } from './adblock/AdBlocker';
 import { AdBlockStore } from './adblock/AdBlockStore';
@@ -19,6 +36,8 @@ import { HighlighterController } from './browser/HighlighterController';
 import { HighlightStore } from './browser/HighlightStore';
 import { PenController } from './browser/PenController';
 import { TextBoxController } from './browser/TextBoxController';
+import { ElementEditStore } from './browser/ElementEditStore';
+import { ElementEditController } from './browser/ElementEditController';
 import { HistoryController } from './browser/HistoryController';
 import { HistoryStore } from './browser/HistoryStore';
 import { TextBoxStore } from './browser/TextBoxStore';
@@ -33,23 +52,49 @@ import { SessionStore } from './browser/SessionStore';
 import { SharedTabRegistry } from './browser/SharedTabRegistry';
 import { SiteRequestLog } from './browser/SiteRequestLog';
 import { SiteTraceService } from './browser/SiteTraceService';
-import { TabManager } from './browser/TabManager';
+import { forgetTrustedCodeBlocks, TabManager } from './browser/TabManager';
+import { KeyBindings } from './browser/KeyBindings';
+import { applySpellcheck, followDownloadSettings, registerGeneralSettingsIpc } from './settings/GeneralSettings';
+import { registerKeybindingsSettingsIpc } from './settings/KeybindingsSettings';
+import { z } from 'zod';
+import type { PasswordResult } from '@shared/passwordRules';
+import { CopyNotifier } from './browser/CopyNotifier';
 import { registerAdBlockIpc } from './ipc/registerAdBlockIpc';
 import { registerAccentColorIpc } from './ipc/registerAccentColorIpc';
 import { registerMarkdownIpc } from './ipc/registerMarkdownIpc';
+import { registerSearchIpc } from './ipc/registerSearchIpc';
+import { registerSettingsIpc } from './ipc/registerSettingsIpc';
+import { SettingsStore } from './settings/SettingsStore';
 import { registerTabIpc } from './ipc/registerTabIpc';
 import { registerThemeIpc } from './ipc/registerThemeIpc';
 import { requestFinished, requestStarted, responseStarted } from './browser/loadProgress';
 import { registerStatusIpc } from './ipc/registerStatusIpc';
+import { registerPrivacySettingsIpc } from './settings/PrivacySettings';
+import { sitePermissionRule } from './settings/privacyRules';
+import { SitePermissionStore } from './settings/SitePermissionStore';
 import { registerWindowIpc } from './ipc/registerWindowIpc';
 import { chromeWindowOf } from './ipc/senderGuards';
-import { buildMenu } from './menu/buildMenu';
+import { buildMenu, OPEN_NEW_WINDOW_MENU_ID } from './menu/buildMenu';
 import { GeoLookup } from './net/GeoLookup';
 import { replayTraceFile, spawnTracert, TraceRunner } from './net/TraceRunner';
-import { buildHomePageHtml } from './protocol/homePage';
+import { buildHomePageHtml, homeBackgroundCss, pageBackgrounds } from './protocol/homePage';
+import { serveSearchPage } from './protocol/searchPage';
+import { BraveSearchProvider } from './search/BraveSearchProvider';
+import { fixtureFetch } from './search/fixtureFetch';
+import { SearchKeyStore } from './search/SearchKeyStore';
+import { SearchQuotaStore } from './search/SearchQuotaStore';
+import { SearchService } from './search/SearchService';
+import { RecentSearchStore } from './search/RecentSearchStore';
+import { SearchSettingsStore } from './search/SearchSettingsStore';
 import { TerminalManager } from './terminal/TerminalManager';
 import { createMainWindow } from './windows/MainWindow';
+import { GateService, openGateWindow } from './windows/GateWindow';
+import { PasswordService } from './security/PasswordService';
+import { AppCovers } from './security/AppCovers';
+import { SecretsLocker } from './security/SecretsLocker';
+import { AppLocker } from './security/AppLocker';
 import { watchTitlebarHover } from './windows/titlebarHover';
+import { rendererDevServerUrl } from './platform/devServer';
 
 // Electron requires this to be set before `app.whenReady()`.
 app.setName('Portalogia');
@@ -92,7 +137,26 @@ protocol.registerSchemesAsPrivileged([
     scheme: PORTALOGIA_SCHEME,
     privileges: { standard: true, secure: true, supportFetchAPI: false, corsEnabled: false },
   },
+  // A page opened from the computer (SEC-003): its scripts may fetch their own folder's files, as a `file:` page's
+  // did, but only those — each opened page is an origin of its own, and CORS stays off, so nothing else can read them.
+  {
+    scheme: LOCAL_PAGE_SCHEME,
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: false, stream: true },
+  },
+  // The app's own pages in a built app (SEC-006: the packaged build's `file:` pages lose the rights their module
+  // scripts need). CORS on so module scripts and workers load; no other origin is sent an allow header, so none can
+  // read these pages.
+  {
+    scheme: APP_PAGE_SCHEME,
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, codeCache: true },
+  },
 ]);
+
+/** What a page opened from the computer shows once its address means nothing: after a restart, or a missing file. */
+const LOCAL_PAGE_GONE_HTML = `<!doctype html><meta charset="utf-8"><title>Page not available</title>
+<body style="font: 14px system-ui, sans-serif; margin: 3em; color: #888">
+<p>This page was opened from the computer, and isn’t available at this address any more.</p>
+<p>Open it again with <b>File › Open File</b>.</p></body>`;
 
 // Tracks whichever window is currently frontmost, so the application menu
 // (accelerators like Ctrl+T act on whichever window is actually focused,
@@ -103,11 +167,32 @@ let activeTabManager: TabManager | null = null;
 
 // Every open window's own `TabManager`, keyed by `BrowserWindow.id` —
 // resolves a *specific* window regardless of focus, which `registerTabIpc`
-// and `tearOffTab` need: a request's sending window
+// and `openNewWindow` need: a request's sending window
 // (`BrowserWindow.fromWebContents(event.sender)`) isn't necessarily
 // whichever window last had OS focus (clicking into a background window is
 // ordinary, not a focus-stealing gesture).
 const tabManagersByWindowId = new Map<number, TabManager>();
+/** Each command's keys for the menu (Settings → Keybindings); made with the first menu, once the settings are read. */
+let menuKeys: KeyBindings | undefined;
+
+// Everything main does as the app quits, under one `before-quit` listener rather than one each: a dozen of them
+// tripped Node's possible-leak warning. Run in the order they were added.
+const quitTasks: Array<(event: Electron.Event) => void> = [];
+function onBeforeQuit(task: (event: Electron.Event) => void): void {
+  quitTasks.push(task);
+}
+app.on('before-quit', (event) => {
+  for (const task of quitTasks) {
+    task(event);
+  }
+});
+
+// The Settings popup's settings (`settings.json`), one set for every window.
+const settingsStore = new SettingsStore(join(app.getPath('userData'), 'settings.json'));
+onBeforeQuit(() => settingsStore.flush());
+// Light or dark from the start (dark by default), not Windows' choice: the password screen and every page drawn
+// before the chrome has loaded (which sets it from then on, `setNativeTheme`) follow it.
+nativeTheme.themeSource = settingsStore.get().color.mode;
 
 // Bookmarks aren't scoped to a window — one store, shared by every
 // `TabManager` and by the `portalogia://home` page each of them can show.
@@ -146,13 +231,34 @@ const commentController = new CommentController(sharedRegistry, commentStore);
 // `commentController` just above.
 const textBoxStore = new TextBoxStore(join(app.getPath('userData'), 'text-boxes.json'));
 const textBoxController = new TextBoxController(sharedRegistry, textBoxStore);
-app.on('before-quit', () => textBoxController.flush());
+onBeforeQuit(() => textBoxController.flush());
+// A secret copied in the last moments before quitting mustn't outlive the app on the clipboard. Reading the clipboard
+// to check it's still there takes a moment, so the quit waits for it (half a second at most), then goes on.
+let copiedSecretChecked = false;
+onBeforeQuit((event) => {
+  if (copiedSecretChecked || !secretsController?.hasCopiedSecret) {
+    return;
+  }
+  copiedSecretChecked = true;
+  event.preventDefault();
+  const giveUp = new Promise<void>((resolve) => setTimeout(resolve, 500));
+  void Promise.race([secretsController.clearCopiedSecret().catch(() => undefined), giveUp]).then(() => app.quit());
+});
+// The Element Selector's edits (hidden elements, styles, text), kept by page address for every window alike.
+const elementEditController = new ElementEditController(
+  sharedRegistry,
+  new ElementEditStore(join(app.getPath('userData'), 'element-edits.json')),
+);
+onBeforeQuit(() => elementEditController.flush());
 
 // The browsing history isn't scoped to a window either, and a History tab can move between them — same
 // reasoning as `commentStore`/`commentController` above. Recording starts once the app is ready (see below).
 const historyStore = new HistoryStore(join(app.getPath('userData'), 'history.json'));
 const historyController = new HistoryController(sharedRegistry, historyStore, () => bookmarkStore.list());
-app.on('before-quit', () => historyController.flush());
+onBeforeQuit(() => historyController.flush());
+// The address bar's recent searches (Search mode's dropdown): only the words typed, cleared with the history.
+const recentSearchStore = new RecentSearchStore(join(app.getPath('userData'), 'recent-searches.json'));
+onBeforeQuit(() => recentSearchStore.flush());
 
 // Bookmarks Tabs move between windows too: one controller serves them all.
 const bookmarksController = new BookmarksController(sharedRegistry, bookmarkStore);
@@ -182,17 +288,97 @@ void rm(join(app.getPath('userData'), 'trace-consent.json'), { force: true }).ca
 
 // Secrets, likewise one for every window — but made once the app is ready, since `safeStorage` (which keeps the file
 // encrypted, on Windows with the user's own DPAPI key) can't encrypt before then.
+let secretStore: SecretStore | null = null;
+function getSecretStore(): SecretStore {
+  secretStore ??= new SecretStore(join(app.getPath('userData'), 'secrets.json'), {
+    isAvailable: () => safeStorage.isEncryptionAvailable(),
+    encrypt: (plainText) => safeStorage.encryptString(plainText),
+    decrypt: (data) => safeStorage.decryptString(data),
+  });
+  return secretStore;
+}
 let secretsController: SecretsController | null = null;
 function getSecretsController(): SecretsController {
-  secretsController ??= new SecretsController(
-    sharedRegistry,
-    new SecretStore(join(app.getPath('userData'), 'secrets.json'), {
-      isAvailable: () => safeStorage.isEncryptionAvailable(),
-      encrypt: (plainText) => safeStorage.encryptString(plainText),
-      decrypt: (data) => safeStorage.decryptString(data),
-    }),
-  );
+  secretsController ??= new SecretsController(sharedRegistry, getSecretStore(), getPasswordService(), {
+    clipboardClearMs: () => settingsStore.get().security.clipboardClearSeconds * 1000,
+    fillOnLoad: () => settingsStore.get().security.autofillMode === 'load',
+    onActivity: () => secretsLocker?.noteActivity(),
+  });
   return secretsController;
+}
+
+// The app password (settings.md), over the secrets it seals, and the password screen that asks for it.
+let passwordService: PasswordService | null = null;
+function getPasswordService(): PasswordService {
+  passwordService ??= new PasswordService(getSecretStore());
+  return passwordService;
+}
+// Made once the app is ready (they need `powerMonitor` and the windows); until then nothing can be locked or covered.
+let secretsLocker: SecretsLocker | null = null;
+let appCovers: AppCovers | null = null;
+/** Covers the app with the password screen now; a no-op until the covers exist. */
+let lockApp: () => void = () => undefined;
+let gateService: GateService | null = null;
+function getGateService(): GateService {
+  gateService ??= new GateService(getPasswordService());
+  return gateService;
+}
+
+/**
+ * Which password screen the app starts behind: the setup screen while no password is set, the login screen when app
+ * login is on, or none. End-to-end tests skip it (`PORTALOGIA_TEST_SKIP_PASSWORD_GATE`), except the ones about it; a
+ * packaged build ignores the variable.
+ */
+function gateAtStart(): 'setup' | 'login' | null {
+  if (!app.isPackaged && process.env['PORTALOGIA_TEST_SKIP_PASSWORD_GATE'] === '1') {
+    return null;
+  }
+  const { hasPassword } = getPasswordService().state();
+  if (!hasPassword) {
+    return 'setup';
+  }
+  return settingsStore.get().security.appLogin ? 'login' : null;
+}
+
+// Search results (`portalogia://search`), one service for every window. Made once the app is ready, since its key is
+// kept encrypted with `safeStorage`. In an unpackaged build the key may come from the repo's `.env`
+// (`BRAVE_SEARCH_API_KEY`), read here when the app runs — never through electron-vite's `import.meta.env`, which would
+// copy it into the built bundle — and end-to-end tests answer from hand-written responses instead of the network
+// (`PORTALOGIA_TEST_SEARCH_FIXTURE`). A packaged build ignores both.
+let searchService: SearchService | null = null;
+function getSearchService(): SearchService {
+  if (searchService) {
+    return searchService;
+  }
+  const searchFixture = app.isPackaged ? undefined : process.env['PORTALOGIA_TEST_SEARCH_FIXTURE'];
+  let envKey: string | null = null;
+  // Under test the real key is never even read, so no test can spend a real search.
+  if (!app.isPackaged && !searchFixture) {
+    try {
+      // Unpackaged, main runs from `out/main`, two levels below the repo.
+      process.loadEnvFile(join(__dirname, '../../.env'));
+    } catch {
+      // No `.env` is fine: the results page's Connect form asks for a key instead.
+    }
+    envKey = process.env['BRAVE_SEARCH_API_KEY'] ?? null;
+  }
+  const userData = app.getPath('userData');
+  searchService = new SearchService(
+    new BraveSearchProvider(searchFixture ? fixtureFetch(searchFixture) : (url, init) => net.fetch(url, init)),
+    new SearchQuotaStore(join(userData, 'search-quota.json')),
+    new SearchKeyStore(
+      join(userData, 'search-key.json'),
+      {
+        isAvailable: () => safeStorage.isEncryptionAvailable(),
+        encrypt: (plainText) => safeStorage.encryptString(plainText),
+        decrypt: (data) => safeStorage.decryptString(data),
+      },
+      searchFixture ? 'test-fixture-key' : envKey,
+    ),
+    new SearchSettingsStore(join(userData, 'search-settings.json')),
+  );
+  onBeforeQuit(() => searchService?.dispose());
+  return searchService;
 }
 
 // Pen strokes aren't scoped to a window either — same reasoning as
@@ -202,17 +388,22 @@ const penController = new PenController(sharedRegistry, penStore);
 
 // Marks drawn on PDFs live here, not in the PDFs — see `PdfAnnotationStore`.
 pdfAnnotationStore.init(join(app.getPath('userData'), 'pdf-annotations.json'));
-app.on('before-quit', () => pdfAnnotationStore.flush());
+onBeforeQuit(() => pdfAnnotationStore.flush());
 // Marks drawn on Markdown notes live here, not in the notes — see `MarkdownAnnotationStore`.
 markdownAnnotationStore.init(join(app.getPath('userData'), 'markdown-annotations.json'));
-app.on('before-quit', () => markdownAnnotationStore.flush());
+onBeforeQuit(() => markdownAnnotationStore.flush());
 
 // Ad blocking is app-wide too: every tab shares the default session it hooks into.
 const adBlockStore = new AdBlockStore(join(app.getPath('userData'), 'adblock.json'));
-app.on('before-quit', () => adBlockStore.flush());
+onBeforeQuit(() => adBlockStore.flush());
 const adBlocker = new AdBlocker(
   adBlockStore,
-  join(app.getPath('userData'), 'adblock-engine.bin'),
+  {
+    // Inside app.asar when packaged (copied there by build.ps1); `resources/adblock` in the repository otherwise.
+    shippedDir: app.isPackaged ? join(app.getAppPath(), 'adblock') : join(__dirname, '../../resources/adblock'),
+    cache: join(app.getPath('userData'), 'adblock', 'engine.bin'),
+    legacyCache: join(app.getPath('userData'), 'adblock-engine.bin'),
+  },
   (contentsId) => {
     for (const [tabId, view] of sharedRegistry.views) {
       if (!view.webContents.isDestroyed() && view.webContents.id === contentsId) {
@@ -229,7 +420,12 @@ const adBlocker = new AdBlocker(
       }
     }
   },
+  // Privacy in Settings: Do Not Track, GPC, tracking parameters, list refresh and third-party cookies.
+  () => settingsStore.get().privacy,
 );
+// Privacy → Site permissions: what each site was allowed, and what the user took back.
+const sitePermissionStore = new SitePermissionStore(join(app.getPath('userData'), 'site-permissions.json'));
+onBeforeQuit(() => sitePermissionStore.flush());
 
 // Every open terminal tab's own pty process — one instance shared the same
 // way `sharedRegistry` is, since a terminal tab can now move between
@@ -288,18 +484,44 @@ void app.whenReady().then(() => {
   // Deny every site permission request (camera, mic, geolocation, ...) by
   // default. A future version should replace this with a per-origin
   // prompt; refusing everything is the safe default until that exists.
+  // Granted to web pages and the app's own pages only: fullscreen, what a video's fullscreen button asks for; and
+  // writing text to the clipboard, what a "Copy" button asks for (`navigator.clipboard.writeText`). The write is
+  // sanitized and can't read anything back — reading the clipboard (`clipboard-read`) stays refused, as browsers ask
+  // first. The app's pages are asked about since they moved off `file:` to `portalogia-app:` (SEC-006).
+  // Each grant is noted for Privacy → Site permissions, and one the user took back there is refused from then on.
+  const isGrantedPermission = sitePermissionRule(
+    (permission, url) =>
+      (/^https?:/i.test(url) || isAppPageAddress(url)) &&
+      (permission === 'fullscreen' || permission === 'clipboard-sanitized-write'),
+    sitePermissionStore,
+  );
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback, details) => {
-    // Fullscreen is what a video's fullscreen button asks for; granted to web pages only.
-    const isWebPage = /^https?:/i.test(details.requestingUrl);
-    callback(permission === 'fullscreen' && isWebPage);
+    callback(isGrantedPermission(permission, details.requestingUrl, true));
   });
+  // And the same answer when a page only asks whether it has one (`navigator.permissions.query`, listing cameras and
+  // microphones): with no check handler, Electron says yes to everything, which told sites the refused ones were granted.
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin) =>
+    isGrantedPermission(permission, requestingOrigin, false),
+  );
 
   protocol.handle(PORTALOGIA_SCHEME, (request) => {
     const url = new URL(request.url);
+    if (url.hostname === 'search') {
+      const devServerUrl = app.isPackaged ? null : (rendererDevServerUrl() ?? null);
+      return serveSearchPage(
+        url,
+        {
+          devServerUrl,
+          rendererDir: join(__dirname, '../renderer'),
+          fetchDev: (address, headers) => net.fetch(address, { headers }),
+        },
+        request.headers,
+      );
+    }
     if (url.hostname !== 'home') {
       return new Response('Not found', { status: 404 });
     }
-    return new Response(buildHomePageHtml(), {
+    return new Response(buildHomePageHtml(pageBackgrounds(settingsStore.get().color)), {
       headers: {
         'content-type': 'text/html; charset=utf-8',
         // No script runs on this page at all, so this is defense in depth
@@ -310,34 +532,185 @@ void app.whenReady().then(() => {
     });
   });
 
+  // The app's own pages, from the built ones only (`appPages.ts`).
+  protocol.handle(APP_PAGE_SCHEME, (request) => serveAppPage(request));
+
+  // A page opened from the computer is served from its own folder only (`LocalPageFolders`), never as `file:`.
+  protocol.handle(LOCAL_PAGE_SCHEME, (request) => {
+    const path = sharedRegistry.localPages.resolve(request.url);
+    if (!path) {
+      return new Response(LOCAL_PAGE_GONE_HTML, {
+        status: 404,
+        headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" },
+      });
+    }
+    return net.fetch(pathToFileURL(path).toString());
+  });
+
+  // No page ever requests a file on another computer (SEC-002): Windows would send the user's sign-in to that host.
+  // Checked here, for every request of every page, rather than in each place a page could name one (a note's CSS, an
+  // SVG, a picture, a link), so none is missed.
+  adBlocker.addRequestGuard((details) => isNetworkShareUrl(details.url));
+
+  // Nothing from a page opened from the computer reaches the internet unless its tab's network button allows it
+  // (SEC-003): what it read from its folder can't be sent out. The page's own navigations are judged in
+  // `TabManager` (`localPageMayOpen`), so the chrome loading another address into the tab is never stopped here.
+  adBlocker.addRequestGuard((details) => {
+    const contents = details.webContents;
+    if (!contents || contents.isDestroyed() || details.resourceType === 'mainFrame' || !isLocalPageUrl(contents.getURL())) {
+      return false;
+    }
+    if (isLocalPageUrl(details.url) || /^(data|blob|about):/i.test(details.url)) {
+      return false;
+    }
+    for (const [tabId, view] of sharedRegistry.views) {
+      if (view.webContents === contents) {
+        const state = sharedRegistry.states.get(tabId);
+        return !(state?.kind === 'browser' && state.localNetwork);
+      }
+    }
+    return true;
+  });
+
   trackEditableFocus();
   getSecretsController();
+  secretsLocker = new SecretsLocker({
+    lock: () => getPasswordService().lock(),
+    settings: () => settingsStore.get().security,
+    onOsLock: (listener) => {
+      powerMonitor.on('lock-screen', listener);
+      powerMonitor.on('suspend', listener);
+    },
+    now: Date.now,
+    setInterval: (callback, ms) => setInterval(callback, ms),
+  });
+  appCovers = new AppCovers(
+    getGateService(),
+    () => BrowserWindow.getAllWindows().filter((window) => tabManagersByWindowId.has(window.id)),
+    (enabled) => (enabled ? installMenu() : Menu.setApplicationMenu(null)),
+  );
+  const covers = appCovers;
+  // Lock now (the toolbar's lock, the menu's Ctrl+Alt+L) and the idle lock alike. With no password yet (only when the
+  // password screen was skipped for tests) there is nothing to give, so the cover asks for one to be set instead.
+  lockApp = () => {
+    if (covers.covered) {
+      return;
+    }
+    const passwords = getPasswordService();
+    if (!passwords.state().hasPassword) {
+      covers.cover('setup');
+      return;
+    }
+    passwords.lock();
+    covers.cover('lock');
+  };
+  ipcMain.on(IpcChannel.AppLock, (event) => {
+    if (chromeWindowOf(event.sender)) {
+      lockApp();
+    }
+  });
+  // Settings → Security. Only a window's own chrome may ask; main checks both passwords again whatever the page did.
+  const changePasswordSchema = z.object({ current: z.string().max(256), next: z.string().max(256) });
+  ipcMain.handle(IpcChannel.SettingsChangePassword, async (event, raw: unknown): Promise<PasswordResult> => {
+    const parsed = changePasswordSchema.safeParse(raw);
+    if (!chromeWindowOf(event.sender) || !parsed.success) {
+      return { ok: false, message: 'The password could not be changed' };
+    }
+    return getPasswordService().change(parsed.data.current, parsed.data.next);
+  });
+  ipcMain.on(IpcChannel.SettingsResetCodeApprovals, (event) => {
+    if (chromeWindowOf(event.sender)) {
+      forgetTrustedCodeBlocks();
+    }
+  });
+  new AppLocker({
+    settings: () => settingsStore.get().security,
+    systemIdleSeconds: () => powerMonitor.getSystemIdleTime(),
+    covered: () => covers.covered,
+    lockApp: () => lockApp(),
+    setInterval: (callback, ms) => setInterval(callback, ms),
+  });
+  // Always locked again as the app closes: the next start asks for the password before any secret is shown.
+  onBeforeQuit(() => getPasswordService().lock());
   registerTabIpc(resolveTabManagerForEvent, resolveTabManagerForTab, resolveTabForContents);
+  registerSearchIpc(getSearchService(), resolveTabForContents);
   registerMarkdownIpc(resolveTabManagerForEvent, resolveTabManagerForTab);
   registerWindowIpc();
-  registerStatusIpc();
+  registerStatusIpc(settingsStore);
   registerThemeIpc();
+  registerSettingsIpc(settingsStore);
+  registerGeneralSettingsIpc(settingsStore);
+  registerKeybindingsSettingsIpc(
+    settingsStore,
+    // While a key is recorded the menu is down, so none of its accelerators takes the key first.
+    (recording) => {
+      if (recording) {
+        Menu.setApplicationMenu(null);
+      } else if (!appCovers?.covered) {
+        installMenu();
+      }
+    },
+  );
+  registerPrivacySettingsIpc(
+    {
+      store: settingsStore,
+      adBlocker,
+      permissions: sitePermissionStore,
+      session: session.defaultSession,
+      clearHistory: (range) => historyController.clear(range),
+      clearSearches: (range) => recentSearchStore.removeSince(HistoryController.cutoffFor(range, Date.now())),
+  });
+  // General → Downloads and Spellcheck, applied to the session every tab uses, now and at each change.
+  followDownloadSettings(session.defaultSession, () => settingsStore.get());
+  applySpellcheck(session.defaultSession, settingsStore.get().general);
+  // An open home page takes a theme's new backgrounds at once (a new one is built in them); the last inserted rule is
+  // taken off first, so a page holds one.
+  const homeThemeCss = new WeakMap<Electron.WebContents, string>();
+  settingsStore.onChange((settings, changed) => {
+    if (changed.includes('color')) {
+      const css = homeBackgroundCss(pageBackgrounds(settings.color));
+      for (const contents of webContents.getAllWebContents()) {
+        if (contents.isDestroyed() || !contents.getURL().startsWith('portalogia://home')) {
+          continue;
+        }
+        const previous = homeThemeCss.get(contents);
+        if (previous) {
+          void contents.removeInsertedCSS(previous).catch(() => undefined);
+        }
+        void contents
+          .insertCSS(css)
+          .then((key) => homeThemeCss.set(contents, key))
+          .catch(() => undefined);
+      }
+    }
+    if (changed.includes('general')) {
+      applySpellcheck(session.defaultSession, settings.general);
+    }
+    // Keybindings: the menu shows (and its accelerators take) the new keys. Not while the app is covered, which has
+    // no menu at all; uncovering puts it back up with them.
+    if (changed.includes('keybindings') && !appCovers?.covered) {
+      installMenu();
+    }
+    // Layout → Sidebars swapped: every window's pages move to the other side of their sidebars.
+    if (changed.includes('layout')) {
+      for (const manager of tabManagersByWindowId.values()) {
+        manager.updateBounds();
+      }
+    }
+  });
   registerAdBlockIpc(adBlocker);
   registerAccentColorIpc(() => {
     highlighterController.broadcastColor((tabId) => sharedRegistry.mountOwners.get(tabId)?.isHighlighterActive() ?? false);
     commentController.broadcastColor((tabId) => sharedRegistry.mountOwners.get(tabId)?.isCommentToolActive() ?? false);
     textBoxController.broadcastColor((tabId) => sharedRegistry.mountOwners.get(tabId)?.isTextToolActive() ?? false);
     penController.broadcastColor((tabId) => sharedRegistry.mountOwners.get(tabId)?.isPenActive() ?? false);
+    for (const manager of new Set(sharedRegistry.mountOwners.values())) {
+      manager.refreshElementSelectorColor();
+    }
   });
-  registerOpenWorkspaceInNewWindowIpc();
-  buildMenu(
-    () => activeTabManager,
-    () => activeTabManager?.getState().activeTabId ?? null,
-    // A new workspace (and its fresh home tab) rather than the restored
-    // session `launchWindow`'s default `onReady` gives the ordinary
-    // launch path — this window is meant to start empty, not replay
-    // whatever was already open elsewhere.
-    () => launchWindow((tabManager) => tabManager.createWorkspace()),
-    () => openWorkspaceInNewWindow(activeTabManager),
-    adBlocker,
-  );
-
-  launchWindow();
+  registerOpenNewWindowIpc();
+  startCopyNotifier();
+  void startApp();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -345,6 +718,61 @@ void app.whenReady().then(() => {
     }
   });
 });
+
+/** How long after the password is set or given the app's window shows even if it never said it had painted. */
+const GATE_REVEAL_FALLBACK_MS = 5000;
+
+/**
+ * Opens the app: behind the password screen first, when one is needed (`gateAtStart`). Until it's done there is no
+ * menu (so no shortcut does anything), no window of the app's, and no session restored, so no site is contacted. Then
+ * the app's window opens where the screen was, and the screen fades away over it.
+ */
+async function startApp(): Promise<void> {
+  const gate = gateAtStart();
+  const opened = gate ? await openGateWindow(getGateService(), gate, adBlocker) : null;
+  installMenu();
+  const window = launchWindow();
+  if (opened) {
+    window.setBounds(opened.bounds);
+    if (opened.maximized) {
+      window.maximize();
+    }
+    // Normally the app's window has painted by now and simply shows. Should its first load be cut short (the dev
+    // server reloading every page once it finds a new dependency), the screen still goes and the window still shows.
+    let revealed = false;
+    const reveal = (): void => {
+      if (revealed || window.isDestroyed()) {
+        return;
+      }
+      revealed = true;
+      if (!window.isVisible()) {
+        window.show();
+      }
+      opened.close();
+    };
+    window.once('ready-to-show', reveal);
+    setTimeout(reveal, GATE_REVEAL_FALLBACK_MS);
+  }
+}
+
+/** Puts up the application menu, and with it every shortcut (taken away while the app is covered, `AppCovers`). */
+function installMenu(): void {
+  const keys = (menuKeys ??= new KeyBindings(() => settingsStore.get().keybindings.overrides));
+  buildMenu(
+    () => activeTabManager,
+    () => activeTabManager?.getState().activeTabId ?? null,
+    // A new workspace (and its fresh home tab) rather than the restored
+    // session `launchWindow`'s default `onReady` gives the ordinary
+    // launch path — this window is meant to start empty, not replay
+    // whatever was already open elsewhere.
+    openWindowWithNewWorkspace,
+    () => openNewWindow(activeTabManager),
+    adBlocker,
+    () => lockApp(),
+    (id) => keys.bindings().keys.get(id) ?? [],
+  );
+  syncOpenNewWindowMenu();
+}
 
 app.on('window-all-closed', () => {
   // Every terminal's shell process is shared app-wide now (`sharedTerminalManager`),
@@ -428,21 +856,19 @@ function resolveTabManagerForTab(tabId: string): TabManager | undefined {
 
 /**
  * Creates a window and its `TabManager`, and makes it the active one.
- * @param onReady What the window's first tab(s) should be, once its own
- *   chrome page has finished loading — defaults to restoring the last
- *   saved session (the ordinary launch path). `tearOffTab` below passes
- *   something that seeds it with one specific tab instead.
+ * @param onReady What the window shows first — it picks the window's
+ *   workspace. Defaults to restoring the last saved session (the ordinary
+ *   launch path); `openNewWindow` and `openWindowWithNewWorkspace` pass a
+ *   workspace of the window's own instead.
  * @param position Screen position to open the window at. Omitted for the
- *   ordinary launch path, which lets the OS place it; `tearOffTab` passes
- *   the drag's release point, so the new window lands where the tab was
- *   actually dropped instead of wherever the OS would otherwise put it.
+ *   ordinary launch path, which lets the OS place it; a window opened from
+ *   another lands just off it (`cascadeFrom`).
  */
 function launchWindow(
   onReady: (tabManager: TabManager) => void = (tabManager) => tabManager.restoreSession(),
   position?: { x: number; y: number },
-  options: { hidden?: boolean } = {},
 ): BrowserWindow {
-  const window = createMainWindow(adBlocker, { showWhenReady: !options.hidden });
+  const window = createMainWindow(adBlocker);
   watchTitlebarHover(window);
   if (position) {
     window.setPosition(Math.round(position.x), Math.round(position.y));
@@ -454,6 +880,13 @@ function launchWindow(
       if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
         window.webContents.send(IpcChannel.TabsStateChanged, state);
       }
+      // Every change any window makes reaches here (workspaces added, removed or switched, windows closing).
+      syncOpenNewWindowMenu();
+      let secretsTabs = 0;
+      for (const tab of sharedRegistry.states.values()) {
+        secretsTabs += tab.kind === 'secrets' ? 1 : 0;
+      }
+      secretsLocker?.secretsTabCount(secretsTabs);
     },
     bookmarkStore,
     sessionStore,
@@ -469,6 +902,10 @@ function launchWindow(
     adBlocker,
     workspaceImageStore,
     siteTraceService,
+    getSearchService(),
+    recentSearchStore,
+    elementEditController,
+    () => settingsStore.get(),
   );
 
   tabManagersByWindowId.set(window.id, tabManager);
@@ -476,17 +913,10 @@ function launchWindow(
   window.on('focus', () => {
     activeTabManager = tabManager;
   });
-  // A hidden spare window must not become "the" active window: the menu
-  // accelerators (Ctrl+W, Ctrl+Alt+W, ...) act on `activeTabManager`, and the
-  // user's own window — already focused, so it fires no new `focus` event —
-  // would never take it back, leaving every shortcut aimed at an empty window.
-  if (!options.hidden) {
-    activeTabManager = tabManager;
-  }
+  activeTabManager = tabManager;
 
   window.on('resize', () => tabManager.updateBounds());
-  // Before it's gone, while a hidden one (the spare, a tear-off mid-drag) can still be told apart: only a window the
-  // user could see leaves its sidebars for the next launch. Last one closed wins.
+  // Only a window the user could see leaves its sidebars for the next launch. Last one closed wins.
   window.on('close', () => {
     if (window.isVisible()) {
       sessionStore.recordSidebars(tabManager.getSidebarLayout());
@@ -515,44 +945,123 @@ function launchWindow(
 }
 
 /**
- * Opens a brand-new window onto a window's active tab — the actual work
- * behind `PortalogiaApi.openWorkspaceInNewWindow` (via
- * `registerOpenWorkspaceInNewWindowIpc`, below) and the "Open Workspace in
- * New Window" menu accelerator (`buildMenu`'s own callback), which need the
- * same thing done from two different starting points: a specific window
- * (resolved from the IPC sender) versus whichever window is currently
- * frontmost (`activeTabManager`, the same resolution `getActiveTabId`
- * already uses for other menu actions). See
- * `TabManager.createLinkedTwin`'s own doc comment for what actually gets
- * created (an independent, navigation-linked twin of the active tab, in the
- * same shared workspace) and why — `sourceManager`'s own active tab,
- * workspace, and every other tab are left completely untouched either way.
- * A no-op if `sourceManager` is `null`, has no active tab, or that tab isn't
- * a browser tab (a terminal has no URL for a twin to share).
- * @param sourceManager The window whose active tab to open a linked twin of.
+ * Opens a new window on a workspace no window shows yet — the work behind the toolbar's "Open new window" button
+ * (`PortalogiaApi.openNewWindow`, via `registerOpenNewWindowIpc`) and the "Open New Window" menu item. Each window
+ * shows a workspace of its own, so there are never more windows than workspaces: it picks the first free one after
+ * the source window's, wrapping round, and does nothing when every workspace is already open somewhere.
+ * @param sourceManager The window it's opened from, or `null` (the new window then takes the first free workspace).
  */
-function openWorkspaceInNewWindow(sourceManager: TabManager | null): void {
-  const activeTabId = sourceManager?.getState().activeTabId;
-  if (!sourceManager || !activeTabId) {
+function openNewWindow(sourceManager: TabManager | null): void {
+  const freeIds = sharedRegistry.freeWorkspaceIds();
+  if (freeIds.length === 0) {
     return;
   }
-  const twinId = sourceManager.createLinkedTwin(activeTabId);
-  if (!twinId) {
+  const order = Array.from(sharedRegistry.workspaces.keys());
+  const sourceIndex = sourceManager ? order.indexOf(sourceManager.getState().activeWorkspaceId) : -1;
+  const after = (id: string): number => (order.indexOf(id) - sourceIndex + order.length) % order.length;
+  const [workspaceId] = [...freeIds].sort((a, b) => after(a) - after(b));
+  if (workspaceId === undefined) {
     return;
   }
-  launchWindow((tabManager) => tabManager.activateTab(twinId));
+  launchWindow((tabManager) => tabManager.switchWorkspace(workspaceId), sourceManager ? cascadeFrom(sourceManager) : undefined);
 }
 
 /**
- * Registers the renderer-facing half of `openWorkspaceInNewWindow` — see its
- * own doc comment. Fire-and-forget: the only meaningful result is a brand new
- * window appearing — the sending window's own state never changes, so there's
- * no `onStateChanged` push to wait for on this side either.
+ * Enables "Open New Window" in the menu — and so its Ctrl+Shift+O, which a disabled item doesn't fire — only while
+ * some workspace is open in no window: there must be more workspaces than windows for a new one to have its own.
  */
-function registerOpenWorkspaceInNewWindowIpc(): void {
-  ipcMain.on(IpcChannel.WorkspaceOpenInNewWindow, (event) => {
+function syncOpenNewWindowMenu(): void {
+  const item = Menu.getApplicationMenu()?.getMenuItemById(OPEN_NEW_WINDOW_MENU_ID);
+  if (item) {
+    item.enabled = sharedRegistry.freeWorkspaceIds().length > 0;
+  }
+}
+
+/**
+ * Opens a new window with a new workspace of its own (File > New Window). With the workspaces at their limit it
+ * shows a free one instead (`TabManager.createWorkspace`), and with none free it doesn't open at all: there'd be
+ * nothing for it to show.
+ */
+function openWindowWithNewWorkspace(): void {
+  if (sharedRegistry.workspaces.size >= MAX_WORKSPACES && sharedRegistry.freeWorkspaceIds().length === 0) {
+    return;
+  }
+  launchWindow((tabManager) => tabManager.createWorkspace(), activeTabManager ? cascadeFrom(activeTabManager) : undefined);
+}
+
+/** How far down and right of its source window a window opened from it lands. */
+const CASCADE_OFFSET_PX = 32;
+
+/**
+ * Where a window opened from another should go: a little down and right of it, so it doesn't land exactly on top
+ * (left to the OS, a new window is centred, which is just where an unmoved source window already is) and look as if
+ * nothing opened. `undefined`, for the OS to place, when the source is maximized or full screen.
+ * @param sourceManager The window it's opened from.
+ * @returns The new window's position, or `undefined`.
+ */
+function cascadeFrom(sourceManager: TabManager): { x: number; y: number } | undefined {
+  const source = BrowserWindow.getAllWindows().find((window) => tabManagersByWindowId.get(window.id) === sourceManager);
+  if (!source || source.isDestroyed() || source.isMaximized() || source.isFullScreen()) {
+    return undefined;
+  }
+  const [x = 0, y = 0] = source.getPosition();
+  return { x: x + CASCADE_OFFSET_PX, y: y + CASCADE_OFFSET_PX };
+}
+
+/**
+ * Starts watching for copies made in the app (`CopyNotifier`), each announced in the stat bar of the tab it came from
+ * as "Copied N bytes".
+ */
+function startCopyNotifier(): void {
+  const notifier = new CopyNotifier({
+    readClipboard: async () => {
+      const [text, items] = await Promise.all([electronClipboard.readText(), electronClipboard.read()]);
+      const types = items.flatMap((item) => item.types);
+      return {
+        signature: `${types.join(',')}\n${text}`,
+        // Text is counted as UTF-8; a picture with no text, as the PNG the clipboard gives it as.
+        bytes: async () => {
+          if (text !== '') {
+            return Buffer.byteLength(text, 'utf8');
+          }
+          const picture = items.find((item) => item.types.includes('image/png'));
+          return picture ? (await picture.getType('image/png')).size : 0;
+        },
+      };
+    },
+    isAppFocused: () => BrowserWindow.getFocusedWindow() !== null,
+    announce: (bytes, source) => {
+      const tab = source ? resolveTabForContents(source) : undefined;
+      if (tab) {
+        tab.manager.showCopied(tab.tabId, bytes);
+        return;
+      }
+      // The chrome, or no page known: the active tab of the window the copy happened in.
+      const window = (source && chromeWindowOf(source)) || BrowserWindow.getFocusedWindow();
+      const manager = window ? tabManagersByWindowId.get(window.id) : activeTabManager;
+      manager?.showCopied(null, bytes);
+    },
+    setInterval: (callback, ms) => setInterval(callback, ms),
+    setTimeout: (callback, ms) => setTimeout(callback, ms),
+  });
+  // A page's copy or cut, from its preload (or the chrome's): announced even when the text is the same as before.
+  // Only from this app's own windows and tabs: any other page (an overlay, a popup) has no copy of its own to report.
+  ipcMain.on(IpcChannel.TabPageCopied, (event) => {
+    if (resolveTabForContents(event.sender) || chromeWindowOf(event.sender)) {
+      notifier.notePageCopy(event.sender);
+    }
+  });
+  notifier.start();
+}
+
+/**
+ * Registers the renderer-facing half of `openNewWindow` — see its own doc comment. Fire-and-forget: the only result is
+ * a new window appearing (or not, with every workspace open).
+ */
+function registerOpenNewWindowIpc(): void {
+  ipcMain.on(IpcChannel.WindowOpenNew, (event) => {
     const sourceWindow = chromeWindowOf(event.sender);
     const sourceManager = sourceWindow ? tabManagersByWindowId.get(sourceWindow.id) : undefined;
-    openWorkspaceInNewWindow(sourceManager ?? null);
+    openNewWindow(sourceManager ?? null);
   });
 }

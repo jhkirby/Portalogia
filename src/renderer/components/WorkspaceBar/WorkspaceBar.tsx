@@ -1,18 +1,19 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-12
 
 import { useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { MAX_WORKSPACES } from '@shared/constants';
 import type { WorkspaceState } from '@shared/tab-state';
 import { useClickRipples } from '../../hooks/useClickRipples';
-import { formatShortcut } from '../../lib/shortcuts';
+import { shortcutOf } from '../../lib/shortcuts';
 import { BookmarkStarIcon, PencilIcon, SidebarIcon, WorkspaceImagesIcon } from '../icons';
 import { Mist } from '../Mist';
 import { WorkspaceIcon } from '../WorkspaceIcon';
 import { usePointerGlow } from '../../hooks/usePointerGlow';
 import { useShimmerTick } from '../../hooks/useShimmerTick';
+import { useSettings } from '../../hooks/useSettings';
 import { useWorkspaceTransitions } from './useWorkspaceTransitions';
 import { useWorkspaceReorder } from './useWorkspaceReorder';
 
@@ -21,6 +22,11 @@ interface WorkspaceBarProps {
   /** For each workspace whose tabs match a saved image exactly, that image's id: it shows a filled star, and the star's click removes the image. */
   readonly savedImageIds: Readonly<Record<string, string>>;
   readonly activeWorkspaceId: string;
+  /**
+   * The workspaces other windows show: drawn italic with a dimmer icon, and without a remove button — this window
+   * can't switch to them or close them (main refuses both).
+   */
+  readonly takenWorkspaceIds: readonly string[];
   /** Whether the sidebar is shown or slid away (toggled via Ctrl+L) — stays mounted either way so the slide can animate. */
   readonly sidebarVisible: boolean;
   /**
@@ -66,6 +72,7 @@ export function WorkspaceBar({
   workspaces,
   savedImageIds,
   activeWorkspaceId,
+  takenWorkspaceIds,
   sidebarVisible,
   focusMode,
   selectedWorkspaceIds,
@@ -82,6 +89,8 @@ export function WorkspaceBar({
   onOpenImages,
   onToggleSidebar,
 }: WorkspaceBarProps) {
+  // The button's icon stands for the window's side, not for the workspaces: swapped to the right, it's the right side's.
+  const side = useSettings().settings.layout.sidebarsSwapped ? 'right' : 'left';
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
@@ -150,9 +159,9 @@ export function WorkspaceBar({
               }}
               aria-label={sidebarVisible ? 'Hide sidebar' : 'Show sidebar'}
               aria-expanded={sidebarVisible}
-              data-tooltip={`${sidebarVisible ? 'Hide sidebar' : 'Show sidebar'} (${formatShortcut('L')})`}
+              data-tooltip={`${sidebarVisible ? 'Hide sidebar' : 'Show sidebar'} (${shortcutOf('toggleSidebar')})`}
             >
-              <SidebarIcon open={sidebarVisible} />
+              <SidebarIcon open={sidebarVisible} side={side} />
             </button>
           )}
         </div>
@@ -177,6 +186,7 @@ export function WorkspaceBar({
         >
           {workspaces.map((workspace) => {
             const isActive = workspace.id === activeWorkspaceId;
+            const isTaken = takenWorkspaceIds.includes(workspace.id);
             const isEditing = editingId === workspace.id;
             const isDragged = reorder.draggedId === workspace.id;
             const order = reorder.displayIds.indexOf(workspace.id);
@@ -188,7 +198,8 @@ export function WorkspaceBar({
                 tabIndex={0}
                 aria-selected={isActive || selectedWorkspaceIds.includes(workspace.id)}
                 data-workspace-id={workspace.id}
-                className={`workspace-bar__pill hover-glow${isActive ? ' workspace-bar__pill--active' : ''}${selectedWorkspaceIds.includes(workspace.id) ? ' workspace-bar__pill--selected' : ''}${isDragged ? ' workspace-bar__pill--dragging' : ''}${enteringIds.has(workspace.id) ? ' workspace-bar__pill--entering' : ''}`}
+                aria-description={isTaken ? 'Open in another window' : undefined}
+                className={`workspace-bar__pill hover-glow${isActive ? ' workspace-bar__pill--active' : ''}${isTaken ? ' workspace-bar__pill--taken' : ''}${selectedWorkspaceIds.includes(workspace.id) ? ' workspace-bar__pill--selected' : ''}${isDragged ? ' workspace-bar__pill--dragging' : ''}${enteringIds.has(workspace.id) ? ' workspace-bar__pill--entering' : ''}`}
                 onAnimationEnd={(event) => {
                   // Bubbled up from the ripples and the selected colour too; only the slide-in ends the opening.
                   if (event.animationName === 'workspace-pill-slide-in') {
@@ -287,12 +298,12 @@ export function WorkspaceBar({
                       event.stopPropagation();
                       onEdit(workspace.id);
                     }}
-                    data-tooltip={isActive ? `Edit Workspace (${formatShortcut('Shift+E')})` : 'Edit Workspace'}
+                    data-tooltip={isActive ? `Edit Workspace (${shortcutOf('editWorkspace')})` : 'Edit Workspace'}
                   >
                     <PencilIcon size={12} />
                   </button>
                 )}
-                {workspaces.length > 1 && !isEditing && (
+                {workspaces.length > 1 && !isEditing && !isTaken && (
                   <button
                     type="button"
                     className="workspace-bar__remove hover-glow chrome-tooltip"
@@ -301,7 +312,7 @@ export function WorkspaceBar({
                       event.stopPropagation();
                       onRemove(workspace.id);
                     }}
-                    data-tooltip={isActive ? `Close workspace (${formatShortcut('Alt+W')})` : 'Close workspace'}
+                    data-tooltip={isActive ? `Close workspace (${shortcutOf('closeWorkspace')})` : 'Close workspace'}
                   >
                     ×
                   </button>
@@ -343,7 +354,7 @@ export function WorkspaceBar({
             onClick={() => {
               onCreate();
             }}
-            data-tooltip={`New workspace (${formatShortcut('Shift+N')})`}
+            data-tooltip={`New workspace (${shortcutOf('newWorkspace')})`}
           >
             <span className="workspace-bar__new-icon" aria-hidden="true">
               +
@@ -359,7 +370,7 @@ export function WorkspaceBar({
           onClick={() => {
             onOpenImages();
           }}
-          data-tooltip={`Workspace images (${formatShortcut('Shift+S')})`}
+          data-tooltip={`Workspace images (${shortcutOf('workspaceImages')})`}
         >
           <WorkspaceImagesIcon size={16} />
         </button>

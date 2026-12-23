@@ -1,13 +1,14 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-12
+// Last Modified: 2026-12-12
 
 import type { ReactNode } from 'react';
 import type { LoadBytes } from '@shared/tab-state';
 import { useFadingProgress, useFadingValue } from '../../hooks/useFadingProgress';
 import { formatByteCount } from '../../lib/formatBytes';
-import { formatShortcut } from '../../lib/shortcuts';
+import { shortcutOf } from '../../lib/shortcuts';
+import { CopyBarButton } from '../AddressBar/CopyBarButton';
 import { BookmarkStarIcon } from '../icons';
 
 interface FileBarProps {
@@ -25,6 +26,11 @@ interface FileBarProps {
   readonly loadBytes: LoadBytes | null;
   /** What the bar holds after the star: the file name box, or the search an empty tab shows instead. */
   readonly children: ReactNode;
+  /**
+   * The tab, for the copy button at the bar's right end that copies its file's name — shown, as a web page's Reload
+   * is, once the file has loaded and while the pointer is over the bar. `null` in an empty tab: nothing to copy.
+   */
+  readonly copyTabId: string | null;
 }
 
 /**
@@ -43,6 +49,7 @@ export function FileBar({
   loadProgress,
   loadBytes,
   children,
+  copyTabId,
 }: FileBarProps) {
   const shownProgress = useFadingProgress(loadProgress);
   const shownBytes = useFadingValue(loadBytes);
@@ -64,7 +71,7 @@ export function FileBar({
         disabled={!canBookmark}
         aria-pressed={isBookmarked}
         aria-label={starLabel}
-        data-tooltip={`${starLabel} (${formatShortcut('B')})`}
+        data-tooltip={`${starLabel} (${shortcutOf('bookmarkPage')})`}
       >
         <BookmarkStarIcon filled={isBookmarked} size={14} />
       </button>
@@ -92,6 +99,7 @@ export function FileBar({
           {shownProgress.value}%
         </span>
       )}
+      {copyTabId !== null && !shownProgress && <CopyBarButton tabId={copyTabId} />}
     </div>
   );
 }

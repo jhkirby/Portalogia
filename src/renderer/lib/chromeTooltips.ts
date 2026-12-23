@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-10
 
 import type { TooltipSyncPayload } from '@shared/ipc-contract';
 import { computeTooltipOverlayRect } from './tooltipOverlay';
@@ -11,6 +11,18 @@ const HOVER_DELAY_MS = 400;
 
 /** What has a tooltip: its text in `data-tooltip`. */
 const TOOLTIP_SELECTOR = '.chrome-tooltip[data-tooltip]';
+
+/** The event `showKeyboardTooltip` raises on the document, for `installChromeTooltips` to hear. */
+const KEY_HOVER_EVENT = 'portalogia-key-hover';
+
+/**
+ * Shows an element's tooltip at once, as if the pointer rested on it: for a button reached with the keyboard (the
+ * address bar's arrow keys). `null` takes down a tooltip shown this way, and leaves one the pointer brought up.
+ * @param element The element with the tooltip, or `null`.
+ */
+export function showKeyboardTooltip(element: Element | null): void {
+  document.dispatchEvent(new CustomEvent<Element | null>(KEY_HOVER_EVENT, { detail: element }));
+}
 
 /**
  * Shows the chrome's tooltips. Any element marked `.chrome-tooltip` with its
@@ -35,10 +47,13 @@ export function installChromeTooltips(
   let current: Element | null = null;
   let timer = 0;
   let shown = false;
+  // Whether `current` was reached with the keyboard (`showKeyboardTooltip`) rather than the pointer.
+  let fromKeyboard = false;
 
   const hide = (): void => {
     window.clearTimeout(timer);
     timer = 0;
+    fromKeyboard = false;
     if (shown) {
       shown = false;
       sync({ visible: false, text: '', rect: null });
@@ -58,6 +73,23 @@ export function installChromeTooltips(
     shown = true;
     sync({ visible: true, text, rect });
   };
+
+  // A button reached with the keyboard: its tooltip at once, with no wait. Raised after the key's own `keydown`, which
+  // has already taken down whatever was shown.
+  document.addEventListener(KEY_HOVER_EVENT, (event) => {
+    const target = event instanceof CustomEvent && event.detail instanceof Element ? event.detail.closest(TOOLTIP_SELECTOR) : null;
+    if (!target) {
+      if (fromKeyboard) {
+        hide();
+        current = null;
+      }
+      return;
+    }
+    hide();
+    current = target;
+    fromKeyboard = true;
+    show();
+  });
 
   // The innermost element with a tooltip under the pointer; a move within it changes nothing.
   document.addEventListener(

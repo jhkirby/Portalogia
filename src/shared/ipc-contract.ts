@@ -1,13 +1,24 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-21
 
 import type { RGB } from '@shared/color';
+import type { Settings, SettingsCategory } from '@shared/settings';
+import type { PasswordResult } from '@shared/passwordRules';
 import type { TracePageState } from '@shared/trace';
+import type {
+  SearchBookmark,
+  SearchCategory,
+  SearchEngine,
+  SearchFetchResult,
+  SearchQuota,
+  SearchResultByCategory,
+  SearchTime,
+} from '@shared/search';
 import type { FindOptions } from '@shared/find';
 import type { MarkdownAnnotations, PdfAnnotations } from '@shared/ipc-schemas';
-import type { BookmarkState, BrowserState, MarkdownDisplay, PointerMode } from '@shared/tab-state';
+import type { BookmarkState, BrowserState, ContentState, MarkdownDisplay, PointerMode } from '@shared/tab-state';
 
 /**
  * Every IPC channel name in the app, enumerated once. Both main and
@@ -18,6 +29,8 @@ export const IpcChannel = {
   TabsCreate: 'tabs:create',
   TabsClose: 'tabs:close',
   TabsDuplicate: 'tabs:duplicate',
+  /** Chrome → main: copy what a tab's bar shows (its address, or its file's name) to the clipboard. */
+  TabsCopyAddress: 'tabs:copy-address',
   TabsActivate: 'tabs:activate',
   TabsToggleSelect: 'tabs:toggle-select',
   TabsSelectRange: 'tabs:select-range',
@@ -61,6 +74,8 @@ export const IpcChannel = {
   HistoryDelete: 'history:delete',
   /** Chrome → main: the most recent distinct pages (or PDFs) from the history matching a search, for the search bars' dropdowns. */
   HistorySearch: 'history:search',
+  /** Chrome → main: the recent address-bar searches that match what's typed in Search mode. */
+  RecentSearches: 'history:recent-searches',
   /** Chrome → main: how many visits a range covers (Clear History's confirmation). */
   HistoryCount: 'history:count',
   /** Main → chrome: the history changed (a visit recorded or deleted), so a count of it may be stale. */
@@ -123,16 +138,18 @@ export const IpcChannel = {
   SecretsPageDelete: 'secrets-page:delete',
   /** Secrets page → main: copy one secret's stored value to the clipboard. */
   SecretsPageCopy: 'secrets-page:copy',
-  /** Web page → main: a login was just sent (a username and/or password typed in), to offer saving. */
-  TabSecretsCaptured: 'tab-secrets:captured',
+  /** Secrets page → main: switch one secret's automatic filling on or off. */
+  SecretsPageSetFill: 'secrets-page:set-fill',
+  /** Main → a Secrets tab: whether the secrets are locked (SEC-014); the list is empty while they are. */
+  SecretsPageLockState: 'secrets-page:lock-state',
+  /** A Secrets tab → main (invoke): the password, to unlock them. */
+  SecretsPageUnlock: 'secrets-page:unlock',
+  /** A Secrets tab → main: the user is working in it, so it doesn't lock for being idle. */
+  SecretsPageActivity: 'secrets-page:activity',
   /** Main → web page: the saved secrets for this page's site, to fill into their elements. */
   TabSecretsFill: 'tab-secrets:fill',
-  /** Main → save prompt: what to offer saving, or `null` to clear. */
-  SecretPromptShow: 'secret-prompt:show',
-  /** Save prompt → main: the answer — save under these names, or not. */
-  SecretPromptAnswer: 'secret-prompt:answer',
-  /** Save prompt → main: how tall its card is, so its view is sized to it and covers no more of the page. */
-  SecretPromptHeight: 'secret-prompt:height',
+  /** Web page → main: a secret was just filled, after a click, into this kind of box — kept as its kind if it has none. */
+  TabSecretsFilled: 'tab-secrets:filled',
   PdfOpenFile: 'pdf:open-file',
   /** Chrome → main: show the open dialog for a web tab, and load the page picked from the computer in it. */
   TabsOpenLocalPage: 'tabs:open-local-page',
@@ -162,6 +179,8 @@ export const IpcChannel = {
   PdfExport: 'pdf:export',
   /** Chrome → main: turn the crop tool on or off for this window. */
   CropSet: 'crop:set',
+  /** Chrome → main: turn the Element Selector on or off for this window. */
+  ElementSelectorSet: 'element-selector:set',
   /** Main → PDF page: whether the crop tool is on. */
   PdfCropState: 'pdf:crop-state',
   /** Chrome → main: jump the tab's PDF to a page. */
@@ -170,6 +189,10 @@ export const IpcChannel = {
   PdfScrollToPage: 'pdf:scroll-to-page',
   /** Chrome → main: switch a PDF, Markdown or browser tab between panning and selecting. */
   TabsSetPointerMode: 'tabs:set-pointer-mode',
+  /** Chrome → main: turn filling saved secrets into a tab's pages on or off. */
+  TabsSetAutofill: 'tabs:set-autofill',
+  /** Chrome → main: let a page opened from the computer reach the internet, or stop it. */
+  TabsSetLocalNetwork: 'tabs:set-local-network',
   /** Main → browser tab's page: its pointer mode, and whether a tool has the pointer instead. */
   TabPointerMode: 'tab:pointer-mode',
   /** Main → browser tab's page: Shift+Escape was pressed; take the caret out of any text box. */
@@ -279,10 +302,14 @@ export const IpcChannel = {
   MarkdownRunCode: 'markdown:run-code',
   ZoomWheel: 'zoom:wheel',
   TabsRevertPage: 'tabs:revert-page',
+  /** Chrome → main: delete one secret, once its popup was confirmed by typing "DELETE". */
+  TabsDeleteSecret: 'tabs:delete-secret',
   TerminalInput: 'terminal:input',
   TerminalResize: 'terminal:resize',
   TerminalData: 'terminal:data',
   TerminalExited: 'terminal:exited',
+  /** Main → a terminal tab's page: its pointer mode (`TerminalTabState.pointerMode`). */
+  TerminalPointerMode: 'terminal:pointer-mode',
   WorkspacesCreate: 'workspaces:create',
   WorkspacesCreateWithTab: 'workspaces:create-with-tab',
   WorkspacesSwitch: 'workspaces:switch',
@@ -292,7 +319,8 @@ export const IpcChannel = {
   WorkspacesMove: 'workspaces:move',
   WorkspacesUpdate: 'workspaces:update',
   WorkspacesRemove: 'workspaces:remove',
-  WorkspaceOpenInNewWindow: 'workspaces:open-in-new-window',
+  /** Chrome → main: open a new window on a workspace no window shows yet (`openNewWindow`). */
+  WindowOpenNew: 'window:open-new',
   /** Chrome → main: save a workspace (its name, color, icon and tabs in order) as a workspace image. */
   WorkspaceImagesSave: 'workspace-images:save',
   /** Chrome → main: open a saved image as a new workspace with its tabs. */
@@ -314,9 +342,6 @@ export const IpcChannel = {
   AddressSuggestionsSync: 'address-suggestions:sync',
   AddressSuggestionsSelect: 'address-suggestions:select',
   TooltipSync: 'tooltip:sync',
-  ColorPickerSync: 'color-picker:sync',
-  ColorPickerColorChanged: 'color-picker:color-changed',
-  ColorPickerCloseRequested: 'color-picker:close-requested',
   ExportMenuSync: 'export-menu:sync',
   ExportMenuSelect: 'export-menu:select',
   /** Chrome → main: the tab row's "+" menu opened, moved or closed (drawn by a second menu overlay). */
@@ -325,6 +350,8 @@ export const IpcChannel = {
   NewTabMenuCloseRequested: 'new-tab-menu:close-requested',
   /** Main → chrome: Revert annotations was asked for by its shortcut; the chrome confirms it, as it does the button. */
   TabsRevertRequested: 'tabs:revert-requested',
+  /** Main → chrome: a Secrets tab's × was clicked; the chrome confirms the delete before it's made. */
+  TabsSecretDeleteRequested: 'tabs:secret-delete-requested',
   ExportMenuCloseRequested: 'export-menu:close-requested',
   AccentColorSet: 'accent-color:set',
   SplitEnter: 'split:enter',
@@ -353,6 +380,29 @@ export const IpcChannel = {
   ToolsSidebarToggle: 'tools-sidebar:toggle',
   /** Chrome → main: Escape in the chrome, with nothing there using it — the active tab's page takes the keyboard. */
   TabsFocusContent: 'tabs:focus-content',
+  /** Chrome → main: a press on an unfocused tab's picture (a left click focuses it, a right click edits it), or the
+   * address bar submitted (the tab is focused, from any state). */
+  TabsSetContentState: 'tabs:set-content-state',
+  /** Main → a note's, PDF's or terminal's page: how it's held now (`ContentState`), for its stat bar and frame. */
+  TabContentState: 'tab:content-state',
+  /**
+   * Main → the stat bar of the tab a copy came from: how many bytes were copied, for its "Copied N bytes". Sent to a
+   * note's, PDF's or terminal's own page, and to the chrome for a web page's (or History's…).
+   */
+  TabCopied: 'tab:copied',
+  /**
+   * Main → a web page's, note's or PDF's page: highlight the text selected in it, in `{ color }` (the right-click
+   * menu's Highlight), whether or not the highlighter is on.
+   */
+  TabHighlightSelection: 'tab:highlight-selection',
+  /** A tab's page → main: a copy or cut happened in it, so main reads the clipboard and says how much went there. */
+  TabPageCopied: 'tab:page-copied',
+  /** Chrome → main: save a QR code of a web tab's address, wherever the user picks. */
+  TabsSaveQrCode: 'tabs:save-qr-code',
+  /** Main → chrome: put up, move, fade or take down the blurred picture of an unfocused tab. */
+  UiUnfocusCover: 'ui:unfocus-cover',
+  /** Chrome → main: that picture is on screen, so the live page can be hidden under it. */
+  UnfocusCoverShown: 'unfocus-cover:shown',
   /** Main → chrome: put up (or take down) the picture of the tab's pages that slides with the sidebar. */
   UiContentSnapshot: 'ui:content-snapshot',
   /** Chrome → main: that picture is on screen, so the live pages can step away for the slide. */
@@ -378,6 +428,8 @@ export const IpcChannel = {
   AdBlockSetEnabled: 'adblock:set-enabled',
   AdBlockSetSiteAllowed: 'adblock:set-site-allowed',
   WindowMinimize: 'window:minimize',
+  /** The toolbar's lock: covers every window with the password screen (settings.md, Security, Lock now). */
+  AppLock: 'app:lock',
   WindowToggleMaximize: 'window:toggle-maximize',
   WindowClose: 'window:close',
   WindowStateChanged: 'window:state-changed',
@@ -416,6 +468,72 @@ export const IpcChannel = {
   TraceOpenHost: 'trace:open-host',
   /** Trace page → main: a tooltip shown or hidden, placed within the trace view (`installChromeTooltips`). */
   TraceTooltip: 'trace:tooltip',
+  // Search. The first two are the chrome's; the rest cross between main and a browser tab's page, and are answered
+  // only for a top frame showing `portalogia://search` (`registerSearchIpc`; `src/preload/tabSearch.ts` inlines them).
+  /** Chrome → main (invoke): switch a browser tab's address bar between URL mode and Search mode. */
+  TabsToggleAddressMode: 'tabs:toggle-address-mode',
+  /** Chrome → main (invoke): send Search mode's text to Google, or to the results page (the Google button). */
+  SearchSetEngine: 'search:set-engine',
+  /** Results page → main (invoke): a category's results, held or fetched (`SearchFetchResult`). */
+  SearchFetch: 'search:fetch',
+  /** Results page → main (invoke): whether a key is set, and the month's quota. */
+  SearchStatus: 'search:status',
+  /** Results page → main (invoke): save the key typed into the Connect form. */
+  SearchSetKey: 'search:set-key',
+  /** Results page → main (invoke): the addresses of every saved page bookmark. */
+  SearchBookmarks: 'search:bookmarks',
+  /** Results page → main (invoke): bookmark a result, or remove its bookmark. */
+  SearchToggleBookmark: 'search:toggle-bookmark',
+  /** Main → results pages: the page bookmarks changed (added, renamed or removed anywhere). */
+  SearchBookmarksChanged: 'search:bookmarks-changed',
+  /** Main → chrome: open the bookmark popup for a search result. */
+  UiOpenBookmarkPopup: 'ui:open-bookmark-popup',
+  /** Main → chrome: Ctrl+Shift+B, from the menu or a page — the chrome presses the active tab's bookmark star. */
+  UiBookmarkShortcut: 'ui:bookmark-shortcut',
+  /** Results page → main (invoke): save an image, asking where. */
+  SearchDownloadImage: 'search:download-image',
+  /** Chrome → main (invoke): every setting (`SettingsStore`). */
+  SettingsGet: 'settings:get',
+  /** Chrome → main (invoke): change some of one category's settings, checked in main. */
+  SettingsSet: 'settings:set',
+  /** Chrome → main (invoke): put one category, or all, back to the defaults. */
+  SettingsReset: 'settings:reset',
+  /** Chrome → main (fire-and-forget): the renderer's old `localStorage` theme and accent were moved in. */
+  SettingsMigrated: 'settings:migrated',
+  /** Security → Change password: the current password and the new one, checked by main (`PasswordService.change`). */
+  SettingsChangePassword: 'settings:change-password',
+  /** Security → Reset code block approvals: every block asks again before it runs. */
+  SettingsResetCodeApprovals: 'settings:reset-code-approvals',
+  /** General → About: the version, Electron's, and when the build was made and whether it was signed. */
+  SettingsAbout: 'settings:about',
+  /** General → Spellcheck: the languages this computer can check. */
+  SettingsSpellcheckLanguages: 'settings:spellcheck-languages',
+  /** General → Downloads: a folder picked in the system's dialog. */
+  SettingsPickFolder: 'settings:pick-folder',
+  /** General → About → Licences: opens THIRD_PARTY_NOTICES.txt. */
+  SettingsOpenLicences: 'settings:open-licences',
+  /** General → Export settings / Import settings: through the system's file dialogs. */
+  SettingsExport: 'settings:export',
+  SettingsImport: 'settings:import',
+  /** Keybindings: the user's keys alone, to a file and back. */
+  SettingsKeysExport: 'settings:keys-export',
+  SettingsKeysImport: 'settings:keys-import',
+  /** Keybindings: a key is being recorded, so the menu and main's own key handling stand aside until it's done. */
+  SettingsKeyRecording: 'settings:key-recording',
+  /** Privacy: the ad block lists' pin and last refresh, and the sites' granted permissions. */
+  SettingsPrivacyInfo: 'settings:privacy-info',
+  /** Privacy → Ad blocker → Refresh Now. */
+  SettingsAdBlockRefresh: 'settings:adblock-refresh',
+  /** Privacy → Weather: places matching what was typed (Open-Meteo geocoding). */
+  SettingsFindCity: 'settings:find-city',
+  /** Privacy → Clear browsing data. */
+  SettingsClearData: 'settings:clear-data',
+  /** Privacy → Site permissions → Revoke. */
+  SettingsRevokePermission: 'settings:revoke-permission',
+  /** A web tab's preload → main, synchronously: whether to show `navigator.globalPrivacyControl` (`tabPrivacy.ts`). */
+  TabGlobalPrivacyControl: 'tab:global-privacy-control',
+  /** Main → every chrome window and overlay: the settings changed. */
+  SettingsChanged: 'settings:changed',
 } as const;
 
 // Request validation schemas live in `@shared/ipc-schemas` (zod-based,
@@ -425,6 +543,54 @@ export const IpcChannel = {
 // ── Result shape ─────────────────────────────────────────────────────────
 // Handlers return this instead of throwing raw exceptions across the IPC
 // boundary, so the renderer never sees a main-process stack trace.
+
+/** General → About (`SettingsAbout`). */
+export interface AboutInfo {
+  readonly version: string;
+  readonly electron: string;
+  /** When the build was made (ISO 8601), from build-info.json; `null` while developing. */
+  readonly built: string | null;
+  /** Whether build.ps1 signed it. */
+  readonly signed: boolean;
+  readonly packaged: boolean;
+}
+
+/** A permission a site was given, for Privacy → Site permissions. */
+export interface SitePermission {
+  readonly origin: string;
+  /** `fullscreen` or `clipboard-sanitized-write`. */
+  readonly permission: string;
+  /** When it was last granted (ms since the epoch). */
+  readonly grantedAt: number;
+}
+
+/** What Privacy shows that isn't a setting. */
+export interface PrivacyInfo {
+  /** The commit of the filter lists the app ships, and the day it was pinned; `null` if unknown. */
+  readonly listsCommit: string | null;
+  readonly listsPinned: string | null;
+  /** When the lists were last refreshed on this computer (ms since the epoch), or `null` if never. */
+  readonly listsRefreshedAt: number | null;
+  readonly permissions: readonly SitePermission[];
+}
+
+/** One place a typed city name matched. */
+export interface CityMatch {
+  /** "Lafayette, Indiana, United States". */
+  readonly name: string;
+  readonly latitude: number;
+  readonly longitude: number;
+}
+
+/** What Privacy → Clear browsing data clears. */
+export interface ClearDataRequest {
+  readonly history: boolean;
+  readonly cookies: boolean;
+  readonly cache: boolean;
+  readonly searches: boolean;
+  /** For history and recent searches; cookies, site data and the cache are cleared in full. */
+  readonly range: HistoryClearRange;
+}
 
 export type IpcResult<T> =
   | { readonly ok: true; readonly data: T }
@@ -496,6 +662,31 @@ export type ContentSnapshotMessage =
     }
   | { readonly kind: 'clear'; readonly id: number };
 
+/** Main → chrome (`UiUnfocusCover`): the blurred picture an unfocused tab is shown as. */
+export type UnfocusCoverMessage =
+  | {
+      /** Put the picture up. */
+      readonly kind: 'show';
+      readonly id: number;
+      /** Where the page sits in the chrome's tab area. */
+      readonly insets: ContentSnapshotInsets;
+      /** The page's corner radius, in CSS pixels. */
+      readonly radius: number;
+      /**
+       * Whether to draw the frame's border around it: for a page that draws its own frame (a note, PDF, terminal),
+       * hidden with the page. The insets then take in the border too, and the radius is the frame's.
+       */
+      readonly bordered: boolean;
+      /** The picture as raw BGRA. */
+      readonly bitmap: Uint8Array;
+      readonly pixelWidth: number;
+      readonly pixelHeight: number;
+    }
+  /** The page moved (a resize, a sidebar): the picture follows. */
+  | { readonly kind: 'move'; readonly id: number; readonly insets: ContentSnapshotInsets }
+  /** The live page is back over it: take it down. */
+  | { readonly kind: 'clear'; readonly id: number };
+
 /** Pushed whenever the frameless window's maximized state changes, so `WindowControls` can swap its maximize/restore icon. */
 export interface WindowState {
   readonly isMaximized: boolean;
@@ -538,8 +729,16 @@ export interface BluetoothStatus {
 
 /** The outside temperature where the computer is, for the titlebar. */
 export interface WeatherState {
-  /** Whole degrees Fahrenheit, or `null` until it has been fetched once. */
+  /** The first place's temperature in whole degrees Fahrenheit, or `null` until it has been fetched once. */
   readonly temperatureF: number | null;
+  /** Every place's: one per city in Privacy → Weather, or one (no name) for where the computer is. */
+  readonly readings: readonly WeatherReading[];
+}
+
+export interface WeatherReading {
+  /** The city's name, or `null` for the computer's own location. */
+  readonly place: string | null;
+  readonly temperatureF: number;
 }
 
 /** One bookmark match shown as a row in the address bar's suggestions dropdown. */
@@ -547,8 +746,8 @@ export interface AddressSuggestionItem {
   readonly id: string;
   readonly title: string;
   readonly url: string;
-  /** What the row is, which picks its icon: a bookmark (the default), or a recent visit from the history. */
-  readonly kind?: 'bookmark' | 'history' | undefined;
+  /** What the row is, which picks its icon: a bookmark (the default), a recent visit, or a recent search. */
+  readonly kind?: 'bookmark' | 'history' | 'search' | undefined;
 }
 
 /**
@@ -588,23 +787,7 @@ export interface TooltipSyncPayload {
   readonly rect: { readonly top: number; readonly left: number; readonly width: number; readonly height: number } | null;
 }
 
-/**
- * What `ColorPicker` pushes to its dedicated overlay `WebContentsView`
- * every time its own state changes — see `syncColorPicker` and
- * `ColorPickerOverlay`. `rect` is `null` whenever `open` is `false`, same
- * relationship `AddressSuggestionsSyncPayload.rect` has with `open`.
- * Unlike that payload, there's no `width`/`height` here: the panel's size
- * never varies (`COLOR_PICKER_PANEL_WIDTH_PX`/`COLOR_PICKER_PANEL_HEIGHT_PX`
- * in `@shared/constants`), only its position does.
- */
-export interface ColorPickerSyncPayload {
-  readonly open: boolean;
-  readonly rect: { readonly top: number; readonly left: number } | null;
-  readonly accent: RGB;
-  readonly recentColors: readonly RGB[];
-}
-
-/** What a row in the export dropdown does: save the page as a PDF, save its HTML/CSS/JS files, or (Markdown tabs) save the note as `.md` or `.txt`. */
+/** What a row in the export dropdown does: save the page as a PDF, save its HTML/CSS/JS files ("Webfiles"), or (Markdown tabs) save the note as `.md` or `.txt`. */
 export type ExportMenuAction = 'pdf' | 'documents' | 'markdown' | 'text' | 'trace-pdf' | 'trace-csv' | 'trace-json';
 
 /** A row of the tab row's "+" menu (`NewTabMenu`): which kind of tab it opens. */
@@ -618,7 +801,36 @@ export type NewTabMenuAction =
   | 'new-history';
 
 /** A row picked in either dropdown the menu overlay draws (`ExportMenuOverlay`): the export menu's or the "+" menu's. */
-export type MenuOverlayAction = ExportMenuAction | NewTabMenuAction;
+/**
+ * A row of a page's right-click menu (`TabManager.showPageMenu`) — a web page's, a note's or a PDF's — drawn by the
+ * same overlay as the export menu.
+ */
+export type PageMenuAction =
+  | 'page-back'
+  | 'page-forward'
+  | 'page-reload'
+  | 'page-qr'
+  | 'page-pdf'
+  | 'page-webfiles'
+  | 'page-markdown'
+  | 'page-text'
+  | 'page-inspect'
+  | 'page-copy'
+  | 'page-search'
+  | 'page-highlight'
+  | 'page-comment'
+  | 'page-text-box';
+
+/** One row of a page's right-click menu, as main builds it for the page and what's selected in it. */
+export interface PageMenuRow {
+  readonly action: PageMenuAction;
+  readonly text: string;
+  /** The keys that do the same, shown at the row's right: `formatShortcut(key)`, or `formatAltShortcut` with `alt`. */
+  readonly shortcut: { readonly key: string; readonly alt?: boolean } | null;
+  readonly enabled: boolean;
+}
+
+export type MenuOverlayAction = ExportMenuAction | NewTabMenuAction | PageMenuAction;
 
 /**
  * What `ExportMenu` pushes to its dedicated overlay `WebContentsView` on
@@ -627,31 +839,21 @@ export type MenuOverlayAction = ExportMenuAction | NewTabMenuAction;
  * (`EXPORT_MENU_WIDTH_PX`/`EXPORT_MENU_HEIGHT_PX`).
  */
 export interface ExportMenuSyncPayload {
-  /** Which menu: the toolbar's export menu, or the tab row's "+" menu (`NewTabMenu`). The same overlay draws either. */
-  readonly kind: 'export' | 'new-tab';
+  /**
+   * Which menu: the toolbar's export menu, the tab row's "+" menu (`NewTabMenu`), or a web page's right-click menu
+   * (opened by main itself). The same overlay draws each.
+   */
+  readonly kind: 'export' | 'new-tab' | 'page';
   readonly open: boolean;
   readonly rect: { readonly top: number; readonly left: number } | null;
   /** False for a terminal tab, whose page is our own UI rather than content worth saving — the documents row is disabled. */
   readonly canExportDocuments: boolean;
-  /** True on a Markdown tab: the menu then lists PDF, `.md` and `.txt` instead of PDF and HTML/CSS/JS. */
+  /** True on a Markdown tab: the menu then lists PDF, `.md` and `.txt` instead of PDF and Webfiles. */
   readonly markdown: boolean;
   /** True while the site trace view is over the page: the menu then lists only the trace's PDF, CSV and JSON. */
   readonly trace?: boolean;
-}
-
-/**
- * Reported back from the color picker's own overlay page on every drag
- * pixel, keystroke, or swatch click — see `ColorPickerOverlay`'s own doc
- * comment for why it's the overlay, not the chrome, that owns the actual
- * square/ring/fields interaction. `commit` mirrors the same "settle
- * point" `ColorPicker` used to decide for itself before this became an
- * overlay: `true` at a pointerup, a field blur/Enter, or a swatch click —
- * the chrome only files a color into the recents list on those, not on
- * every intermediate value a drag or a keystroke passes through.
- */
-export interface ColorPickerColorChangedPayload {
-  readonly rgb: RGB;
-  readonly commit: boolean;
+  /** The right-click menu's rows, in order (`kind: 'page'` only). */
+  readonly pageRows?: readonly PageMenuRow[];
 }
 
 /**
@@ -684,6 +886,10 @@ export interface PortalogiaApi {
   closeTab(id: string): Promise<IpcResult<BrowserState>>;
   /** Opens a copy of a tab right after it: the same page, file or kind of tool (Ctrl+Shift+D). */
   duplicateTab(id: string): Promise<IpcResult<BrowserState>>;
+  /** Copies what a tab's bar shows — a web page's address, or a note's or PDF's file name — to the clipboard (the bar's copy button). Main reads it from its own record. */
+  copyTabAddress(id: string): Promise<IpcResult<BrowserState>>;
+  /** Saves a QR code of a web tab's address as a PNG, asking where (the QR button, Ctrl+Shift+Q). Fire-and-forget. */
+  saveQrCode(id: string): void;
   activateTab(id: string): Promise<IpcResult<BrowserState>>;
   /** Ctrl+click: adds the tab to (or removes it from) the multi-selection, along with the active tab, without switching to it. */
   toggleTabSelection(id: string): Promise<IpcResult<BrowserState>>;
@@ -700,6 +906,10 @@ export interface PortalogiaApi {
   stop(id: string): Promise<IpcResult<BrowserState>>;
   /** Opens or closes a browser tab's trace view (the address bar's Trace button, Ctrl+Alt+T). A no-op unless the tab's `canTrace`. */
   toggleTrace(id: string): Promise<IpcResult<BrowserState>>;
+  /** Switches a browser tab's address bar between URL mode and Search mode (Ctrl+Shift+L). Refused while searches have run out. */
+  toggleAddressMode(id: string): Promise<IpcResult<BrowserState>>;
+  /** Sends Search mode's text to Google (`'google'`) or the results page (`'portalogia'`): the toolbar's Google button. */
+  setSearchEngine(engine: SearchEngine): Promise<IpcResult<BrowserState>>;
   getState(): Promise<IpcResult<BrowserState>>;
   /** Subscribes to main-process-pushed state updates; returns an unsubscribe function. */
   onStateChanged(listener: (state: BrowserState) => void): () => void;
@@ -747,6 +957,8 @@ export interface PortalogiaApi {
    * whose file still exists.
    */
   searchHistory(type: HistoryEntry['type'], query: string): Promise<IpcResult<readonly HistorySuggestion[]>>;
+  /** The recent searches made from the address bar that contain the typed text, newest first (Search mode's dropdown). */
+  recentSearches(query: string): Promise<IpcResult<readonly string[]>>;
   /** Opens a PDF the history has seen in a PDF tab. Fire-and-forget. */
   openPdfPath(id: string, path: string): void;
   /** Shows the open dialog for a PDF tab; the chosen file is delivered to that tab's page by main. */
@@ -757,6 +969,10 @@ export interface PortalogiaApi {
   goToPdfPage(id: string, page: number): Promise<IpcResult<null>>;
   /** Sets what a drag on a PDF, Markdown or browser tab's document does: pan it, or select its text (and click its links). */
   setPointerMode(id: string, mode: PointerMode): Promise<IpcResult<null>>;
+  /** Turns filling saved secrets into a web tab's pages on or off (the toolbar's autofill button). */
+  setAutofill(id: string, autofill: boolean): Promise<IpcResult<BrowserState>>;
+  /** Lets a page opened from the computer reach the internet, or stops it (the toolbar's network button). */
+  setLocalNetwork(id: string, allowed: boolean): Promise<IpcResult<BrowserState>>;
 
   /** Opens a new Markdown tab (the toolbar's MD button, Ctrl+Shift+M, or File > New Markdown Tab). */
   createMarkdownTab(): Promise<IpcResult<BrowserState>>;
@@ -820,22 +1036,14 @@ export interface PortalogiaApi {
   renameWorkspaceImage(id: string, name: string): Promise<IpcResult<BrowserState>>;
 
   /**
-   * Opens the active tab in a brand-new window (Ctrl+Shift+O, or the
-   * toolbar button next to Focus Mode) — creates an independent "linked
-   * twin" of it (same URL, same shared workspace, but its own scroll
-   * position and DOM state) and shows that in the new window, so the same
-   * page can be read from two windows at once, each scrolled to a different
-   * part of it. The twin stays linked on navigation only: typing a new
-   * address or following a link in either window navigates the other to
-   * match, so they always agree on *which page* even while independently
-   * scrolled. Highlights and comments need no special handling for this —
-   * they already synchronize between any two tabs open to the same URL.
-   * This window's own active tab, workspace, and every other tab are left
-   * completely untouched. Fire-and-forget: there's no meaningful reply, and
-   * this window's own state never changes, so there's nothing to wait for
-   * even locally.
+   * Opens a new window (Ctrl+Shift+O, or the toolbar button next to Focus
+   * Mode) on the next workspace no window shows yet. Each window shows a
+   * workspace of its own, so a tab is only ever in one window; with every
+   * workspace already open somewhere, nothing opens
+   * (`BrowserState.takenWorkspaceIds`). This window is left untouched.
+   * Fire-and-forget: there's no reply.
    */
-  openWorkspaceInNewWindow(): void;
+  openNewWindow(): void;
 
   addBookmark(title: string, url: string): Promise<IpcResult<BrowserState>>;
   removeBookmark(id: string): Promise<IpcResult<BrowserState>>;
@@ -888,22 +1096,8 @@ export interface PortalogiaApi {
    */
   syncTooltip(payload: TooltipSyncPayload): void;
 
-  /**
-   * Pushes `ColorPicker`'s latest open/closed state, position, current
-   * accent, and recent-colors list to its dedicated overlay
-   * `WebContentsView` (see `ColorPickerOverlay`). Fire-and-forget, same as
-   * `syncAddressSuggestions` — and for the same reason: the active tab's
-   * own view is never touched by this, so the page stays fully live and
-   * interactive underneath the dropdown instead of freezing the way
-   * `BookmarkPopup` (a real modal) makes it.
-   */
-  syncColorPicker(payload: ColorPickerSyncPayload): void;
-  /** Subscribes to a new color the picker's overlay reports — every drag pixel and keystroke, not just a final choice (see `ColorPickerColorChangedPayload.commit`). */
-  onColorPickerColorChanged(listener: (payload: ColorPickerColorChangedPayload) => void): () => void;
-  /** Subscribes to the overlay's own Escape-key handler asking to close — needed because a chrome-side `keydown` listener never sees a keystroke typed while focus is inside the overlay's own, separate `WebContentsView`. */
-  onColorPickerCloseRequested(listener: () => void): () => void;
 
-  /** Pushes `ExportMenu`'s open/closed state and position to its overlay `WebContentsView` (see `ExportMenuOverlay`). Fire-and-forget, same as `syncColorPicker`. */
+  /** Pushes `ExportMenu`'s open/closed state and position to its overlay `WebContentsView` (see `ExportMenuOverlay`). Fire-and-forget, same as `syncAddressSuggestions`. */
   syncExportMenu(payload: ExportMenuSyncPayload): void;
   /** Pushes the tab row's "+" menu's state down to its overlay, as `syncExportMenu` does the export menu's. */
   syncNewTabMenu(payload: ExportMenuSyncPayload): void;
@@ -911,6 +1105,8 @@ export interface PortalogiaApi {
   onNewTabMenuCloseRequested(listener: () => void): () => void;
   /** Subscribes to Revert annotations' shortcut, which the chrome confirms before reverting. Returns an unsubscribe function. */
   onRevertRequested(listener: () => void): () => void;
+  /** Subscribes to a Secrets tab's × being clicked, which the chrome confirms before deleting. Returns an unsubscribe function. */
+  onSecretDeleteRequested(listener: (request: SecretDeleteRequest) => void): () => void;
   /** Subscribes to the overlay asking to close — an Escape typed inside it, a click on the live page, or a row being chosen. */
   onExportMenuCloseRequested(listener: () => void): () => void;
 
@@ -930,6 +1126,12 @@ export interface PortalogiaApi {
   toggleToolsSidebar(): Promise<IpcResult<BrowserState>>;
   /** Hands the keyboard to the active tab's page (a web page, PDF, note or terminal): Escape pressed in the chrome. */
   focusContent(): Promise<IpcResult<null>>;
+  /**
+   * Moves the active tab to a state. From a press on its unfocused picture (`'cover'`, the default): a left click
+   * focuses it, a right click edits it, and only from unfocused. From the address bar (`'address-bar'`): a search or
+   * address submitted focuses the tab whatever its state, and gives its page the keyboard.
+   */
+  setContentState(state: ContentState, source?: 'cover' | 'address-bar'): Promise<IpcResult<BrowserState>>;
 
   setFocusMode(enabled: boolean): Promise<IpcResult<BrowserState>>;
 
@@ -972,6 +1174,8 @@ export interface PortalogiaApi {
   setPen(enabled: boolean): Promise<IpcResult<BrowserState>>;
   /** Turns the PDF crop tool on or off. */
   setCrop(enabled: boolean): Promise<IpcResult<BrowserState>>;
+  /** Turns the Element Selector (a web page's elements, picked one at a time) on or off. */
+  setElementSelector(enabled: boolean): Promise<IpcResult<BrowserState>>;
   /** Closes the tab's open PDF, leaving the tab empty. */
   closePdfFile(id: string): Promise<IpcResult<null>>;
   /** Moves a PDF tab's open file to the Recycle Bin and empties the tabs that had it open. The chrome confirms first. */
@@ -1019,6 +1223,13 @@ export interface PortalogiaApi {
    * terminal tab, which has none of the three.
    */
   revertPage(id: string): Promise<IpcResult<BrowserState>>;
+  /**
+   * Deletes one secret, after its popup was confirmed. Only from a Secrets
+   * tab in edit mode, as its own delete was; otherwise nothing changes.
+   * @param id The Secrets tab.
+   * @param secretId The secret.
+   */
+  deleteSecret(id: string, secretId: string): Promise<IpcResult<BrowserState>>;
 
   /**
    * Zooms in/out/back-to-100% on the active tab's own content only — never
@@ -1046,11 +1257,21 @@ export interface PortalogiaApi {
   /** Tells main the snapshot `id` is on screen. */
   reportContentSnapshotShown(id: number): void;
 
+  /** Subscribes to main's requests to put up, move, fade or take down an unfocused tab's blurred picture. */
+  onUnfocusCover(listener: (message: UnfocusCoverMessage) => void): () => void;
+  /** Tells main the unfocused picture `id` is on screen. */
+  reportUnfocusCoverShown(id: number): void;
+
   /** Subscribes to the menu/accelerator-driven request to open the tab search overlay. */
   onOpenTabSearch(listener: () => void): () => void;
 
   /** Subscribes to the menu/accelerator-driven request (Ctrl+/) to focus the address bar. */
   onFocusAddressBar(listener: (clear: boolean) => void): () => void;
+  /** A results page's star asked to bookmark a result: the bookmark popup opens over its tab with this name and address. */
+  /** Subscribes to Ctrl+Shift+B (Bookmark Page): the active tab's star is pressed, the popup asking for the name. */
+  onBookmarkShortcut(listener: () => void): () => void;
+
+  onOpenBookmarkPopup(listener: (request: { readonly tabId: string; readonly title: string; readonly url: string }) => void): () => void;
   /** Pushed as the pointer comes onto or leaves the tab row (main watches it: the row's empty space is the OS drag region). */
   onTitlebarPointer(listener: (inside: boolean) => void): () => void;
   /** Pushed as the pointer comes onto or leaves a shown tab's page (main watches it: a page is a native view): the tab's id, or `null`. */
@@ -1070,6 +1291,49 @@ export interface PortalogiaApi {
    * over a second (`ThemeCrossfade`). Resolves once the snapshot is up, or once it's been given up on.
    */
   prepareThemeFade(): Promise<void>;
+
+  /** Reads every setting (`SettingsStore`, `@shared/settings`). */
+  getSettings(): Promise<Settings>;
+  /** Changes some of one category's settings; main checks them. */
+  setSettings<C extends SettingsCategory>(category: C, patch: Partial<Settings[C]>): Promise<IpcResult<Settings>>;
+  /** Puts one category, or every setting, back to its defaults. */
+  resetSettings(target: SettingsCategory | 'all'): Promise<IpcResult<Settings>>;
+  /** Tells main the old `localStorage` theme and accent were moved into the settings. */
+  markSettingsMigrated(): void;
+  /** Changes the app password: refused unless `current` is right and `next` keeps the rules. */
+  changePassword(current: string, next: string): Promise<PasswordResult>;
+  /** Forgets every code block the user agreed to run, so each asks again. Fire-and-forget. */
+  resetCodeApprovals(): void;
+  /** General → About. */
+  getAboutInfo(): Promise<AboutInfo | null>;
+  /** The spellcheck languages this computer has. */
+  getSpellcheckLanguages(): Promise<readonly string[]>;
+  /** Asks for a downloads folder; `null` if none was picked. */
+  pickFolder(): Promise<string | null>;
+  /** Opens the third-party licences. Fire-and-forget. */
+  openLicences(): void;
+  /** Saves the settings to a file the user picks: its path, or `null` if cancelled. */
+  exportSettings(): Promise<IpcResult<string | null>>;
+  /** Replaces the settings with a file the user picks: its path, or `null` if cancelled. */
+  importSettings(): Promise<IpcResult<string | null>>;
+  /** Saves `keybindings.overrides` to a file the user picks. Resolves with its path, or `null` if cancelled. */
+  exportKeybindings(): Promise<IpcResult<string | null>>;
+  /** Replaces the user's keys with a file's (one `exportKeybindings` wrote). Resolves with its path, or `null`. */
+  importKeybindings(): Promise<IpcResult<string | null>>;
+  /** While on, the menu and main's own shortcuts leave every key to the chrome, for a key to be recorded. */
+  setKeyRecording(on: boolean): void;
+  /** Privacy: the filter lists' state and the sites' permissions. */
+  getPrivacyInfo(): Promise<PrivacyInfo | null>;
+  /** Privacy → Refresh Now: fetches the filter lists again; resolves once the new engine is in use. */
+  refreshAdBlockLists(): Promise<IpcResult<PrivacyInfo>>;
+  /** Privacy → Weather: places matching a typed name. */
+  findCity(query: string): Promise<IpcResult<readonly CityMatch[]>>;
+  /** Privacy → Clear browsing data. */
+  clearBrowsingData(request: ClearDataRequest): Promise<IpcResult<null>>;
+  /** Privacy → Site permissions: takes one back; the site is refused it from then on. */
+  revokePermission(origin: string, permission: string): Promise<PrivacyInfo | null>;
+  /** Subscribes to every change of the settings, from any window. */
+  onSettingsChanged(listener: (settings: Settings) => void): () => void;
 
   /** Reads the ad blocker's current state — the push channel only fires on change. */
   getAdBlockState(): Promise<AdBlockState | null>;
@@ -1094,6 +1358,8 @@ export interface PortalogiaApi {
 
   /** Minimizes the frameless window. Fire-and-forget, same as `sendTerminalInput`. */
   minimizeWindow(): void;
+  /** Locks the app now: every window is covered by the password screen until the password is given. */
+  lockApp(): void;
   /** Toggles the frameless window between maximized and restored. Fire-and-forget, same as `sendTerminalInput`. */
   toggleMaximizeWindow(): void;
   /** Closes the frameless window (and quits the app, once every window is closed). Fire-and-forget, same as `sendTerminalInput`. */
@@ -1150,6 +1416,8 @@ export interface PortalogiaTerminalApi {
   onTerminalData(listener: (id: string, data: string) => void): () => void;
   /** Subscribes to this tab's shell process exiting on its own (e.g. the user typed `exit`) — distinct from the tab being closed. */
   onTerminalExited(listener: (id: string) => void): () => void;
+  /** Subscribes to the tab's pointer mode (Pan moves the scrollback); called at once with the latest, if one arrived. */
+  onPointerMode(listener: (mode: PointerMode) => void): () => void;
 
   /**
    * Subscribes to the highlighter tool's on/off state and current accent
@@ -1195,26 +1463,6 @@ export interface PortalogiaAddressSuggestionsApi {
 export interface PortalogiaTooltipApi {
   /** Subscribes to the chrome's latest `syncTooltip` push. */
   onSync(listener: (payload: TooltipSyncPayload) => void): () => void;
-}
-
-/**
- * The narrower API surface exposed to `ColorPicker`'s own overlay
- * `WebContentsView` (`src/preload/colorPicker.ts`, `color-picker.html`) —
- * unlike `PortalogiaTooltipApi` (nothing ever travels back) but like
- * `PortalogiaAddressSuggestionsApi` (a click reports back by index), this
- * view owns real interaction of its own — dragging the ring/square,
- * typing a channel or hex value — so `changeColor` carries a full color
- * on every change rather than an index into a list the chrome already
- * has. See `ColorPickerOverlay` for how this view is created and
- * positioned.
- */
-export interface PortalogiaColorPickerApi {
-  /** Subscribes to the chrome's latest `syncColorPicker` push. */
-  onSync(listener: (payload: ColorPickerSyncPayload) => void): () => void;
-  /** Reports a new color back to the chrome's `ColorPicker` — see `ColorPickerColorChangedPayload`. Fire-and-forget, same as `select` on `PortalogiaAddressSuggestionsApi`. */
-  changeColor(rgb: RGB, commit: boolean): void;
-  /** Reports the overlay's own Escape keypress back to the chrome, which owns actually closing the dropdown. Fire-and-forget, same as `changeColor`. */
-  requestClose(): void;
 }
 
 /**
@@ -1559,6 +1807,44 @@ export interface PortalogiaTraceApi {
   syncTooltip(payload: TooltipSyncPayload): void;
 }
 
+/** What the results page learns about searching: never the key itself, only whether there is one. */
+export interface SearchStatus {
+  readonly hasKey: boolean;
+  readonly quota: SearchQuota;
+}
+
+/** What became of an image download. `cancelled` is the save dialog closed, not a failure. */
+export type SearchDownloadResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+
+/**
+ * The API a browser tab's preload gives the search results page (`window.portalogiaSearch`), and only that page: it
+ * isn't defined on any other page, and main answers its channels only for a top frame showing `portalogia://search`.
+ */
+export interface PortalogiaSearchApi {
+  fetch<C extends SearchCategory>(
+    category: C,
+    query: string,
+    time: SearchTime,
+    more: boolean,
+  ): Promise<SearchFetchResult<SearchResultByCategory[C]>>;
+  status(): Promise<SearchStatus>;
+  /** Saves a key typed into the Connect form; resolves to whether it was accepted as one. */
+  setKey(key: string): Promise<boolean>;
+  /** Every saved page bookmark: its address and the name it's saved under. */
+  bookmarks(): Promise<readonly SearchBookmark[]>;
+  /**
+   * A result's star: removes its bookmark at once if it has one, else opens the chrome's bookmark popup for it (as the
+   * address bar's star does); resolves to every page bookmark after. A bookmark the popup saves arrives later, through
+   * `onBookmarksChanged`.
+   */
+  toggleBookmark(title: string, url: string): Promise<readonly SearchBookmark[]>;
+  /** Calls back with every page bookmark whenever they change, wherever; returns the unsubscribe. */
+  onBookmarksChanged(listener: (bookmarks: readonly SearchBookmark[]) => void): () => void;
+  downloadImage(imageUrl: string, title: string): Promise<SearchDownloadResult>;
+  /** The app's accent colour (0–255 channels), or `null` if main can't say: the page's highlights follow it. */
+  accent(): { readonly r: number; readonly g: number; readonly b: number } | null;
+}
+
 /** Which of a bookmark's editable fields an update is refused over. */
 export type BookmarkField = 'title' | 'reference';
 
@@ -1606,7 +1892,17 @@ export interface SecretState {
   readonly element: string;
   /** The username or password itself. */
   readonly secret: string;
+  /** Whether it's filled into its page automatically; switched off, it stays saved but is left out of every fill. */
+  readonly fill: boolean;
+  /**
+   * The kind of box it was first filled into, learned then and kept: a `'password'` secret is only ever filled into a
+   * password box after that (SEC-005). `null` until its first fill.
+   */
+  readonly box: SecretBoxKind | null;
 }
+
+/** A box a secret goes in: a password box (`type="password"`), or any other typed-in box. */
+export type SecretBoxKind = 'password' | 'text';
 
 /** Which of a secret's fields an edit or an addition is refused over (the element is typed only when adding one by hand). */
 export type SecretField = 'name' | 'source' | 'element' | 'secret';
@@ -1615,6 +1911,31 @@ export type SecretField = 'name' | 'source' | 'element' | 'secret';
 export type SecretUpdateResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly field: SecretField; readonly message: string };
+
+/**
+ * What the password screen (`setup.html`) is for: setting the first password, the login screen at start, or the
+ * cover an idle app is locked behind.
+ */
+export type GateMode = 'setup' | 'login' | 'lock';
+
+/**
+ * The password screen's whole API (`src/preload/gate.ts`): the password and the window's two buttons, nothing else.
+ */
+export interface PortalogiaGateApi {
+  /** Which screen to show. */
+  mode(): Promise<GateMode>;
+  /** Sets the first password (setup), already typed twice. Main checks the rules again. */
+  setPassword(password: string): Promise<PasswordResult>;
+  /** Gives the password (login, lock). */
+  unlock(password: string): Promise<PasswordResult>;
+  minimize(): void;
+  /** Closes the window: before the password is set or given, that quits the app. */
+  close(): void;
+  /** Subscribes to the pointer coming onto or leaving the title bar, which as a drag region gets no pointer events. */
+  onTitlebarPointer(listener: (inside: boolean) => void): () => void;
+  /** Subscribes to where the pointer is while it's on the title bar, in CSS pixels from the window's top left. */
+  onTitlebarPointerPosition(listener: (point: { x: number; y: number }) => void): () => void;
+}
 
 /**
  * The narrower API surface exposed to a Secrets tab's own `WebContentsView`
@@ -1633,68 +1954,57 @@ export interface PortalogiaSecretsApi {
   onAddRow(listener: () => void): () => void;
   /** Keeps a secret typed in by hand: all four of its fields. Main checks them before keeping it. */
   add(name: string, source: string, element: string, secret: string): Promise<SecretUpdateResult>;
-  /** Deletes one secret. Fire-and-forget. */
+  /** Asks to delete one secret: the chrome shows a popup, and it's deleted only once "DELETE" is typed there. Fire-and-forget. */
   remove(id: string): void;
   /** Copies one secret's value to the clipboard — main reads it from its own record. Fire-and-forget. */
   copy(id: string): void;
+  /** Switches one secret's automatic filling on or off. Fire-and-forget; the list comes back with the change. */
+  setFill(id: string, fill: boolean): void;
+  /** Subscribes to whether the secrets are locked; called immediately with the latest if it already arrived. */
+  onLockState(listener: (locked: boolean) => void): () => void;
+  /** Gives the password to unlock the secrets. Slowed down after several wrong ones (`retryInMs`). */
+  unlock(password: string): Promise<PasswordResult>;
+  /** Reports that the user is working in the tab (at most every few seconds), so the secrets don't lock as idle. */
+  noteActivity(): void;
 }
 
-/** One field of a login a web page reports (`TabSecretsCaptured`): what was typed, and the element it was typed into. */
-export interface CapturedSecretField {
-  readonly value: string;
-  /** The element, as a CSS selector that finds it again on the page. */
-  readonly element: string;
-}
-
-/** A login a web page reports as it's sent: the password, and the username typed with it if there was one. */
-export interface CapturedLogin {
-  readonly username: CapturedSecretField | null;
-  readonly password: CapturedSecretField;
+/** A Secrets tab's × (`TabsSecretDeleteRequested`): which secret, from which tab, and its name to show. */
+export interface SecretDeleteRequest {
+  readonly tabId: string;
+  readonly secretId: string;
+  readonly name: string;
 }
 
 /** One secret main sends a web page to fill in (`TabSecretsFill`). */
 export interface SecretFill {
+  /** The secret, named back in `TabSecretsFilled`. */
+  readonly id: string;
   readonly element: string;
   readonly value: string;
-}
-
-/** What main sends a web page to fill in: only for the origin it was sent for, which the page checks it's still on. */
-export interface SecretFillPayload {
-  readonly origin: string;
-  readonly fills: readonly SecretFill[];
+  /** The kind of box it may go in, once learned; `null` lets the first fill decide. */
+  readonly box: SecretBoxKind | null;
 }
 
 /**
- * What the save prompt offers (`SecretPromptShow`): the login's page, what
- * was typed, and the names each secret starts with. Sent only to the prompt's
- * own app page, which shows the password as dots until it's hovered.
+ * What main sends a web page to have ready: the secrets saved for that page. Nothing is filled until a box of theirs is
+ * clicked or tabbed into, and only on the page they were sent for, which the page checks it's still on.
  */
-export interface SecretPromptOffer {
-  /** Identifies this offer; the answer names it, so a late answer to a replaced one is dropped. */
-  readonly id: string;
-  /** The page the login is for. */
-  readonly source: string;
-  /** The username typed, shown as typed; `null` when the login had only a password. */
-  readonly username: string | null;
-  readonly usernameName: string;
-  readonly passwordName: string;
-  /** The password typed, revealed when its dots are hovered. */
-  readonly password: string;
+export interface SecretFillPayload {
+  readonly origin: string;
+  /** The page's path, as the secrets were saved for it (no trailing `/`, except the site's root). */
+  readonly path: string;
+  readonly fills: readonly SecretFill[];
+  /**
+   * Security → When to fill: `true` fills the page's login as soon as it's ready (not recommended), rather than
+   * waiting for one of its boxes to be clicked or tabbed into.
+   */
+  readonly onLoad?: boolean;
 }
 
-/** The save prompt's answer (`SecretPromptAnswer`): save under the names typed, or not. */
-export type SecretPromptAnswer =
-  | { readonly id: string; readonly accept: true; readonly usernameName: string; readonly passwordName: string }
-  | { readonly id: string; readonly accept: false };
-
-/** The API exposed to the save prompt's own `WebContentsView` (`src/preload/secretPrompt.ts`, `secret-prompt.html`). */
-export interface PortalogiaSecretPromptApi {
-  /** Subscribes to the offer to show (`null` to clear); called immediately with the latest if one already arrived. */
-  onOffer(listener: (offer: SecretPromptOffer | null) => void): () => void;
-  /** Answers the offer. Fire-and-forget. */
-  answer(answer: SecretPromptAnswer): void;
-  /** Tells main how tall the card is, in CSS pixels, whenever that changes. Fire-and-forget. */
-  reportHeight(height: number): void;
+/** What a page reports once it has filled a secret (`TabSecretsFilled`). */
+export interface SecretFilledReport {
+  readonly id: string;
+  readonly box: SecretBoxKind;
 }
 
 /** What a tab's page reports back about a search: how many matches, and which one is current. */

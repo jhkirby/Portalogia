@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-21
+// Last Modified: 2026-12-12
 
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { TabState } from '@shared/tab-state';
@@ -36,7 +36,8 @@ export interface TabTransitions {
  *
  * Switching workspace swaps the whole row, which is neither an opening nor a
  * closing, so nothing animates then; a batch of tabs arriving at once (a
- * restored session) appears without the grow.
+ * restored session) appears without the grow; and closing the only tab, which
+ * a new tab replaces at once, just swaps one for the other.
  * @param tabs The row's tabs, in their order.
  * @param workspaceId The workspace the row belongs to.
  * @param displayIds The tabs' ids in the order they're drawn (which a drag can preview differently from `tabs`).
@@ -73,6 +74,11 @@ export function useTabTransitions(
     const removed = previous.tabs
       .filter((tab) => !now.has(tab.id) && !keepIds.includes(tab.id))
       .map((tab) => ({ tab, slot: Math.max(0, previous.displayIds.indexOf(tab.id)) }));
+    // Closing the only tab puts a fresh one in its place in the same change: the tab just turns into the new one, with
+    // no shrink and grow (which would empty the row for a moment).
+    if (previous.tabs.length === 1 && tabs.length === 1 && added.length === 1 && removed.length === 1) {
+      return;
+    }
     if (added.length === 1) {
       setEnteringIds((current) => new Set([...current, ...added]));
     }

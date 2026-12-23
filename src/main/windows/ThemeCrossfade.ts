@@ -1,15 +1,31 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-24
+// Last Modified: 2026-12-17
 
 import { randomUUID } from 'node:crypto';
-import { rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { WebContentsView, type BrowserWindow, type NativeImage, type Rectangle } from 'electron';
+import { app, WebContentsView, type BrowserWindow, type NativeImage, type Rectangle } from 'electron';
 import { THEME_FADE_MS } from '@shared/constants';
+import { rendererDevServerUrl } from '../platform/devServer';
 
+let snapshotFolderReady: Promise<string> | null = null;
+
+/**
+ * The folder the snapshot pages are written to: the app's own, not the shared temp folder, readable by this user
+ * only, and emptied the first time it's used in a run, so pictures of pages that a crash left behind don't stay.
+ * @returns The folder's path.
+ */
+function snapshotFolder(): Promise<string> {
+  snapshotFolderReady ??= (async () => {
+    const folder = join(app.getPath('userData'), 'theme-fade');
+    await rm(folder, { recursive: true, force: true }).catch(() => {});
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    return folder;
+  })();
+  return snapshotFolderReady;
+}
 
 /** How long the snapshot waits, after the theme is switched under it, for the pages to repaint in the new one. */
 const SETTLE_MS = 120;
@@ -39,7 +55,8 @@ const HOME_PAGE_PREFIX = 'portalogia://home';
 /** Where this app's own pages are served from while developing; built, they're `file:` pages. */
 const DEV_PAGE_ORIGIN = (() => {
   try {
-    return process.env['ELECTRON_RENDERER_URL'] ? new URL(process.env['ELECTRON_RENDERER_URL']).origin : null;
+    const devServerUrl = rendererDevServerUrl();
+    return devServerUrl ? new URL(devServerUrl).origin : null;
   } catch {
     return null;
   }
@@ -131,6 +148,12 @@ export class ThemeCrossfade {
     if (pieces.length === 0) {
       return;
     }
+    let folder: string;
+    try {
+      folder = await snapshotFolder();
+    } catch {
+      return;
+    }
     if (window.isDestroyed()) {
       return;
     }
@@ -142,7 +165,7 @@ export class ThemeCrossfade {
     view.setBounds({ x: 0, y: 0, width, height });
     window.contentView.addChildView(view);
     // On disk rather than in a `data:` URL, which can't carry a window's worth of pictures (Chromium caps URLs at 2 MB).
-    const file = join(tmpdir(), `portalogia-theme-fade-${randomUUID()}.html`);
+    const file = join(folder, `${randomUUID()}.html`);
     const fade: Fade = { view, file, timer: null };
     this.fades.set(window, fade);
     // Fades by itself if the theme never comes.

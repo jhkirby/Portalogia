@@ -1,7 +1,9 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-23
+
+import type { AddressMode, SearchEngine, SearchQuota } from './search';
 
 /** A page loaded in a `WebContentsView`, same as every tab before terminal tabs existed. */
 /** A load's bytes: received so far, over the bytes it's known to be loading (see `BrowserTabState.loadBytes`). */
@@ -29,7 +31,6 @@ export interface BrowserTabState {
   readonly loadBytes: LoadBytes | null;
   readonly canGoBack: boolean;
   readonly canGoForward: boolean;
-  readonly favicon: string | null;
   /** What a drag on the page does — see `PointerMode`. `'select'` (the page's own behavior) by default. */
   readonly pointerMode: PointerMode;
   /**
@@ -39,6 +40,22 @@ export interface BrowserTabState {
   readonly canTrace: boolean;
   /** Whether the trace view is laid over this tab's page (`TraceOverlay`). */
   readonly isTraceOpen: boolean;
+  /**
+   * What the address bar takes typed text as, for this tab: only addresses (`'url'`, every new tab and every launch),
+   * or searches too (`'search'`, until switched back with the bar's toggle or Ctrl+Shift+L).
+   */
+  readonly addressMode: AddressMode;
+  /**
+   * Whether the secrets saved for a page's site are filled into it in this tab (the toolbar's autofill button, beside
+   * the ad blocker's). On for every new tab; turned off, this tab's pages are never sent a secret.
+   */
+  readonly autofill: boolean;
+  /**
+   * For a page opened from the computer (`LOCAL_PAGE_SCHEME`): whether it may reach the internet (SEC-003). Off for
+   * each page opened, so a page that read its own folder can't send it anywhere; the toolbar's network button turns
+   * it on for the tab. Means nothing for any other page.
+   */
+  readonly localNetwork: boolean;
   /** The workspace this tab belongs to; only its own workspace's tab row shows it. */
   readonly workspaceId: string;
 }
@@ -47,8 +64,7 @@ export interface BrowserTabState {
  * A shell session backed by a `node-pty` process in the main process and
  * rendered with `xterm.js` in its own `WebContentsView` (`terminal.html`),
  * same as a browser tab's page — see `TerminalManager` and
- * `TabManager.createTerminalTab`. No URL, favicon, or navigation state
- * applies.
+ * `TabManager.createTerminalTab`. No URL or navigation state applies.
  */
 export interface TerminalTabState {
   readonly kind: 'terminal';
@@ -56,13 +72,15 @@ export interface TerminalTabState {
   readonly title: string;
   /** Whether the underlying shell process has exited (e.g. the user typed `exit`). */
   readonly exited: boolean;
+  /** What a drag on the terminal does: `'select'` selects its text (the default), `'pan'` moves its scrollback. */
+  readonly pointerMode: PointerMode;
   readonly workspaceId: string;
 }
 
 /**
  * A PDF viewer/editor, rendered with pdf.js in its own `WebContentsView`
- * (`pdf.html`) — see `TabManager.createPdfTab`. No URL, favicon, or
- * navigation state applies; `title` is the open file's name, or "PDF"
+ * (`pdf.html`) — see `TabManager.createPdfTab`. No URL or navigation
+ * state applies; `title` is the open file's name, or "PDF"
  * before one is opened.
  */
 export interface PdfTabState {
@@ -94,16 +112,31 @@ export interface PdfTabState {
 }
 
 /**
- * What a drag on a PDF, a note or a web page does: `'pan'` moves it like a
- * hand on paper (and a click does nothing), `'select'` selects its text and
- * lets its links take clicks.
+ * What a drag on a PDF, a note, a web page or a terminal does: `'pan'` moves
+ * it like a hand on paper (and a click does nothing), `'select'` selects its
+ * text and lets its links take clicks.
  */
 export type PointerMode = 'pan' | 'select';
 
 /**
+ * How the user holds the active tab's page (a web page, PDF, note or terminal):
+ * - `'unfocused'`: the page is a still picture that takes no input. The app's keys (tabs, workspaces, the
+ *   sidebars, the number keys) and the Tools sidebar's Page section work. A tab selected again starts here.
+ * - `'focused'`: the page is used as itself, with Pan, Select and its own keys; the annotation tools and the laser
+ *   pointer are off. A newly opened tab starts here.
+ * - `'editing'`: as focused, with the annotation tools and the laser pointer too, and the app's keys; its frame shows
+ *   white.
+ * Unfocused: Escape → focused, Shift+Escape → editing. Focused or editing: Shift+Escape → unfocused.
+ * A tab with nothing loaded (the home page, a note or PDF tab with no file) has no states: its page is simply used,
+ * the keyboard going in with a click on it and out with a click on the chrome (or Shift+Escape), as History's does.
+ * Once something loads in it, it's focused.
+ */
+export type ContentState = 'unfocused' | 'focused' | 'editing';
+
+/**
  * The browsing history: a table of the pages reached, rendered in its own
  * `WebContentsView` (`history.html`) — see `TabManager.createHistoryTab` and
- * `HistoryController`. No URL, favicon, or navigation state applies.
+ * `HistoryController`. No URL or navigation state applies.
  */
 export interface HistoryTabState {
   readonly kind: 'history';
@@ -116,7 +149,7 @@ export interface HistoryTabState {
  * The saved bookmarks: a table of every page, PDF and note bookmarked,
  * rendered in its own `WebContentsView` (`bookmarks.html`) — see
  * `TabManager.createBookmarksTab` and `BookmarksController`. Like a History
- * tab, no URL, favicon, or navigation state applies.
+ * tab, no URL or navigation state applies.
  */
 export interface BookmarksTabState {
   readonly kind: 'bookmarks';
@@ -131,7 +164,7 @@ export interface BookmarksTabState {
  * The saved secrets: a table of every username and password kept for filling
  * in on websites, rendered in its own `WebContentsView` (`secrets.html`) — see
  * `TabManager.createSecretsTab` and `SecretsController`. Like a Bookmarks tab,
- * it's viewed or edited, and no URL, favicon, or navigation state applies.
+ * it's viewed or edited, and no URL or navigation state applies.
  */
 export interface SecretsTabState {
   readonly kind: 'secrets';
@@ -145,7 +178,7 @@ export interface SecretsTabState {
 /**
  * A Markdown note, viewed rendered or edited as source in its own
  * `WebContentsView` (`markdown.html`) — see `TabManager.createMarkdownTab`
- * and `MarkdownController`. No URL or favicon applies; `title` is the open
+ * and `MarkdownController`. No URL applies; `title` is the open
  * file's name, or "Markdown" before one is opened.
  */
 export interface MarkdownTabState {
@@ -252,6 +285,11 @@ export interface BrowserState {
   readonly activeTabId: string | null;
   readonly workspaces: readonly WorkspaceState[];
   readonly activeWorkspaceId: string;
+  /**
+   * The workspaces other windows show, in no order. Each window shows a workspace of its own, so this window can't
+   * switch to one of these, and "Open new window" is hidden once every workspace is here or this window's.
+   */
+  readonly takenWorkspaceIds: readonly string[];
   readonly bookmarks: readonly BookmarkState[];
   /** The saved workspace images, in the order they were saved. */
   readonly workspaceImages: readonly WorkspaceImageState[];
@@ -276,6 +314,13 @@ export interface BrowserState {
    * chrome, and Escape in the chrome hands it to the page again.
    */
   readonly contentFocused: boolean;
+  /** How the active tab's page is held — see `ContentState`. `'focused'` for a tab with no states (History…). */
+  readonly contentState: ContentState;
+  /**
+   * Whether the active tab has the content states (`ContentState`): a web page, PDF, note or terminal with something
+   * loaded. Without them its stat bar shows no state, and `contentState` is `'focused'`.
+   */
+  readonly contentHasStates: boolean;
   /** Whether the workspace sidebar is currently shown (toggled via Ctrl+L). */
   readonly sidebarVisible: boolean;
   /** Whether the Tools sidebar on the right is shown in full, rather than as a rail of its tools' icons. */
@@ -298,6 +343,13 @@ export interface BrowserState {
   readonly tabSelectionOrder: readonly string[];
   /** The tab whose page has the keyboard — the active one, or in split screen whichever side has it — or `null`. */
   readonly focusedTabId: string | null;
+  /** Where Search mode's text goes: the results page, or Google (the toolbar's Google button). */
+  readonly searchEngine: SearchEngine;
+  /**
+   * The month's search allowance. While `exhausted`, the address bar's URL/Search toggle is off and typed text goes to
+   * Google, until `resetsAt`.
+   */
+  readonly searchQuota: SearchQuota;
   /** The workspaces multi-selected with Ctrl/Shift+click, active one included — empty unless two or more are selected. Ctrl+Alt+W removes them all. */
   readonly selectedWorkspaceIds: readonly string[];
   /** The active tab's own zoom, as a whole percent (25–200, 100 = native size) — never the chrome's, which is never zoomed. */
@@ -318,4 +370,6 @@ export interface BrowserState {
   readonly penActive: boolean;
   /** Whether the PDF crop tool is currently on (Ctrl+Shift+X, or the toolbar button). */
   readonly cropActive: boolean;
+  /** Whether the Element Selector is on (Ctrl+Shift+Y, or the toolbar button) — see `ElementSelectorController`. */
+  readonly elementSelectorActive: boolean;
 }

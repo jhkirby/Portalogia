@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-17
 
 import type { Page } from 'playwright';
 import { clickMenuItem, test, expect } from './fixtures';
@@ -123,15 +123,8 @@ test.describe('multi-selecting tabs', () => {
   });
 });
 
-test.describe('keyboard shortcuts with the hidden spare window present', () => {
-  // Regression: the spare window (kept ready for tab tear-off) used to become
-  // "the active window" for menu accelerators, so Ctrl+W / Ctrl+Alt+W — which
-  // act on that window — silently did nothing to the window the user was in.
-  test('Ctrl+W and Ctrl+Alt+W act on the visible window', async ({ electronApp, window }) => {
-    await expect
-      .poll(() => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), { timeout: 15_000 })
-      .toBeGreaterThanOrEqual(2);
-
+test.describe('closing a selection with the keyboard', () => {
+  test('Ctrl+W closes the selected tabs, Ctrl+Alt+W the selected workspaces', async ({ electronApp, window }) => {
     // Real key events through the chrome window's own input pipeline (the path a physical key press takes).
     const press = (modifiers: ('control' | 'alt')[]): Promise<void> =>
       electronApp.evaluate(({ BrowserWindow }, mods) => {

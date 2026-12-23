@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-18
 
 /**
  * Height, in CSS pixels, of the browser chrome (titlebar row + toolbar) at
@@ -114,6 +114,22 @@ export const SPLIT_ANIMATION_MS = 320;
 
 /** Internal scheme serving Portalogia's own pages (currently just the home page). */
 export const PORTALOGIA_SCHEME = 'portalogia';
+
+/**
+ * The scheme a web page opened from the computer is served under (SEC-003): `portalogia-local://<random id>/page.html`.
+ * Each opened page gets an origin of its own that reaches only its own folder, never the rest of the computer, as a
+ * `file:` page's would.
+ */
+export const LOCAL_PAGE_SCHEME = 'portalogia-local';
+
+/**
+ * Scheme of the app's own pages (`portalogia-app://app/index.html`, …) in a built app: one fixed origin for the window,
+ * the tab pages and the overlays, reaching the built pages and nothing else (`main/protocol/appPages.ts`).
+ */
+export const APP_PAGE_SCHEME = 'portalogia-app';
+
+/** The one host of `APP_PAGE_SCHEME`, so every app page shares an origin. */
+export const APP_PAGE_HOST = 'app';
 
 /**
  * The browser's home page and every new tab's starting page — a local page
@@ -241,21 +257,6 @@ export const TOOLTIP_OVERLAY_BORDER_PX = 1;
 export const TOOLTIP_OVERLAY_GAP_PX = 6;
 
 /**
- * Width/height, in CSS pixels, of `ColorPicker`'s dropdown — the hue
- * ring, saturation/value square, recent-color swatches, and RGB/hex
- * fields all together. Unlike the suggestions dropdown, this content
- * never varies in size (no row count to account for), so the main
- * process can size `ColorPickerOverlay`'s own `WebContentsView` to these
- * two fixed constants instead of anything measured. Must equal
- * `.color-picker__panel`'s own `width`/`height` in color-picker.css —
- * chosen so the panel's content (192px wheel + gaps + a fixed-size
- * recents grid + the fields row, all padding and border included) fits
- * exactly, with `box-sizing: border-box` making the CSS side of that
- * arithmetic explicit.
- */
-export const COLOR_PICKER_PANEL_WIDTH_PX = 224;
-
-/**
  * Size of `ExportMenu`'s dropdown. Fixed (two rows, never more), so main
  * sizes `ExportMenuOverlay`'s view from these. Height = 2 x 32px rows +
  * 2 x 4px padding + 2 x 1px border; must match export-menu.css.
@@ -276,6 +277,22 @@ export const NEW_TAB_MENU_WIDTH_PX = 224;
 export const NEW_TAB_MENU_HEIGHT_PX = 234;
 
 /**
+ * Size of a page's right-click menu (drawn by the same overlay as the export menu), whose rows depend on the page and
+ * what's selected in it: each row 32px, plus 2 x 4px padding and 2 x 1px border; must match export-menu.css.
+ */
+export const PAGE_MENU_WIDTH_PX = 240;
+export const PAGE_MENU_ROW_HEIGHT_PX = 32;
+export const PAGE_MENU_FRAME_PX = 10;
+
+/**
+ * How tall a page's right-click menu is.
+ * @param rows How many rows it has.
+ */
+export function pageMenuHeight(rows: number): number {
+  return rows * PAGE_MENU_ROW_HEIGHT_PX + PAGE_MENU_FRAME_PX;
+}
+
+/**
  * How long a dropdown drawn in a view of its own (the export and "+" menus, the address suggestions, the History
  * unit list) takes to fade in or out. Its page plays the fade (`useMenuFade`, `.menu-fade` in the menus' CSS) and
  * main takes the view off the window only once the fade out is done.
@@ -291,7 +308,6 @@ export const MENU_FADE_MS = 150;
  * `TERMINAL_PREPARE_PRINT_GLOBAL`.
  */
 export const MARKDOWN_PRINT_GLOBAL = '__portalogiaMarkdownPrint';
-export const COLOR_PICKER_PANEL_HEIGHT_PX = 330;
 
 /**
  * The `window` global `Terminal.tsx` hangs its print-preparation function
@@ -332,8 +348,8 @@ export const MAX_TABS_PER_WORKSPACE = 7;
 
 /**
  * The most workspaces that can exist at once. Enforced in the main process
- * (`TabManager.createWorkspace`, `createWorkspaceWithTab`,
- * `createStandaloneWorkspaceFor`) and mirrored in the sidebar, which hides
+ * (`TabManager.createWorkspace`, `createWorkspaceWithTab`, and File > New
+ * Window in `main/index.ts`) and mirrored in the sidebar, which hides
  * its "New workspace" button at the limit and brings it back once one is
  * removed.
  */

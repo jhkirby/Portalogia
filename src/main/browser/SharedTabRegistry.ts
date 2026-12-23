@@ -1,22 +1,20 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-09-24
+// Last Modified: 2026-12-18
 
 import type { BrowserWindow, WebContentsView } from 'electron';
 import type { TabState, WorkspaceState } from '@shared/tab-state';
+import { LocalPageFolders } from '../protocol/localPages';
 import type { TabManager } from './TabManager';
 
 /**
  * The tabs, workspaces, and their native views — the one copy of each,
  * shared by every open window's `TabManager` rather than each owning its
- * own independent set. Before this existed, tearing a tab off into a new
- * window (`tearOffTab`) gave that window a brand-new, unrelated "Home"
- * workspace of its own; with tabs/workspaces shared here instead, every
- * window's sidebar shows the same workspace list, and a tab created in one
- * window is immediately a tab any other window can switch to — the whole
- * point being that a `WorkspaceState`/`TabState` describes something that
- * exists once, not once per window.
+ * own independent set, so every window's sidebar shows the same workspace
+ * list. Each window shows a workspace of its own: no two windows show the
+ * same one (`workspaceTakenByOtherWindow`), so no tab is ever wanted in two
+ * windows at once.
  *
  * What's deliberately *not* here, and stays a plain per-window field on
  * `TabManager` instead: `activeTabId`/`activeWorkspaceId` (which workspace
@@ -34,12 +32,10 @@ export class SharedTabRegistry {
   /**
    * Which `TabManager` (i.e. window) currently has a given tab visually
    * mounted — the active tab, or a split view's secondary pane. Absent for
-   * a background tab nobody's currently showing. Since a `WebContentsView`
-   * can only ever be attached to one window's `contentView` at a time,
-   * this is what lets `TabManager.activateTab` correctly steal a tab away
-   * from whichever *other* window currently has it, and what lets
-   * `closeTab`/`moveTabToWorkspace` correctly unmount it from wherever
-   * that actually is rather than assuming it's always "this" window.
+   * a background tab nobody's currently showing. A tab's close button, or a
+   * drag of it onto a workspace, can come from another window's sidebar or
+   * tab search, so this is what lets `closeTab`/`moveTabToWorkspace` unmount
+   * it from wherever it actually is rather than assuming "this" window.
    */
   public readonly mountOwners = new Map<string, TabManager>();
   /**
@@ -55,82 +51,47 @@ export class SharedTabRegistry {
    * way the per-origin `contents.zoomLevel` used to.
    */
   public readonly zoomPercentByTabId = new Map<string, number>();
-  /**
-   * Link groups: every browser tab that is "the same tab" shown from more
-   * than one window at once. A `WebContentsView` can only be attached to
-   * one window, so each window showing the tab gets its own independent
-   * view (own scroll position and DOM state) loaded to the same URL — the
-   * members of a group. Navigating any member navigates the rest
-   * (`TabManager.propagateLinkedNavigation`), and the tab bar lists a group
-   * as one tab per window (`TabManager.shouldListTabForThisWindow`).
-   * `members[0]` is the canonical (original) tab: it keeps the group's
-   * position in the tab strip, and is what a window not showing the group
-   * lists. Every member id maps to the *same* array, so it's a plain
-   * property of the tab itself, not of any window — same reasoning as
-   * `zoomPercentByTabId`.
-   */
-  private readonly linkGroups = new Map<string, string[]>();
+  /** The folders of the pages opened from the computer, by the random id each is served under — every window's. */
+  public readonly localPages = new LocalPageFolders();
 
-  /** The group `tabId` belongs to (canonical first), or `undefined` if it's an ordinary, unlinked tab. */
-  public getLinkGroup(tabId: string): readonly string[] | undefined {
-    return this.linkGroups.get(tabId);
-  }
-
-  /** Adds `newId` to `existingId`'s group, creating the group (with `existingId` canonical) if it has none yet. */
-  public addToLinkGroup(existingId: string, newId: string): void {
-    const group = this.linkGroups.get(existingId) ?? [existingId];
-    group.push(newId);
-    this.linkGroups.set(existingId, group);
-    this.linkGroups.set(newId, group);
-  }
-
-  /** Removes `tabId` from its group; a group left with a single member dissolves, so that survivor is an ordinary tab again. */
-  public removeFromLinkGroup(tabId: string): void {
-    const group = this.linkGroups.get(tabId);
-    if (!group) {
-      return;
-    }
-    this.linkGroups.delete(tabId);
-    group.splice(group.indexOf(tabId), 1);
-    if (group.length <= 1) {
-      for (const survivor of group) {
-        this.linkGroups.delete(survivor);
-      }
-    }
-  }
-
-  private readonly windows = new Set<BrowserWindow>();
+  /** The workspace each window shows, or `null` before it has picked one (a window still opening). */
+  private readonly claimProviders = new Map<BrowserWindow, () => string | null>();
   private readonly listeners = new Set<() => void>();
   private readonly workspaceRemovedListeners = new Set<(workspaceId: string) => void>();
   private readonly selectionProviders = new Set<() => readonly string[]>();
 
   /**
    * Registers a window as one this registry's shared data is visible to.
-   * @param window The window to track, so `detachViewFromAllWindows` knows
-   *   to check it too.
+   * @param window The window to track, so `workspaceTakenByOtherWindow` can tell it from the others.
    * @param onSharedChange Called after any change to this registry's data
    *   from *any* window — including this one's own — so every window can
    *   push its own fresh `BrowserState` (shared data plus its own
    *   window-local fields) to its own renderer.
    * @param onWorkspaceRemoved Called when any window deletes a workspace.
+   * @param getSelectedTabIds The window's multi-selected tabs (`selectionContainingTab`).
+   * @param getClaimedWorkspaceId The workspace the window shows, or `null` before it has picked one.
    * @returns A function that unregisters `window`/`onSharedChange` — call
-   *   it when the window closes.
+   *   it when the window closes. It tells the other windows, whose
+   *   `takenWorkspaceIds` just lost this window's workspace.
    */
   public registerWindow(
     window: BrowserWindow,
     onSharedChange: () => void,
     onWorkspaceRemoved: (workspaceId: string) => void,
     getSelectedTabIds: () => readonly string[],
+    getClaimedWorkspaceId: () => string | null,
   ): () => void {
-    this.windows.add(window);
+    this.claimProviders.set(window, getClaimedWorkspaceId);
     this.listeners.add(onSharedChange);
     this.workspaceRemovedListeners.add(onWorkspaceRemoved);
     this.selectionProviders.add(getSelectedTabIds);
     return () => {
-      this.windows.delete(window);
+      this.claimProviders.delete(window);
       this.listeners.delete(onSharedChange);
       this.workspaceRemovedListeners.delete(onWorkspaceRemoved);
       this.selectionProviders.delete(getSelectedTabIds);
+      // The window's workspace is free now: the others hear of it (their "Open new window", the sidebar).
+      this.notifyAll();
     };
   }
 
@@ -151,25 +112,34 @@ export class SharedTabRegistry {
     return null;
   }
 
+  /**
+   * Whether a window other than `window` shows a workspace. Such a workspace can't be switched to (or have one of its
+   * tabs activated) from `window`: its tabs are on show there.
+   * @param workspaceId The workspace.
+   * @param window The window asking.
+   */
+  public workspaceTakenByOtherWindow(workspaceId: string, window: BrowserWindow): boolean {
+    for (const [other, claimed] of this.claimProviders) {
+      if (other !== window && claimed() === workspaceId) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The workspaces no window shows, in sidebar order — where a new window can open.
+   * @returns Their ids.
+   */
+  public freeWorkspaceIds(): string[] {
+    const claimed = new Set(Array.from(this.claimProviders.values(), (provider) => provider()));
+    return Array.from(this.workspaces.keys()).filter((id) => !claimed.has(id));
+  }
+
   /** Tells every window a workspace was deleted, so any showing it can fall back to another. */
   public notifyWorkspaceRemoved(workspaceId: string): void {
     for (const listener of Array.from(this.workspaceRemovedListeners)) {
       listener(workspaceId);
-    }
-  }
-
-  /**
-   * Removes a view from every registered window's `contentView` it might
-   * currently be attached to — safe to call even if it isn't mounted
-   * anywhere (`removeChildView` is a no-op for a view that isn't actually
-   * one of that `contentView`'s children). Called before mounting a tab
-   * into a *specific* window, so a tab already visible in one window can
-   * be claimed by another without ending up attached to both at once.
-   * @param view The tab's view to detach.
-   */
-  public detachViewFromAllWindows(view: WebContentsView): void {
-    for (const window of this.windows) {
-      window.contentView.removeChildView(view);
     }
   }
 

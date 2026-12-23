@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-11-12 */
+   Last Modified: 2026-12-21 */
 
 /* ── APP SHELL ────────────────────────────────────────────────────────── */
 
@@ -89,6 +89,69 @@ body {
   display: flex;
   flex: 1;
   min-height: 0;
+}
+
+/* Settings → Layout → Swap Sidebars: the workspaces on the right, the tools on the left. Main lays the pages out
+   to match (TabManager.areaLeftEdge). Each sidebar's dividing line goes with it, to the side facing the page. */
+.main-row--swapped {
+  flex-direction: row-reverse;
+}
+
+/* By width only: every side is already the line's colour, so nothing fades in from white. */
+.main-row--swapped .sidebar {
+  border-right-width: 0;
+  border-left-width: 1px;
+}
+
+.main-row--swapped .sidebar--hidden.sidebar--focus-mode {
+  border-left-color: transparent;
+}
+
+.main-row--swapped .tools-sidebar {
+  border-left-width: 0;
+  border-right-width: 1px;
+}
+
+.main-row--swapped .tools-sidebar--focus-mode {
+  border-right-color: transparent;
+}
+
+/* Swapped, each heading takes the other side's layout, so the show/hide buttons (whose icons stand for the window's
+   sides) stay where they were: the left sidebar's at its heading's right end, the right one's at its left end. */
+.main-row--swapped :is(.sidebar, .tools-sidebar) .sidebar__header {
+  flex-direction: row-reverse;
+}
+
+.main-row--swapped .sidebar .sidebar__title {
+  padding-left: 0;
+  padding-right: var(--size-spacing-sm);
+  text-align: right;
+  transition:
+    padding-right var(--size-sidebar-toggle-duration) cubic-bezier(0.33, 1, 0.68, 1),
+    opacity var(--size-sidebar-label-fade-in) ease-out var(--size-sidebar-label-fade-in-delay);
+}
+
+.main-row--swapped .sidebar--hidden .sidebar__title {
+  padding-right: 0;
+  transition:
+    padding-right var(--size-sidebar-toggle-duration) cubic-bezier(0.33, 1, 0.68, 1),
+    opacity var(--size-sidebar-label-fade-out) ease-in;
+}
+
+.main-row--swapped .tools-sidebar__header .sidebar__title {
+  padding-right: 0;
+  padding-left: var(--size-spacing-sm);
+  text-align: left;
+  transition:
+    padding-left var(--size-sidebar-toggle-duration) cubic-bezier(0.33, 1, 0.68, 1),
+    opacity var(--size-sidebar-label-fade-in) ease-out var(--size-sidebar-label-fade-in-delay);
+}
+
+.main-row--swapped .tools-sidebar--hidden .tools-sidebar__header .sidebar__title {
+  padding-left: 0;
+  transition:
+    padding-left var(--size-sidebar-toggle-duration) cubic-bezier(0.33, 1, 0.68, 1),
+    opacity var(--size-sidebar-label-fade-out) ease-in;
 }
 
 .tab-content {
@@ -222,14 +285,25 @@ body {
   }
 }
 
-/* The page has the keyboard (`BrowserState.contentFocused`): the frame lights up in the accent. */
-/* The pointer is over the page (main reports it): the frame glows softly — light in the dark theme, grey in the light.
-   The keyboard's accent, below, wins. */
+/* The pointer is over a page with nothing loaded, which has no states (`BrowserState.contentHasStates`): the frame
+   glows softly. The keyboard's accent, below, wins. */
 .tab-content__frame--hovered {
   border-color: var(--color-frame-hover-border);
   box-shadow: 0 0 12px 1px var(--color-frame-hover-glow);
 }
 
+/* The tab is being edited (`BrowserState.contentState`): the frame shows white — white in the dark theme, dark grey
+   in the light — as thick and bright as the focused frame. */
+.tab-content__frame--editing {
+  border-color: var(--color-frame-editing);
+  /* Drawn like the focused frame (a second pixel outside, then a glow), only in white rather than the accent. */
+  box-shadow:
+    0 0 0 1px var(--color-frame-editing),
+    0 0 14px 2px rgba(var(--color-frame-editing-rgb), 0.55);
+}
+
+/* Focused: the tab is in the focused state, or its page has the keyboard (`BrowserState.contentFocused`). The frame
+   lights up in the accent, and stays lit after a click elsewhere while the state is focused. */
 .tab-content__frame--focused {
   border-color: var(--color-accent-text);
   /* A second pixel of accent just outside the frame, then a soft glow of it spreading out from the edges. */
@@ -363,35 +437,6 @@ body {
 
   background: var(--color-chrome-bg);
   border-bottom: 1px solid var(--color-chrome-border);
-}
-
-/* Split screen: each side's tools in a half of the row of its own, a full-height line between the two halves, and the
-   window's own tools (`PageActions`) after them. */
-.toolbar__side {
-  display: flex;
-  align-items: center;
-  flex: 1 1 0;
-  min-width: 0;
-  gap: var(--size-spacing-sm);
-}
-
-/* Half the room each: an address or file bar gives way further before the tools beside it do. */
-.toolbar__side :is(.address-bar, .file-bar) {
-  min-width: 120px;
-}
-
-/* A side's ad blocker and zoom stay whole; the address bar beside them takes up the slack. */
-.page-actions--side {
-  flex: none;
-}
-
-.toolbar__split-divider {
-  align-self: stretch;
-  flex: none;
-  width: 1px;
-  margin: 6px 0;
-
-  background: var(--color-chrome-border);
 }
 
 /* Stands in for NavControls + AddressBar while a terminal tab is active —

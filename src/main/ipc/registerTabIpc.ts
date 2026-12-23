@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-21
 
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import type { ZodType } from 'zod';
@@ -12,6 +12,7 @@ import {
   findSetRequestSchema,
   historyClearRequestSchema,
   historySearchRequestSchema,
+  recentSearchesRequestSchema,
   pdfOpenPathRequestSchema,
   historyQueryRequestSchema,
   historySetRangeRequestSchema,
@@ -19,8 +20,9 @@ import {
   addressSuggestionsSyncRequestSchema,
   bookmarkIdRequestSchema,
   bookmarksSetModeRequestSchema,
-  colorPickerSyncRequestSchema,
   contentSnapshotShownRequestSchema,
+  contentStateRequestSchema,
+  unfocusCoverShownRequestSchema,
   commentToolRequestSchema,
   createTabRequestSchema,
   createWorkspaceRequestSchema,
@@ -32,6 +34,7 @@ import {
   moveTabRequestSchema,
   moveTabToWorkspaceRequestSchema,
   navigateRequestSchema,
+  searchSetEngineRequestSchema,
   penRequestSchema,
   renameWorkspaceRequestSchema,
   moveWorkspaceRequestSchema,
@@ -39,6 +42,7 @@ import {
   splitEnterRequestSchema,
   textToolRequestSchema,
   cropRequestSchema,
+  elementSelectorRequestSchema,
   pdfGoToPageRequestSchema,
   pdfOpenLinkRequestSchema,
   pdfOpenBacklinkRequestSchema,
@@ -53,6 +57,9 @@ import {
   pdfPageInfoRequestSchema,
   pdfSaveAnnotationsRequestSchema,
   pdfRenameRequestSchema,
+  autofillRequestSchema,
+  localNetworkRequestSchema,
+  secretDeleteRequestSchema,
   tabIdRequestSchema,
   zoomWheelRequestSchema,
   terminalInputRequestSchema,
@@ -79,10 +86,10 @@ import { isChromeSender } from './senderGuards';
  *   window a request was actually sent from (`event.sender`) — not
  *   "whichever window is currently focused": a tab click, a URL
  *   navigation, closing a tab, all of it must act on the window the user
- *   is actually interacting with, which since `tearOffTab` (main/index.ts)
- *   made more than one window possible at once, is no longer guaranteed
- *   to be the focused one (clicking into a background window's tab is a
- *   perfectly ordinary thing to do). It throws for anything but a window's
+ *   is actually interacting with, which with more than one window open
+ *   (`openNewWindow`, main/index.ts) is not necessarily the focused one
+ *   (clicking into a background window's tab is a perfectly ordinary
+ *   thing to do). It throws for anything but a window's
  *   own chrome page — a tab's child `WebContentsView` is refused.
  * @param resolveTabManagerForTab Resolves whichever `TabManager` currently
  *   owns a specific tab id — for chrome channels that name a tab which may
@@ -134,6 +141,9 @@ export function registerTabIpc(
   handle(IpcChannel.TabsDuplicate, tabIdRequestSchema, (request, event) =>
     resolveTabManager(event).duplicateTab(request.id),
   );
+  handle(IpcChannel.TabsCopyAddress, tabIdRequestSchema, (request, event) =>
+    resolveTabManager(event).copyTabAddress(request.id),
+  );
   handle(IpcChannel.TabsActivate, tabIdRequestSchema, (request, event) =>
     resolveTabManager(event).activateTab(request.id),
   );
@@ -169,6 +179,12 @@ export function registerTabIpc(
   );
   handle(IpcChannel.TraceToggle, tabIdRequestSchema, (request, event) =>
     resolveTabManager(event).toggleTrace(request.id),
+  );
+  handle(IpcChannel.TabsToggleAddressMode, tabIdRequestSchema, (request, event) =>
+    resolveTabManager(event).toggleAddressMode(request.id),
+  );
+  handle(IpcChannel.SearchSetEngine, searchSetEngineRequestSchema, (request, event) =>
+    resolveTabManager(event).setSearchEngine(request.engine),
   );
 
   handle(IpcChannel.WorkspacesCreate, createWorkspaceRequestSchema, (request, event) =>
@@ -299,6 +315,24 @@ export function registerTabIpc(
     }
   });
 
+  handle(IpcChannel.TabsSetContentState, contentStateRequestSchema, (request, event) =>
+    request.source === 'address-bar'
+      ? resolveTabManager(event).focusAfterAddressSubmit()
+      : resolveTabManager(event).setContentStateFromCover(request.state),
+  );
+
+  ipcMain.on(IpcChannel.UnfocusCoverShown, (event, rawRequest: unknown) => {
+    const parsed = unfocusCoverShownRequestSchema.safeParse(rawRequest);
+    if (!parsed.success) {
+      return;
+    }
+    try {
+      resolveTabManager(event).unfocusCoverShown(parsed.data.id);
+    } catch {
+      // Not from a chrome window: ignored.
+    }
+  });
+
   handle(IpcChannel.FocusModeSet, focusModeRequestSchema, (request, event) =>
     resolveTabManager(event).setFocusMode(request.enabled),
   );
@@ -322,6 +356,9 @@ export function registerTabIpc(
   handle(IpcChannel.PenSet, penRequestSchema, (request, event) => resolveTabManager(event).setPen(request.enabled));
 
   handle(IpcChannel.CropSet, cropRequestSchema, (request, event) => resolveTabManager(event).setCrop(request.enabled));
+  handle(IpcChannel.ElementSelectorSet, elementSelectorRequestSchema, (request, event) =>
+    resolveTabManager(event).setElementSelector(request.enabled),
+  );
 
   ipcMain.handle(IpcChannel.PdfCloseFile, (event, rawRequest: unknown): IpcResult<null> => {
     const parsed = tabIdRequestSchema.safeParse(rawRequest);
@@ -503,6 +540,28 @@ export function registerTabIpc(
       }
     },
   );
+
+  // Search mode's dropdown: the recent searches. Answered only to a chrome window, like the history's search.
+  ipcMain.handle(IpcChannel.RecentSearches, (event, rawRequest: unknown): IpcResult<readonly string[]> => {
+    const parsed = recentSearchesRequestSchema.safeParse(rawRequest);
+    if (!parsed.success) {
+      return { ok: false, code: 'invalid-request', message: parsed.error.message };
+    }
+    try {
+      return { ok: true, data: resolveTabManager(event).recentSearches(parsed.data.query) };
+    } catch (error) {
+      return toErrorResult(error);
+    }
+  });
+
+  ipcMain.on(IpcChannel.TabsSaveQrCode, (event, rawRequest: unknown) => {
+    const parsed = tabIdRequestSchema.safeParse(rawRequest);
+    if (parsed.success) {
+      chromeManagerForTab(event, parsed.data.id)
+        ?.saveQrCode(parsed.data.id)
+        .catch((error: unknown) => console.error('[qr code] save failed:', error));
+    }
+  });
 
   ipcMain.on(IpcChannel.PdfOpenPath, (event, rawRequest: unknown) => {
     const parsed = pdfOpenPathRequestSchema.safeParse(rawRequest);
@@ -789,6 +848,15 @@ export function registerTabIpc(
   handle(IpcChannel.TabsRevertPage, tabIdRequestSchema, (request, event) =>
     resolveTabManager(event).revertPage(request.id),
   );
+  handle(IpcChannel.TabsSetLocalNetwork, localNetworkRequestSchema, (request, event) =>
+    resolveTabManager(event).setLocalNetwork(request.id, request.allowed),
+  );
+  handle(IpcChannel.TabsSetAutofill, autofillRequestSchema, (request, event) =>
+    resolveTabManager(event).setAutofill(request.id, request.autofill),
+  );
+  handle(IpcChannel.TabsDeleteSecret, secretDeleteRequestSchema, (request, event) =>
+    resolveTabManager(event).deleteSecret(request.id, request.secretId),
+  );
 
   // `terminal:input`/`terminal:resize` are fire-and-forget (`ipcRenderer.send`,
   // not `invoke`) — keystroke latency matters more than a reply round-trip,
@@ -839,9 +907,7 @@ export function registerTabIpc(
     }
   });
 
-  // Same fire-and-forget shape as `AddressSuggestionsSync` above —
-  // `ColorPicker` pushes a fresh sync on every open/close and on every
-  // accent/recents change while it's open.
+  // Same fire-and-forget shape as `AddressSuggestionsSync` above.
   ipcMain.on(IpcChannel.ExportMenuSync, (event: IpcMainEvent, rawRequest: unknown) => {
     const parsed = exportMenuSyncRequestSchema.safeParse(rawRequest);
     if (parsed.success) {
@@ -853,12 +919,6 @@ export function registerTabIpc(
     const parsed = exportMenuSyncRequestSchema.safeParse(rawRequest);
     if (parsed.success) {
       chromeManagerOrNone(event)?.syncNewTabMenu(parsed.data);
-    }
-  });
-  ipcMain.on(IpcChannel.ColorPickerSync, (event: IpcMainEvent, rawRequest: unknown) => {
-    const parsed = colorPickerSyncRequestSchema.safeParse(rawRequest);
-    if (parsed.success) {
-      chromeManagerOrNone(event)?.syncColorPicker(parsed.data);
     }
   });
 }

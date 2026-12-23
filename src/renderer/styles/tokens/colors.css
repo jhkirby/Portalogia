@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-11-23 */
+   Last Modified: 2026-12-21 */
 
 /* `useTheme` sets `data-theme` on `<html>` before first paint (see its
    `useLayoutEffect`) reflecting either a stored choice or, on first ever
@@ -22,6 +22,11 @@
   --shadow-focus-glow:
     0 0 3px rgba(var(--color-accent-rgb), 0.75),
     0 0 10px rgba(var(--color-accent-rgb), 0.45);
+  /* A search field's border with the pointer over it: the focus glow's shape, in the hover glow's colour (the accent
+     on the light theme, white on the dark — `--color-hover-glow`), and softer, so focusing it still reads as more. */
+  --shadow-hover-glow:
+    0 0 3px var(--color-hover-glow),
+    0 0 9px color-mix(in srgb, var(--color-hover-glow) 50%, transparent);
 }
 
 /* The browser's own native text-selection highlight (dragging over a
@@ -72,8 +77,12 @@
   animation-timing-function: ease-in-out;
 }
 
+/* The theme in use (Settings → Color) gives each mode's background as `--theme-light-rgb` / `--theme-dark-rgb` on
+   `<html>` (`themeColors.ts`); the literal triplets are the built-in theme's. The surfaces drawn on the background
+   (a hovered tab, borders, panels) are mixed from it, so a tinted background tints them too. The mixes are
+   `SURFACE_MIXES` in `themeColors.ts`, checked there against the built-in theme's old literal greys. */
 :root[data-theme='light'] {
-  --color-chrome-bg: #f1f3f4;
+  --color-chrome-bg: rgb(var(--theme-light-rgb, 241, 243, 244));
   /* The titlebar battery's fill: plugged in, 30% or less, 10% or less. Darker than the dark theme's, to read on grey. */
   --color-battery-charging: #188038;
   --color-battery-low: #e37400;
@@ -81,25 +90,25 @@
   /* Text that warns of something that can't be undone (Clear History's confirmed "DELETE"). */
   --color-danger-text: #d93025;
   /* The window drag strip above the tabs, while it's dragging the window. */
-  --color-grip-active-bg: #c2c6ca;
-  --color-chrome-border: #d7d9db;
+  --color-grip-active-bg: color-mix(in srgb, var(--color-chrome-bg), black 18.1%);
+  --color-chrome-border: color-mix(in srgb, var(--color-chrome-bg), black 10.2%);
 
   --color-tab-bg: transparent;
   --color-tab-bg-active: #ffffff;
   --color-tab-text: #444444;
   --color-tab-text-active: #1a1a1a;
-  --color-tab-hover-bg: #e4e6e7;
+  --color-tab-hover-bg: color-mix(in srgb, var(--color-chrome-bg), black 5.2%);
   --color-close-hover-bg: rgba(0, 0, 0, 0.18);
   --color-tab-dragging-bg: rgba(var(--color-accent-rgb), 0.35);
 
   --color-address-bg: #ffffff;
-  --color-address-border: #d7d9db;
+  --color-address-border: var(--color-chrome-border);
   --color-address-border-hover: #80868b; /* darker grey on hover (light theme) */
   --color-address-border-focus: rgb(var(--color-accent-rgb));
   --color-address-text: #1a1a1a;
   --color-address-placeholder: #8a8d91;
 
-  --color-button-hover-bg: #e4e6e7;
+  --color-button-hover-bg: var(--color-tab-hover-bg);
   /* Hovering a button that is already filled (switched on): a shade past the hover grey. */
   --color-button-pressed-hover-bg: #d3d6d8;
   --color-button-disabled-text: #b7b9bb;
@@ -111,10 +120,13 @@
   --color-spinner-active: rgb(var(--color-accent-rgb));
 
   --color-panel-bg: #ffffff;
-  --color-panel-border: #d7d9db;
+  --color-panel-border: var(--color-chrome-border);
   /* A page's frame with the pointer over it (and not the keyboard, whose accent wins): a grey edge and glow. */
   --color-frame-hover-border: #9aa0a6;
   --color-frame-hover-glow: rgba(95, 99, 104, 0.45);
+  /* The frame of a tab being edited: as strong as the focused accent frame, in a dark grey that reads on white. */
+  --color-frame-editing-rgb: 95, 99, 104;
+  --color-frame-editing: rgb(var(--color-frame-editing-rgb));
   /* An empty note or PDF tab, inside its frame: the same as a browser tab's blank home page (`homePage.ts`). */
   --color-blank-page-bg: #ffffff;
   --color-overlay-backdrop: rgba(32, 33, 36, 0.35);
@@ -135,7 +147,7 @@
 }
 
 :root[data-theme='dark'] {
-  --color-chrome-bg: #202124;
+  --color-chrome-bg: rgb(var(--theme-dark-rgb, 32, 33, 36));
   /* The titlebar battery's fill: plugged in, 30% or less, 10% or less. */
   --color-battery-charging: #81c995;
   --color-battery-low: #f29900;
@@ -143,25 +155,25 @@
   /* Text that warns of something that can't be undone (Clear History's confirmed "DELETE"). */
   --color-danger-text: #f28b82;
   /* The window drag strip above the tabs, while it's dragging the window. */
-  --color-grip-active-bg: #4a4d52;
-  --color-chrome-border: #3c4043;
+  --color-grip-active-bg: color-mix(in srgb, var(--color-chrome-bg), white 19.9%);
+  --color-chrome-border: color-mix(in srgb, var(--color-chrome-bg), white 13.1%);
 
   --color-tab-bg: transparent;
-  --color-tab-bg-active: #35363a;
+  --color-tab-bg-active: color-mix(in srgb, var(--color-chrome-bg), white 9.4%);
   --color-tab-text: #bdc1c6;
   --color-tab-text-active: #e8eaed;
-  --color-tab-hover-bg: #3c4043;
+  --color-tab-hover-bg: var(--color-chrome-border);
   --color-close-hover-bg: rgba(255, 255, 255, 0.22);
   --color-tab-dragging-bg: rgba(var(--color-accent-rgb), 0.35);
 
-  --color-address-bg: #303134;
+  --color-address-bg: color-mix(in srgb, var(--color-chrome-bg), white 7.1%);
   --color-address-border: #5f6368;
   --color-address-border-hover: #80868b; /* lighter grey on hover (dark theme) */
   --color-address-border-focus: rgb(var(--color-accent-rgb));
   --color-address-text: #e8eaed;
   --color-address-placeholder: #9aa0a6;
 
-  --color-button-hover-bg: #3c4043;
+  --color-button-hover-bg: var(--color-chrome-border);
   --color-button-pressed-hover-bg: #4d5156;
   --color-button-disabled-text: #5f6368;
   --color-scrollbar-thumb: #4a4d51;
@@ -171,19 +183,22 @@
   --color-spinner-track: #5f6368;
   --color-spinner-active: rgb(var(--color-accent-rgb));
 
-  --color-panel-bg: #2d2e31;
+  --color-panel-bg: color-mix(in srgb, var(--color-chrome-bg), white 5.8%);
   --color-panel-border: #5f6368;
   /* A page's frame with the pointer over it (and not the keyboard, whose accent wins): a light edge and glow. */
   --color-frame-hover-border: #bdc1c6;
   --color-frame-hover-glow: rgba(232, 234, 237, 0.35);
-  --color-blank-page-bg: #202124;
+  /* The frame of a tab being edited: as strong as the focused accent frame, in white. */
+  --color-frame-editing-rgb: 255, 255, 255;
+  --color-frame-editing: rgb(var(--color-frame-editing-rgb));
+  --color-blank-page-bg: var(--color-chrome-bg);
   --color-overlay-backdrop: rgba(0, 0, 0, 0.55);
   /* Neutral gray rather than an accent tint, deliberately — unlike the
      light theme's pale-blue selection wash, a pale tint of an arbitrary
      accent color reads poorly against this theme's dark panels at low
      opacity, so dark selection stays theme-neutral instead of tracking
      the picker. */
-  --color-selection-bg: #3c4043;
+  --color-selection-bg: var(--color-chrome-border);
   --color-accent-text: rgb(var(--color-accent-rgb));
 
   --color-tooltip-bg: #2a2b2e;

@@ -1,12 +1,13 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-10
 
 import { useEffect, useRef, useState } from 'react';
 import { formatPointerPosition, usePointerPosition } from '../../hooks/usePointerPosition';
 import { formatScrollExtent, SCROLL_EXTENT_TITLE, useScrollExtent } from '../../hooks/useScrollExtent';
-import { FocusHint, PAGE_UNFOCUS_KEYS, usePageHasFocus } from '../FocusHint';
+import { ContentStateBadge, usePageContentState } from '../ContentStateBadge';
+import { StatusStrip } from '../StatusStrip';
 
 /** The fields a keyboard command jumps into, and the Alt+key for each. */
 const JUMP_KEYS: Readonly<Record<string, JumpFieldName>> = { KeyG: 'line', KeyC: 'column', KeyW: 'word' };
@@ -91,16 +92,25 @@ export function MarkdownStatusBar({
   // Measured in the framed note, as a web page's is in its own view: blank over the background around it.
   const pointer = usePointerPosition('.md-viewer > :is(.md-viewer__body, .md-viewer__empty)');
   const scrollExtent = useScrollExtent('.md-viewer > .md-viewer__body');
-  const pageFocused = usePageHasFocus();
+  const contentState = usePageContentState();
 
   return (
-    <footer ref={barRef} className="md-status" aria-label="Note statistics">
-      <span className="md-status__item md-status__pointer" title="Pointer position in the page (x×y, in CSS pixels from its top-left)">
-        {formatPointerPosition(pointer)}
-      </span>
-      <span className="md-status__item md-status__scroll" title={SCROLL_EXTENT_TITLE}>
-        {formatScrollExtent(scrollExtent)}
-      </span>
+    <StatusStrip
+      className="md-status"
+      label="Note statistics"
+      barRef={barRef}
+      pinned={
+        <>
+          <span className="md-status__item md-status__pointer" title="Pointer position in the page (x×y, in CSS pixels from its top-left)">
+            {formatPointerPosition(pointer)}
+          </span>
+          <span className="md-status__item md-status__scroll" title={SCROLL_EXTENT_TITLE}>
+            {formatScrollExtent(scrollExtent)}
+          </span>
+        </>
+      }
+      hint={contentState ? <ContentStateBadge state={contentState} tooltip="native" /> : null}
+    >
       <span className="md-status__item">
         Ln{' '}
         <JumpField name="line" value={line} max={lineCount} shortcut="Alt+G" label="Line" onCommit={onGoToLine} />
@@ -135,8 +145,7 @@ export function MarkdownStatusBar({
           </span>
         </span>
       )}
-      <FocusHint focused={pageFocused} unfocusKeys={PAGE_UNFOCUS_KEYS} />
-    </footer>
+    </StatusStrip>
   );
 }
 

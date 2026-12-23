@@ -1,11 +1,12 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-21
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_WORKSPACE_ID, ZOOM_PERCENT_DEFAULT } from '@shared/constants';
 import type { IpcResult, MarkdownFormatAction } from '@shared/ipc-contract';
+import type { SearchEngine } from '@shared/search';
 import type { BrowserState, MarkdownDisplay, PointerMode } from '@shared/tab-state';
 
 const EMPTY_STATE: BrowserState = {
@@ -13,6 +14,7 @@ const EMPTY_STATE: BrowserState = {
   activeTabId: null,
   workspaces: [],
   activeWorkspaceId: DEFAULT_WORKSPACE_ID,
+  takenWorkspaceIds: [],
   bookmarks: [],
   workspaceImages: [],
   savedWorkspaceImages: {},
@@ -20,6 +22,8 @@ const EMPTY_STATE: BrowserState = {
   splitPair: null,
   focusMode: false,
   contentFocused: false,
+  contentState: 'focused',
+  contentHasStates: false,
   sidebarVisible: true,
   toolsSidebarVisible: true,
   canRevert: false,
@@ -27,6 +31,8 @@ const EMPTY_STATE: BrowserState = {
   selectedTabIds: [],
   tabSelectionOrder: [],
   focusedTabId: null,
+  searchEngine: 'portalogia',
+  searchQuota: { limit: null, remaining: null, resetsAt: null, exhausted: false },
   selectedWorkspaceIds: [],
   zoomPercent: ZOOM_PERCENT_DEFAULT,
   splitZoomPercent: ZOOM_PERCENT_DEFAULT,
@@ -37,6 +43,7 @@ const EMPTY_STATE: BrowserState = {
   findOpen: false,
   penActive: false,
   cropActive: false,
+  elementSelectorActive: false,
 };
 
 /**
@@ -86,12 +93,17 @@ export function useTabs() {
       }
     });
 
-    return window.portalogia.onStateChanged((next) => {
+    const unsubscribe = window.portalogia.onStateChanged((next) => {
       if (!cancelled) {
         setState(next);
         endStatePending();
       }
     });
+    // A first answer that arrives after unmount is dropped too, not only later pushes.
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
 
   const activeTab = useMemo(
@@ -159,6 +171,12 @@ export function useTabs() {
   }, []);
   const toggleTrace = useCallback((id: string) => {
     void window.portalogia.toggleTrace(id).then(logIfFailed);
+  }, []);
+  const toggleAddressMode = useCallback((id: string) => {
+    void window.portalogia.toggleAddressMode(id).then(logIfFailed);
+  }, []);
+  const setSearchEngine = useCallback((engine: SearchEngine) => {
+    void window.portalogia.setSearchEngine(engine).then(logIfFailed);
   }, []);
 
   const exportToPdf = useCallback((id: string) => {
@@ -250,6 +268,10 @@ export function useTabs() {
     void window.portalogia.revertPage(id).then(logIfFailed);
   }, []);
 
+  const deleteSecret = useCallback((id: string, secretId: string) => {
+    void window.portalogia.deleteSecret(id, secretId).then(logIfFailed);
+  }, []);
+
   const createWorkspace = useCallback((name?: string) => {
     void window.portalogia.createWorkspace(name).then(logIfFailed);
   }, []);
@@ -281,8 +303,8 @@ export function useTabs() {
   const removeWorkspace = useCallback((id: string) => {
     void window.portalogia.removeWorkspace(id).then(logIfFailed);
   }, []);
-  const openWorkspaceInNewWindow = useCallback(() => {
-    window.portalogia.openWorkspaceInNewWindow();
+  const openNewWindow = useCallback(() => {
+    window.portalogia.openNewWindow();
   }, []);
 
   const addBookmark = useCallback((title: string, url: string) => {
@@ -361,6 +383,10 @@ export function useTabs() {
     void window.portalogia.setCrop(enabled).then(logIfFailed);
   }, []);
 
+  const setElementSelector = useCallback((enabled: boolean) => {
+    void window.portalogia.setElementSelector(enabled).then(logIfFailed);
+  }, []);
+
   const closePdfFile = useCallback((id: string) => {
     void window.portalogia.closePdfFile(id).then(logIfFailed);
   }, []);
@@ -389,6 +415,7 @@ export function useTabs() {
     activeTabId: state.activeTabId,
     workspaces: state.workspaces,
     activeWorkspaceId: state.activeWorkspaceId,
+    takenWorkspaceIds: state.takenWorkspaceIds,
     workspaceTabs,
     bookmarks: state.bookmarks,
     workspaceImages: state.workspaceImages,
@@ -398,6 +425,8 @@ export function useTabs() {
     secondaryTab,
     focusMode: state.focusMode,
     contentFocused: state.contentFocused,
+    contentState: state.contentState,
+    contentHasStates: state.contentHasStates,
     sidebarVisible: state.sidebarVisible,
     toolsSidebarVisible: state.toolsSidebarVisible,
     canRevert: state.canRevert,
@@ -406,6 +435,8 @@ export function useTabs() {
     tabSelectionOrder: state.tabSelectionOrder,
     focusedTabId: state.focusedTabId,
     selectedWorkspaceIds: state.selectedWorkspaceIds,
+    searchEngine: state.searchEngine,
+    searchQuota: state.searchQuota,
 
     createTab,
     closeTab,
@@ -422,6 +453,8 @@ export function useTabs() {
     goForward,
     reload,
     toggleTrace,
+    toggleAddressMode,
+    setSearchEngine,
     stop,
     exportToPdf,
     createTerminalTab,
@@ -447,6 +480,7 @@ export function useTabs() {
     openMarkdownPath,
     openMarkdownBookmark,
     revertPage,
+    deleteSecret,
 
     createWorkspace,
     switchWorkspace,
@@ -458,7 +492,7 @@ export function useTabs() {
     openWorkspaceImage,
     removeWorkspaceImage,
     renameWorkspaceImage,
-    openWorkspaceInNewWindow,
+    openNewWindow,
 
     addBookmark,
     removeBookmark,
@@ -498,6 +532,8 @@ export function useTabs() {
     setPen,
     cropActive: state.cropActive,
     setCrop,
+    elementSelectorActive: state.elementSelectorActive,
+    setElementSelector,
     exportPdfFile,
     closePdfFile,
   };

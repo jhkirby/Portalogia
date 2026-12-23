@@ -1,10 +1,10 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-18
 
 import { join } from 'node:path';
-import { app, BrowserWindow, WebContentsView } from 'electron';
+import { BrowserWindow, WebContentsView } from 'electron';
 import {
   EXPORT_MENU_HEIGHT_PX,
   EXPORT_MENU_MARKDOWN_HEIGHT_PX,
@@ -12,9 +12,15 @@ import {
   MENU_FADE_MS,
   NEW_TAB_MENU_HEIGHT_PX,
   NEW_TAB_MENU_WIDTH_PX,
+  PAGE_MENU_WIDTH_PX,
+  pageMenuHeight,
 } from '@shared/constants';
 import { IpcChannel, type ExportMenuSyncPayload, type MenuOverlayAction } from '@shared/ipc-contract';
 import { exportMenuSelectRequestSchema } from '@shared/ipc-schemas';
+import { loadAppPage } from '../protocol/appPages';
+
+/** How long after the menu opens a loss of the keyboard is the opening click's own, not a click elsewhere. */
+const FOCUS_SETTLE_MS = 250;
 
 /**
  * Owns the toolbar export dropdown as its own small `WebContentsView`,
@@ -30,6 +36,8 @@ export class ExportMenuOverlay {
   /** Set while the menu fades out (`hide`): its view comes off the window when it fires. */
   private unmountTimer: ReturnType<typeof setTimeout> | null = null;
   private watchedTabView: WebContentsView | null = null;
+  /** When the view last came onto the window, for `FOCUS_SETTLE_MS`. */
+  private mountedAt = 0;
   private readonly handleActiveViewFocused: () => void;
 
   /**
@@ -38,11 +46,14 @@ export class ExportMenuOverlay {
    * @param onCloseRequested Called when the overlay's page reports Escape
    *   or the live page is clicked. The chrome's `ExportMenu` owns the
    *   open state and syncs back down once it flips.
+   * @param closeOnBlur Also asks to close when the menu loses the keyboard — a click anywhere else (the chrome, another
+   *   window). For the page's right-click menu, which no chrome component watches over.
    */
   public constructor(
     private readonly window: BrowserWindow,
     onSelect: (action: MenuOverlayAction) => void,
     private readonly onCloseRequested: () => void,
+    closeOnBlur = false,
   ) {
     this.handleActiveViewFocused = () => this.onCloseRequested();
 
@@ -71,14 +82,22 @@ export class ExportMenuOverlay {
         onSelect(parsed.data.action);
       }
     });
-    this.view.webContents.ipc.on(IpcChannel.ExportMenuCloseRequested, () => onCloseRequested());
-
-    const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
-    if (!app.isPackaged && devServerUrl) {
-      void this.view.webContents.loadURL(`${devServerUrl}/export-menu.html`);
-    } else {
-      void this.view.webContents.loadFile(join(__dirname, '../renderer/export-menu.html'));
+this.view.webContents.ipc.on(IpcChannel.ExportMenuCloseRequested, () => onCloseRequested());
+    if (closeOnBlur) {
+      this.view.webContents.on('blur', () => {
+        if (!this.isMounted || this.unmountTimer !== null) {
+          return;
+        }
+        // The click that opened it can hand the page the keyboard a moment after the menu took it: taken back.
+        if (Date.now() - this.mountedAt < FOCUS_SETTLE_MS) {
+          this.view.webContents.focus();
+          return;
+        }
+        onCloseRequested();
+      });
     }
+
+    void loadAppPage(this.view.webContents, 'export-menu.html');
   }
 
   /**
@@ -100,23 +119,28 @@ export class ExportMenuOverlay {
       // No index: lands on top of the stack, above every tab view.
       this.window.contentView.addChildView(this.view);
       this.isMounted = true;
+      this.mountedAt = Date.now();
       // Keyboard focus has to be in this view, not the chrome or the tab,
       // for the arrow keys to reach the menu's rows.
       this.view.webContents.focus();
     }
     this.watchActiveView(activeTabView);
 
-    // Each menu's fixed size: the "+" menu's (`NewTabMenu`), or the export menu's, a row longer on a note.
+    // Each menu's fixed size: the "+" menu's (`NewTabMenu`), the page's right-click menu's, or the export menu's, a
+    // row longer on a note.
     this.view.setBounds({
       x: Math.round(payload.rect.left),
       y: Math.round(payload.rect.top),
-      width: payload.kind === 'new-tab' ? NEW_TAB_MENU_WIDTH_PX : EXPORT_MENU_WIDTH_PX,
+      width:
+        payload.kind === 'new-tab' ? NEW_TAB_MENU_WIDTH_PX : payload.kind === 'page' ? PAGE_MENU_WIDTH_PX : EXPORT_MENU_WIDTH_PX,
       height:
         payload.kind === 'new-tab'
           ? NEW_TAB_MENU_HEIGHT_PX
-          : payload.markdown || payload.trace
-            ? EXPORT_MENU_MARKDOWN_HEIGHT_PX
-            : EXPORT_MENU_HEIGHT_PX,
+          : payload.kind === 'page'
+            ? pageMenuHeight(payload.pageRows?.length ?? 0)
+            : payload.markdown || payload.trace
+              ? EXPORT_MENU_MARKDOWN_HEIGHT_PX
+              : EXPORT_MENU_HEIGHT_PX,
     });
 
     this.view.webContents.send(IpcChannel.ExportMenuSync, payload);

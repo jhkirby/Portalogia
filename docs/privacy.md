@@ -18,9 +18,11 @@ between restarts. None of it leaves your computer.
 | Data | What it is |
 | --- | --- |
 | Browsing history | Pages and PDFs you've opened, with titles and times |
+| Recent searches | The words you searched for from the address bar, with times (never the results). Cleared with the history |
 | Session and workspaces | Your open tabs and workspaces, so they come back after a restart |
 | Workspace images | Saved sets of tabs you can reopen later |
 | Bookmarks | Pages and notes you've bookmarked |
+| Search settings | Your Brave Search API key (encrypted with your operating system's key store), whether Search with Google is on, and how many searches are left this month (numbers only, never what you searched for) |
 | Annotations | Highlights, comments, text boxes and pen marks you add to web pages, PDFs and Markdown notes |
 | Ad-blocker settings | Whether blocking is on, the sites you've allowed, and a cached copy of the filter lists |
 | Website data | Cookies, cache, and site storage (such as local storage) that the websites you visit save, the same as in any browser |
@@ -54,9 +56,18 @@ temperature shown in the title bar.
   page you're requesting, cookies those sites set earlier, and a user-agent
   string identifying the browser. What those sites do with it is governed by
   their own privacy policies.
-- **Web searches.** When you type something into the address bar that isn't
-  a web address, Portalogia sends it to Google Search. Google's privacy policy
-  applies: <https://policies.google.com/privacy>.
+- **Web searches.** The address bar starts in URL mode, where text that
+  isn't a web address goes nowhere. In Search mode, what you type is sent,
+  with your own API key, to the Brave Search API and shown on Portalogia's
+  results page; Brave's privacy policy applies:
+  <https://search.brave.com/help/privacy-policy>. Safe search is always set to
+  strict. If you turn on Search with Google, or this month's Brave searches are
+  used up, searches go to Google Search instead, and Google's privacy policy
+  applies: <https://policies.google.com/privacy>. Search results are kept in
+  memory only for the tab that showed them, and are gone when that tab closes
+  or its history no longer includes the results page; they are never written to
+  disk. The results page loads thumbnails straight from the sites that host
+  them, which see your IP address as with any image on the web.
 - **Ad-blocking filter lists.** When the ad blocker is on, Portalogia
   periodically downloads public filter lists maintained by Ghostery from
   GitHub (`raw.githubusercontent.com`). This request contains no information

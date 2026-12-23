@@ -1,10 +1,11 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-18
 
 import { z } from 'zod';
 import { HISTORY_UNIT_LIMITS } from './constants';
+import { MAX_SEARCH_QUERY_LENGTH, SEARCH_CATEGORIES, SEARCH_TIMES } from './search';
 import {
   MAX_SECRET_ELEMENT_CHARS,
   MAX_SECRET_NAME_CHARS,
@@ -251,31 +252,29 @@ export const secretIdRequestSchema = z.object({
   id: z.string().min(1).max(64),
 });
 
-/** One field of a login a web page reports. A page is untrusted: everything is bounded, and an empty value is no field. */
-const capturedSecretFieldSchema = z.object({
-  value: z.string().min(1).max(MAX_SECRET_VALUE_CHARS),
-  element: z.string().min(1).max(MAX_SECRET_ELEMENT_CHARS),
+/** The chrome's confirmed delete of a secret: the Secrets tab, and the secret. */
+export const secretDeleteRequestSchema = z.object({
+  id: z.string().min(1),
+  secretId: z.string().min(1).max(64),
 });
 
-/** A login a web page reports as it's sent (`tabSecrets.ts`). Which page it's for main reads from the sender, never from here. */
-export const capturedLoginSchema = z.object({
-  username: capturedSecretFieldSchema.nullable(),
-  password: capturedSecretFieldSchema,
+/** A page's report of a secret it filled. A page is untrusted: main checks the secret is that page's before keeping it. */
+export const secretFilledReportSchema = z.object({
+  id: z.string().min(1).max(64),
+  box: z.enum(['password', 'text']),
 });
 
-/** The save prompt's answer. Names are bounded and trimmed; an accepted one needs both. */
-export const secretPromptAnswerSchema = z.discriminatedUnion('accept', [
-  z.object({
-    id: z.string().min(1).max(64),
-    accept: z.literal(true),
-    usernameName: z.string().trim().min(1).max(MAX_SECRET_NAME_CHARS),
-    passwordName: z.string().trim().min(1).max(MAX_SECRET_NAME_CHARS),
-  }),
-  z.object({ id: z.string().min(1).max(64), accept: z.literal(false) }),
-]);
+export const secretSetFillRequestSchema = z.object({
+  id: z.string().min(1).max(64),
+  fill: z.boolean(),
+});
 
 export const historySearchRequestSchema = z.object({
   type: z.enum(['url', 'pdf', 'markdown']),
+  query: z.string().max(500),
+});
+
+export const recentSearchesRequestSchema = z.object({
   query: z.string().max(500),
 });
 
@@ -319,6 +318,27 @@ export const pageStatsSchema = z.object({
 export const tabWarpPointerRequestSchema = z.object({
   x: z.number().finite().min(-100_000).max(100_000),
   y: z.number().finite().min(-100_000).max(100_000),
+});
+
+/** A press on an unfocused tab's picture, or the address bar submitted: where it takes the tab, and what asked. */
+export const contentStateRequestSchema = z.object({
+  state: z.enum(['focused', 'editing']),
+  source: z.enum(['cover', 'address-bar']).optional(),
+});
+
+/** The chrome has an unfocused tab's picture on screen. */
+export const unfocusCoverShownRequestSchema = z.object({
+  id: z.number().int().nonnegative(),
+});
+
+export const localNetworkRequestSchema = z.object({
+  id: z.string().min(1),
+  allowed: z.boolean(),
+});
+
+export const autofillRequestSchema = z.object({
+  id: z.string().min(1),
+  autofill: z.boolean(),
 });
 
 export const pointerModeRequestSchema = z.object({
@@ -599,6 +619,11 @@ export const cropRequestSchema = z.object({
 });
 export type CropRequest = z.infer<typeof cropRequestSchema>;
 
+export const elementSelectorRequestSchema = z.object({
+  enabled: z.boolean(),
+});
+export type ElementSelectorRequest = z.infer<typeof elementSelectorRequestSchema>;
+
 // Deliberately not `.min(25).max(200)` here — `TabManager.setZoom` clamps
 // to that range itself, the same as `zoomIn`/`zoomOut` clamp their own
 // step, so an out-of-range value here isn't a malformed request, just one
@@ -640,7 +665,7 @@ export const addressSuggestionsSyncRequestSchema = z.object({
       id: z.string(),
       title: z.string(),
       url: z.string(),
-      kind: z.enum(['bookmark', 'history']).optional(),
+      kind: z.enum(['bookmark', 'history', 'search']).optional(),
     }),
   ),
   // -1 when no row is highlighted (a search bar's list before Down is pressed).
@@ -668,24 +693,6 @@ export const rgbSchema = z.object({
   r: z.number().int().min(0).max(255),
   g: z.number().int().min(0).max(255),
   b: z.number().int().min(0).max(255),
-});
-
-export const colorPickerSyncRequestSchema = z.object({
-  open: z.boolean(),
-  rect: z
-    .object({
-      top: z.number(),
-      left: z.number(),
-    })
-    .nullable(),
-  accent: rgbSchema,
-  recentColors: z.array(rgbSchema),
-});
-export type ColorPickerSyncRequest = z.infer<typeof colorPickerSyncRequestSchema>;
-
-export const colorPickerColorChangeRequestSchema = z.object({
-  rgb: rgbSchema,
-  commit: z.boolean(),
 });
 
 export const zoomWheelRequestSchema = z.object({
@@ -722,6 +729,20 @@ export const exportMenuSelectRequestSchema = z.object({
     'new-bookmarks',
     'new-secrets',
     'new-history',
+    'page-back',
+    'page-forward',
+    'page-reload',
+    'page-qr',
+    'page-pdf',
+    'page-webfiles',
+    'page-markdown',
+    'page-text',
+    'page-inspect',
+    'page-copy',
+    'page-search',
+    'page-highlight',
+    'page-comment',
+    'page-text-box',
   ]),
 });
 
@@ -740,3 +761,37 @@ export type AdBlockSetSiteAllowedRequest = z.infer<typeof adBlockSetSiteAllowedR
 
 /** The chrome's word that a sidebar-slide snapshot is on screen (`ContentSnapshotShown`). */
 export const contentSnapshotShownRequestSchema = z.object({ id: z.number().int().positive() });
+
+// ── Search ──────────────────────────────────────────────────────────────
+
+/** The toolbar's Google button. */
+export const searchSetEngineRequestSchema = z.object({ engine: z.enum(['portalogia', 'google']) });
+
+/** A results page asking for a category's results. */
+export const searchFetchRequestSchema = z.object({
+  category: z.enum(SEARCH_CATEGORIES),
+  query: z.string().trim().min(1).max(MAX_SEARCH_QUERY_LENGTH),
+  time: z.enum(SEARCH_TIMES),
+  more: z.boolean(),
+});
+
+/** The Connect form's key (checked again, more strictly, by `SearchKeyStore`). */
+export const searchSetKeyRequestSchema = z.object({ key: z.string().max(200) });
+
+/** An http(s) address a results page names. */
+const searchPageWebUrl = z
+  .string()
+  .max(4096)
+  .refine((value) => /^https?:\/\//i.test(value) && URL.canParse(value));
+
+/** A results page bookmarking a result. */
+export const searchToggleBookmarkRequestSchema = z.object({
+  title: z.string().max(500),
+  url: searchPageWebUrl,
+});
+
+/** A results page saving an image. */
+export const searchDownloadImageRequestSchema = z.object({
+  imageUrl: searchPageWebUrl,
+  title: z.string().max(500),
+});

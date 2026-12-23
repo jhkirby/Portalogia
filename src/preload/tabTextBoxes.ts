@@ -1,9 +1,10 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-06
+// Last Modified: 2026-12-18
 
 import { ipcRenderer } from 'electron';
+import { guardTyping, onPrivate } from './privateTyping';
 import { buildRestoredAnchor, createLiveAnchor, ensureBaseStyle as ensureAnchorStyle } from './tabComments';
 import { isInteractiveTarget, registerUiShadowRoot, toolInk } from './tabHighlighter';
 
@@ -226,6 +227,8 @@ function ensureRoot(): ShadowRoot {
     style.textContent = buildBaseStyleText();
     shadow.appendChild(style);
     registerUiShadowRoot(root, shadow);
+    // What's typed into a text box never reaches the page (SEC-011).
+    guardTyping(root, shadow);
   }
   if (!root.isConnected) {
     (document.body ?? document.documentElement).appendChild(root);
@@ -383,9 +386,9 @@ function buildPanelButton(title: string): HTMLButtonElement {
 // ── WIRING ───────────────────────────────────────────────────────────
 
 function wireKeys(box: TextBox): void {
-  box.wrapper.addEventListener('keydown', (event) => {
-    // Keeps the page's own shortcuts (and this app's tool keys) out of typing.
-    event.stopPropagation();
+  // Through `onPrivate`: the page never sees these events (SEC-011, `privateTyping.ts`), nor do its shortcuts or
+  // this app's tool keys fire while typing.
+  onPrivate(box.wrapper, 'keydown', (event) => {
     if ((event.ctrlKey || event.metaKey) && !event.altKey) {
       if (event.code === 'Period') {
         event.preventDefault();
@@ -396,7 +399,7 @@ function wireKeys(box: TextBox): void {
       }
     }
   });
-  box.sizeInput.addEventListener('keydown', (event) => {
+  onPrivate(box.sizeInput, 'keydown', (event) => {
     if (event.key === 'Enter') {
       event.preventDefault();
       box.textarea.focus();
@@ -407,7 +410,7 @@ function wireKeys(box: TextBox): void {
 function wireSizeField(box: TextBox): void {
   // Applied live while it holds a valid in-range number, so typing "24" shows 24 at once;
   // an out-of-range or empty value is only corrected when the field loses focus.
-  box.sizeInput.addEventListener('input', () => {
+  onPrivate(box.sizeInput, 'input', () => {
     const typed = box.sizeInput.valueAsNumber;
     if (Number.isFinite(typed) && typed >= FONT_SIZE_MIN && typed <= FONT_SIZE_MAX) {
       applySize(box, Math.round(typed));
@@ -559,7 +562,7 @@ function createBox(params: CreateBoxParams): TextBox {
   textarea.spellcheck = false;
   textarea.value = text;
   textarea.style.fontSize = `${size}px`;
-  textarea.addEventListener('input', scheduleReposition);
+  onPrivate(textarea, 'input', scheduleReposition);
 
   const { bar, sizeInput, alignButtons, deleteButton } = buildBar();
   sizeInput.value = String(size);

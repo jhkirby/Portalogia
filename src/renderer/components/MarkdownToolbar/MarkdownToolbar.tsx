@@ -1,11 +1,11 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-12
+// Last Modified: 2026-12-12
 
 import { useState } from 'react';
 import type { BookmarkState, MarkdownTabState } from '@shared/tab-state';
-import { formatAltShortcut } from '../../lib/shortcuts';
+import { shortcutOf } from '../../lib/shortcuts';
 import { FileBar } from '../FileBar';
 import { PdfSearchBox } from '../PdfToolbar/PdfSearchBox';
 
@@ -76,7 +76,7 @@ export function MarkdownToolbar({
           onClick={() => onNavigate(tab.id, -1)}
           disabled={!tab.canGoBack}
           aria-label="Back"
-          data-tooltip={`Back (${formatAltShortcut('←')})`}
+          data-tooltip={`Back (${shortcutOf('back')})`}
         >
           ‹
         </button>
@@ -86,7 +86,7 @@ export function MarkdownToolbar({
           onClick={() => onNavigate(tab.id, 1)}
           disabled={!tab.canGoForward}
           aria-label="Forward"
-          data-tooltip={`Forward (${formatAltShortcut('→')})`}
+          data-tooltip={`Forward (${shortcutOf('forward')})`}
         >
           ›
         </button>
@@ -98,6 +98,7 @@ export function MarkdownToolbar({
         onToggleBookmark={() => onToggleBookmark(tab.id)}
         loadProgress={tab.loadProgress}
         loadBytes={tab.loadBytes}
+        copyTabId={fileName === null ? null : tab.id}
       >
         {/* Before a note is open there's nothing to rename, so the bar is a search over the bookmarked and recent notes instead. */}
         {fileName === null ? (

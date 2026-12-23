@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-22
+// Last Modified: 2026-12-18
 
 import { ipcRenderer, webFrame } from 'electron';
 // Folded into this same preload entry rather than given its own
@@ -9,6 +9,8 @@ import { ipcRenderer, webFrame } from 'electron';
 // `WebContentsView` (see `TabManager.createTab`), and a module imported by
 // two Rollup entries in the same build gets split into a shared chunk the
 // sandboxed CJS loader can't `require()` (see that file's own comment).
+// First, so its key guard is on `window` before anything else (SEC-011).
+import './privateTyping';
 import './tabHighlighter';
 import './tabComments';
 import './tabTextBoxes';
@@ -18,8 +20,12 @@ import './tabEditableFocus';
 import './tabPan';
 import './tabStats';
 import './tabLoadBlur';
+import './tabPrivacy';
 import './tabHomeFluid';
 import './tabSecrets';
+import './tabSearch';
+import './tabCopy';
+import './tabElementSelector';
 
 // Hardcoded rather than imported from `@shared/ipc-contract` — see
 // `src/preload/terminal.ts`'s own comment: a value shared between two

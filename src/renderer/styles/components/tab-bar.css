@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-11-12 */
+   Last Modified: 2026-12-21 */
 
 /* ── TAB BAR ──────────────────────────────────────────────────────────── */
 
@@ -199,24 +199,23 @@
   text-shadow: var(--hover-glow-text-shadow);
 }
 
-/* The active background sliding from the tab that was active to the newly active one (`useActiveTabSlide`). Each
-   tab draws the part of it that is over itself, so it passes under every title on the way. */
-.tab-bar__slide-layer {
+/* The active background fading out of the tab that was active and into the newly active one (`useActiveTabFade`),
+   in each tab's own effects layer so it stays under the title. */
+.tab-bar__fade-layer {
   position: absolute;
   inset: 0;
 }
 
-.tab-bar__active-slide {
+.tab-bar__active-fade {
   position: absolute;
-  top: 0;
-  bottom: 0;
+  inset: 0;
 
   background: var(--color-tab-bg-active);
   border-radius: var(--size-radius-sm) var(--size-radius-sm) 0 0;
 }
 
-/* The newly active tab waits for the sliding background rather than showing its own at once. */
-.tab-bar__tab--active[data-slide-target] {
+/* The newly active tab shows its background only as it fades in, rather than its own at once. */
+.tab-bar__tab--active[data-fade-target] {
   background: var(--color-tab-bg);
 }
 
@@ -279,10 +278,11 @@
    no edge where they meet, and square corners there, so the outline runs round the pair. Each one's glow (and, while
    shown, the accent streak) is cut off where it meets the other, rather than spilling over it: kept far enough out on
    every other side for the streak's whole reach. */
-/* Both selectors: the second matches the at-rest outline's own (`:not()`s and all), which would otherwise outrank it
-   while the pair is put away. */
+/* Three selectors: the second and third match the at-rest outline's own and the faint selected outline's
+   (`:not()`s and all), which would otherwise outrank it — the half not in view would keep a line down the middle. */
 .tab-bar__tab--pair-left,
-.tab-bar__tab--pair-left:not(.tab-bar__tab--active):not(.tab-bar__tab--selected):not(.tab-bar__tab--dragging) {
+.tab-bar__tab--pair-left:not(.tab-bar__tab--active):not(.tab-bar__tab--selected):not(.tab-bar__tab--dragging),
+.tab-bar__tab--pair-left.tab-bar__tab--selected:not(.tab-bar__tab--active) {
   border-right-color: transparent;
   border-top-right-radius: 0;
   clip-path: inset(
@@ -292,7 +292,8 @@
 }
 
 .tab-bar__tab--pair-right,
-.tab-bar__tab--pair-right:not(.tab-bar__tab--active):not(.tab-bar__tab--selected):not(.tab-bar__tab--dragging) {
+.tab-bar__tab--pair-right:not(.tab-bar__tab--active):not(.tab-bar__tab--selected):not(.tab-bar__tab--dragging),
+.tab-bar__tab--pair-right.tab-bar__tab--selected:not(.tab-bar__tab--active) {
   border-left-color: transparent;
   border-top-left-radius: 0;
   clip-path: inset(

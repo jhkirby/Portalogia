@@ -83,13 +83,46 @@ that remains. The adversary IDs are from the table above.
 | T9 | A site reads or changes the user's annotations | A1 | Private notes leaked or altered | Comment and text-box UI is in a *closed* shadow root, created by the preload rather than found by id (SEC-004). Annotations are stored by main, not in the page. | Low |
 | T10 | A site uses camera, microphone, location or notifications | A1 | Surveillance, spam | The permission handler denies everything except full-screen for http(s) pages and pointer lock for the app's own PDF page | Low |
 | T11 | A corrupt or planted profile file | A6 | Crash, or injected state (such as a malicious tab URL) | Every store parses with zod and falls back to defaults on failure. Restored URLs still pass the scheme allowlist. | Low |
-| T12 | Path traversal or credential leak through note links and images | A4 | Reading arbitrary files. NTLM hash leak through UNC paths. | Note and PDF reopen accepts only known paths. Renames refuse separators and reserved names. Image reads are limited by extension and size, and to the note's own folders, except for the exact files the user picked in the Picture dialog (`PickedImageStore`): a note can name any path, but only a person can choose one. UNC paths (`\\host`, `//host`) are refused. | Low |
+| T12 | Path traversal or credential leak through note links and images | A4 | Reading arbitrary files. NTLM hash leak through UNC paths. | Note and PDF reopen accepts only known paths. Renames refuse separators and reserved names. Link and image reads are limited to the note's vault, or for a note outside a vault (no `.obsidian` above it) to its own folder and the folders inside it, never the one above (SEC-018). Image reads are also limited by extension and size. A picture outside those folders is shown only if it is one of the exact files the user picked in the Picture dialog (`PickedImageStore`): a note can name any path, but only a person can choose one. UNC paths (`\\host`, `//host`) are refused. | Low |
 | T13 | Tracking across sites | A1, A5 | Profiling | Ghostery filter lists. Tracking parameters stripped from URLs. No telemetry. | Low |
+| T13a | A tampered filter list or script library | A6, A7 | Code run in every page | The lists and script library are pinned to one commit and checked against their hashes (`adblock-lock.json`); the engine built from them ships inside app.asar. At run time only the lists are refreshed, size-capped and over https, and every engine gets the pinned scripts. A bad list can only block or hide the wrong things (SEC-012). | Low |
 | T14 | The installed app is tampered with | A6 | Persistent compromise | None yet. Builds are unsigned, no Electron fuses are set, and the app is a plain folder, not an ASAR archive (SEC-008). | **High. Open.** |
 | T15 | A dependency is compromised | A7 | Anything | Lockfile with `npm ci`. electron-builder and its vulnerable build tooling removed (SEC-007). License notices generated from the real dependency tree. | Medium |
 | T16 | Developer details exposed in the repository | n/a | Information disclosure | Ad-hoc `_drive_*.mjs` scripts with local paths are still in the repository root (SEC-009) | Low. Open. |
 | T17 | Site tracing is turned into a network probe: a page (or a name that resolves inside the network) gets main to trace a private address, or traces are run in bulk | A1, A2 | Mapping the user's local network, or flooding a host from the user's machine | Only the chrome's Trace (Tools sidebar, Ctrl+Alt+T, from real input only) can open the view, and its requests come in on that view's own `webContents.ipc` (`TraceOverlay`), so no web page can send them. A trace may only name a host the tab's page actually loaded from (`SiteRequestLog`). The host is resolved once and every address checked (`resolvePublicAddresses`, shared with note images); loopback, private, link-local, CGNAT, multicast and reserved ranges (including IPv6 that carries an IPv4 address, SEC-011) are refused, and `tracert` (launched by full path, SEC-010) is given the checked IP literal, not the name, so a DNS answer that changes in between can't redirect it. `TraceRunner` enforces one trace at a time, 30 hops, 1 s per probe, no retries, a 30 s per-host cooldown and a 90 s hard stop, and kills the process tree on cancel. | Low |
 | T18 | The trace view leaks what it shows | A1 | Hosts and addresses sent elsewhere | The view's CSP (`buildTracePageCsp`) allows no network at all; locations come from bundled databases. Exports are built in main from its own record, with CSV cells guarded against spreadsheet formulas. Traces are never written to disk. | Low |
+| T19 | A web page spends the user's search quota, reads or replaces the Brave key, adds bookmarks or saves files through the results page's channels | A1, A2 | Quota exhausted, key stolen, files written | `window.portalogiaSearch` is exposed only on `portalogia://search/`. Main answers the search channels only for the top frame of a tab showing that page (`searchPageSenderOf`), and validates every payload with zod. Web pages can't navigate to, open, or redirect into `portalogia://search`. The key never reaches a renderer: the page can set it but not read it, and it's stored encrypted with `safeStorage` (`SearchKeyStore`). Image downloads always show a save dialog, accept only http(s) and `image/*`, and stop at 50 MB. | Low |
+| T20 | The Brave key leaks from the repository or the build | n/a | Key misuse, terms breach | In development the key comes from `.env` (git-ignored) at run time through `process.loadEnvFile`, never `import.meta.env`, so it isn't copied into the bundle. A packaged build ignores `.env`. End-to-end tests never read `.env` (`e2eEnv` points search at hand-written fixtures and drops `BRAVE_SEARCH_API_KEY`). No real API response is stored in the repository. | Low |
+| T21 | Search results leak or are misused | A1 | Profiling, breach of Brave's terms | Results stay in RAM for the tab that showed them only (no disk cache). The results page's CSP (`buildSearchPageCsp`) allows no `connect-src`, scripts only from itself, and images only over https; `frame-ancestors 'none'`. Results are never used for anything but display. | Low |
+
+## The app password and the gate
+
+The app password (Settings → Security) seals the Secrets tab's secrets in
+`secrets.json` (`SecretStore`: scrypt over the password, then Electron's
+`safeStorage`). `PasswordService` is the only way in, and main checks every
+rule itself rather than trusting a page:
+
+- **Rules** (`src/shared/passwordRules.ts`): 8 to 30 characters, no spaces.
+- **Backoff:** 3 wrong guesses in a row are free; each further one waits 1 s,
+  2 s, 4 s … up to 30 s, and a guess sent during the wait isn't tried at all.
+  The wait is shared by every place the password is typed (the password
+  screen, a Secrets tab, Change password).
+- **The gate:** until a password is set, and at every start when Security asks
+  for it, a window shows only the password screen (`setup.html`, whose preload
+  exposes nothing but the password calls). The last session isn't restored, so
+  no site is contacted, and the menu (every shortcut) is off until it's done.
+  A locked app is covered the same way (`AppCovers`), with its tabs running
+  unseen underneath.
+- **No copy or paste:** the password box refuses copy, cut and paste
+  (`PasswordBox`), so the password never passes through the clipboard.
+- **Locking the secrets** (`SecretsLocker`): when idle for the time set, when
+  Windows locks or sleeps, when the last Secrets tab closes, and always when
+  the app closes. **Locking the app** (`AppLocker`): Lock, Ctrl+Alt+L, or idle.
+- **No recovery:** there is no reset or recovery in the app. Deleting
+  `secrets.json` with the app closed is the only way back from a forgotten
+  password, and it loses every secret.
+
+Nothing logs or keeps a password: it's held only while it's checked.
 
 ## Security controls in the code
 
@@ -108,7 +141,9 @@ that remains. The adversary IDs are from the table above.
 | Code-run consent | `TabManager.ts` (`markdownTrustedBlocks`), `MarkdownCodeRunner.ts` |
 | Permission handler | `src/main/index.ts` (`setPermissionRequestHandler`) |
 | Private annotation UI | `src/preload/tabComments.ts`, `tabTextBoxes.ts` (closed shadow roots) |
-| Store validation | Every `*Store.ts` in `src/main/browser/` and `src/main/adblock/` |
+| Store validation | Every `*Store.ts` in `src/main/browser/` and `src/main/adblock/`, and `SettingsStore` (`src/shared/settings.ts`) |
+| App password | `src/main/security/PasswordService.ts`, `src/main/browser/SecretStore.ts`, `src/shared/passwordRules.ts` |
+| Password screen and covers | `src/main/security/AppCovers.ts`, `AppLocker.ts`, `SecretsLocker.ts`, `src/preload/gate.ts` |
 
 ## Status of review findings
 
@@ -179,6 +214,15 @@ checked against the current code:
 
 - Keep Electron on a supported major version. It is the browser engine, so
   security updates matter more here than in a typical Electron app.
+  `npm run update:win` moves to the newest release of the current major
+  version and says when a new major version is out.
+- Don't load the app's own pages from `file:`, and don't run code through
+  `ELECTRON_RUN_AS_NODE`. The packaged build's fuses turn off both.
+  - Load app pages with `loadAppPage`.
+  - Run code in a utility process.
+- Don't run anything downloaded at run time. The ad blocker's scripts come
+  only from the pinned, hash-checked library (`npm run adblock:update` moves
+  the pin; `update.ps1` runs it); only its lists are refreshed.
 - Run `npm audit` before a release. Install with `npm ci`.
 - Regenerate `license/THIRD_PARTY_NOTICES.txt` (`npm run notices`).
   `build.ps1` does this for you.

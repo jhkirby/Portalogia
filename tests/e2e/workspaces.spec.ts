@@ -1,14 +1,15 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-17
 
-import { test, expect } from './fixtures';
+import { test, expect, emulateWindowFocus } from './fixtures';
 
 test.describe('workspaces', () => {
   test('creating a workspace switches to it with a fresh home tab', async ({ window }) => {
     const workspaces = window.getByRole('tablist', { name: 'Workspaces' }).getByRole('tab');
     await expect(workspaces).toHaveCount(1);
+    await emulateWindowFocus(window);
 
     await window.getByRole('button', { name: 'New workspace' }).click();
 
@@ -50,6 +51,8 @@ test.describe('workspaces', () => {
     await window.getByRole('button', { name: 'New workspace' }).click();
     await expect(workspaces).toHaveCount(2);
 
+    // The remove button only takes a click while its row is hovered.
+    await workspaces.first().hover();
     await workspaces.first().getByRole('button', { name: /Remove/ }).click();
     await expect(workspaces).toHaveCount(1);
   });
@@ -58,7 +61,8 @@ test.describe('workspaces', () => {
 test.describe('the collapsed sidebar', () => {
   test('a double-click does nothing: no rename box, and the workspaces stay where they are', async ({ window }) => {
     await window.getByRole('button', { name: 'New workspace' }).click();
-    await window.locator('.sidebar__toggle').click();
+    // The Tools sidebar has a toggle of its own.
+    await window.locator('.sidebar .sidebar__toggle').click();
     await expect(window.locator('.sidebar--hidden')).toHaveCount(1);
     const pill = window.locator('.workspace-bar__pill').first();
     await expect.poll(async () => (await pill.boundingBox())?.width).toBeLessThan(40);

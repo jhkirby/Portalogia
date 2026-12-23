@@ -217,3 +217,22 @@ page loaded from, and how its document was fetched. See [security.md](security.m
 | F15.8 | **Export.** While the trace view is up, the Tools sidebar's Export lists only the trace's PDF report, Copy CSV and JSON. | UT-TEX-01, UT-TEX-02, UT-TEX-03, UT-TEX-07 |
 | F15.9 | **Probe safety.** Only public addresses are traced, by checked IP; one trace at a time, 30 hops, 30 s cooldown per host, 90 s hard stop. | UT-ADR-01, UT-ADR-02, UT-ADR-03, UT-ADR-04, UT-ADR-05, UT-ADR-06, UT-ADR-07, UT-TRR-01, UT-TRR-03, UT-TRR-04, UT-TRR-05, UT-TRR-06, UT-TRR-07, UT-TRR-10, UT-GEO-02, E2E-TRC-03 |
 | F15.10 | **Nothing saved.** Opening the view is the request to trace (no separate prompt); traces stay in memory and nothing about them is written to disk. | UT-SRL-07, E2E-TRC-02, E2E-TRC-05 |
+
+## F16 Search results
+
+Portalogia's own results page (`portalogia://search`) in place of Google's, from the Brave Search API with the user's
+own key. See [security.md](security.md) (T19–T21) and [privacy.md](privacy.md).
+
+| ID | Feature | Test files |
+| --- | --- | --- |
+| F16.1 | **URL / Search toggle.** A button at the right of the address bar switches the tab between URL mode (the default for every new tab and launch) and Search mode; Ctrl+Shift+L on a web tab and View > Toggle URL / Search do the same (in a note Ctrl+Shift+L stays LaTeX). In URL mode, text that isn't an address goes nowhere and a hint says how to search. | `search.spec`, `search-results.spec (e2e)` |
+| F16.2 | **Results page in the tab.** Websites, Images and Videos tabs; each loads only when first opened. Back, Forward and Reload work, and a tab's last results are kept in RAM so coming back makes no new request. | `searchService.spec`, `search-results.spec (e2e)` |
+| F16.3 | **Website rows.** Title, full address and a bookmark star per row, no columns. A filter bar narrows loaded results by title or address. | `search.spec`, `search-results.spec (e2e)` |
+| F16.4 | **Images.** A justified thumbnail grid with size and type filters; clicking one opens a centred viewer (✕, Escape, ← →, Visit page, Download with a save dialog). Brave can't filter images by time, so there is no time filter for images. | `search.spec`, `searchService.spec`, `search-results.spec (e2e)` |
+| F16.5 | **Videos.** Boxes three to a row: title, thumbnail, address. | `search-results.spec (e2e)` |
+| F16.6 | **Load more, never infinite scroll.** Each press is one new request (20 websites, 24 videos, 60 more images); the time filter (websites, videos) is a new search. | `braveSearchProvider.spec`, `searchService.spec`, `search-results.spec (e2e)` |
+| F16.7 | **Safe search always strict,** with no way to turn it off. | `braveSearchProvider.spec`, `search-results.spec (e2e)` |
+| F16.8 | **Search with Google.** A button left of split screen sends Search mode to Google while it's on. | `search.spec` |
+| F16.9 | **Quota used up.** Searches fall back to Google and the toggle is locked until the quota resets. | `braveSearchProvider.spec`, `searchService.spec`, `search-results.spec (e2e)` |
+| F16.10 | **Key.** Set on the results page's Connect form (encrypted with `safeStorage`) or, in development, `BRAVE_SEARCH_API_KEY` in `.env`. | `searchService.spec` |
+| F16.11 | **Channel lock-down.** Only the results page's top frame can use the search channels. | `search.spec`, `search-results.spec (e2e)` |

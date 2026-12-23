@@ -3,11 +3,8 @@
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
 // Last Modified: 2026-10-24
 
-import { formatShortcut } from '../../lib/shortcuts';
+import { shortcutOf } from '../../lib/shortcuts';
 import { CornerButton } from './CornerButton';
-
-/** The side panel's shortcut, after Ctrl (the menu's `CmdOrCtrl+Alt+B`, see `buildMenu.ts`). */
-const SIDE_PANEL_KEYS = 'Alt+B';
 
 interface SidePanelToggleProps {
   readonly open: boolean;
@@ -25,7 +22,7 @@ export function SidePanelToggle({ open, what, onToggle }: SidePanelToggleProps) 
   return (
     <CornerButton
       label={`${open ? 'Hide' : 'Show'} ${what}`}
-      shortcut={formatShortcut(SIDE_PANEL_KEYS)}
+      shortcut={shortcutOf('sidePanel')}
       pressed={open}
       onClick={onToggle}
     >

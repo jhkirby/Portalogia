@@ -1,0 +1,26 @@
+/* Project: Portalogia
+   Owner: Joshua H. Kirby
+   Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
+   Last Modified: 2026-12-10 */
+
+/* ── FOCUS MODE SEARCH ────────────────────────────────────────────────── */
+
+/* Ctrl+/ in Focus Mode (`FocusSearch`, App.tsx): the toolbar is out of sight, so the address bar comes up here
+   instead, over the tab search's own backdrop (a blurred still of the page). Centered rather than top-aligned
+   like the tab search: the suggestions hang below in a view of their own, so nothing here grows to push it. */
+.focus-search__backdrop {
+  align-items: center;
+  padding-top: 0;
+}
+
+/* Wider than the tab search: an address is long, and the suggestions below take this width too. */
+.focus-search {
+  display: flex;
+  width: min(48rem, 90%);
+}
+
+/* Taller than the toolbar's, and lifted off the page, so it reads as the one thing on the screen. */
+.focus-search .address-bar {
+  height: 40px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}

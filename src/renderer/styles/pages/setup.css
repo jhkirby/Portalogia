@@ -1,0 +1,128 @@
+/* Project: Portalogia
+   Owner: Joshua H. Kirby
+   Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
+   Last Modified: 2026-12-21 */
+
+/* The password screen (`setup.html`, `GateScreen`): the title bar along the window's top edge, with the window's own
+   two buttons, and below it, on the moving metal, a rounded panel with one box in the middle. Each panel is
+   lit as the sidebars are: mist drifting across it and the accent glowing round the pointer (mist.css,
+   pointer-glow.css). Nothing else of the app is on it. */
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  background: var(--color-chrome-bg);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--color-tab-text-active);
+}
+
+.gate {
+  position: relative;
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  transition: opacity 300ms ease;
+}
+
+/* Set or given: the screen fades while main brings the app in behind it. */
+.gate--done {
+  opacity: 0;
+}
+
+.gate .metal-background {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.gate .metal-background__cover {
+  display: none;
+}
+
+/* Both panels: the sidebar's colour and edge, over the metal. Each is its own stacking context, so its
+   mist and glow stay under what's in it (`.pointer-glow-host`), and clipped to its corners. */
+.gate__surface {
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
+
+  background: var(--color-chrome-bg);
+}
+
+/* The frameless window's drag strip, flush with its top and sides, with minimise and close at its right. Its height is
+   `GATE_TITLEBAR_BOTTOM_PX` in GateWindow.ts, where main follows the pointer over it. */
+.gate__titlebar {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  height: var(--size-gate-titlebar-height);
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--color-chrome-border);
+  -webkit-app-region: drag;
+}
+
+/* The buttons are the app's own (window-controls.css), shown only while the pointer is on the bar or a key reaches
+   one. The bar is a drag region, which gets no hover of its own, so main says when the pointer is on it. */
+.gate__titlebar .window-controls {
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.gate__titlebar--pointer-inside .window-controls,
+.gate__titlebar .window-controls:focus-within {
+  opacity: 1;
+}
+
+.gate__panel {
+  flex: 1;
+  min-height: 0;
+  margin: var(--size-gate-gap);
+  border: 1px solid var(--color-chrome-border);
+  border-radius: var(--size-gate-panel-radius);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--size-spacing-md);
+  padding-bottom: 80px;
+}
+
+.gate__name {
+  margin: 0 0 var(--size-spacing-md);
+  font-size: 56px;
+  /* A title, not text to copy: dragging over it selects nothing. */
+  user-select: none;
+  font-weight: 300;
+  letter-spacing: 0.08em;
+}
+
+.gate__under {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--size-spacing-sm);
+  min-height: 60px;
+  max-width: 360px;
+  text-align: center;
+}
+
+.gate__message {
+  font-size: var(--size-font-sm);
+  color: var(--color-danger-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gate,
+  .gate__titlebar .window-controls {
+    transition: none;
+  }
+}

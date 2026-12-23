@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-22
+// Last Modified: 2026-12-23
 
 import { useEffect, useRef, useState } from 'react';
 import { HISTORY_UNIT_LIMITS, type HistoryUnit } from '@shared/constants';
@@ -9,6 +9,7 @@ import type { HistoryClearRange } from '@shared/ipc-contract';
 import type { HistoryTabState } from '@shared/tab-state';
 import { useAnimatedPlaceholder } from '../../hooks/useAnimatedPlaceholder';
 import { UnitSelect } from './UnitSelect';
+import { isSettingsOpen } from '../../lib/settingsOpen';
 
 /** "Clear History" reaches back through one of the units, or all of it. */
 type ClearUnit = HistoryUnit | 'all';
@@ -81,7 +82,7 @@ export function HistoryToolbar({ tab, onRequestClear }: HistoryToolbarProps) {
   }, [tab.id, range.unit, 'amount' in range ? range.amount : 0]);
 
   // Ctrl+/ (menu accelerator, see buildMenu.ts) jumps here, as it does to the address bar on a browser tab.
-  useEffect(() => window.portalogia.onFocusAddressBar(() => searchRef.current?.focus()), []);
+  useEffect(() => window.portalogia.onFocusAddressBar(() => !isSettingsOpen() && searchRef.current?.focus()), []);
 
   const changeUnit = (next: ClearUnit): void => {
     setUnit(next);

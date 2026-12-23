@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-22
+// Last Modified: 2026-12-21
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 
@@ -57,9 +57,15 @@ export function formatClockDate(date: Date): string {
  * @param date The moment to show.
  * @returns Hours, minutes and seconds, each zero-padded, e.g. `'09:05:07'` or `'21:40:59'`.
  */
-export function formatClockTime(date: Date): string {
+export function formatClockTime(date: Date, { hour24 = true, seconds = true }: { hour24?: boolean; seconds?: boolean } = {}): string {
   const pad = (value: number): string => String(value).padStart(2, '0');
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  const rest = `${pad(date.getMinutes())}${seconds ? `:${pad(date.getSeconds())}` : ''}`;
+  if (hour24) {
+    return `${pad(date.getHours())}:${rest}`;
+  }
+  // Settings → Layout → Clock: the 12-hour clock, "2:05 PM".
+  const hours = date.getHours() % 12 || 12;
+  return `${hours}:${rest} ${date.getHours() < 12 ? 'AM' : 'PM'}`;
 }
 
 /**

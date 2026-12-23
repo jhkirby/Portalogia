@@ -1,11 +1,12 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-17
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
 import { notifyAnnotationsChanged } from './annotationChanges';
+import { parseEntries } from './parseEntries';
 
 const rgbFileSchema = z.object({
   r: z.number().int().min(0).max(255),
@@ -37,8 +38,6 @@ const commentFileSchema = z.object({
   colorRgb: rgbFileSchema,
   createdAt: z.number(),
 });
-
-const commentsFileSchema = z.array(commentFileSchema);
 
 export type CommentQuote = z.infer<typeof commentQuoteFileSchema>;
 export type StoredComment = z.infer<typeof commentFileSchema>;
@@ -104,7 +103,7 @@ export class CommentStore {
     }
     try {
       const raw: unknown = JSON.parse(readFileSync(this.filePath, 'utf-8'));
-      return commentsFileSchema.parse(raw);
+      return parseEntries(commentFileSchema, raw);
     } catch {
       return [];
     }

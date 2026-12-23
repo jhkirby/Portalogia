@@ -6,25 +6,26 @@
 import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import type { MarkdownFormatAction } from '@shared/ipc-contract';
 import { TABLE_MAX_COLUMNS, TABLE_MAX_ROWS } from '../../lib/markdown/editorFormat';
-import { formatShortcut } from '../../lib/shortcuts';
+import type { CommandId } from '@shared/keybindings';
+import { shortcutOf } from '../../lib/shortcuts';
 
 /** The right-click menu's entries, in order: what each does and the keys that do the same from the keyboard. */
-const MENU_ITEMS: readonly { readonly action: MarkdownFormatAction; readonly label: string; readonly keys: string | null }[] = [
-  { action: 'bold', label: 'Bold', keys: 'B' },
-  { action: 'italic', label: 'Italic', keys: 'I' },
-  { action: 'inlineCode', label: 'Inline code', keys: null },
-  { action: 'link', label: 'Make a link', keys: 'Shift+U' },
-  { action: 'heading', label: 'Heading', keys: 'Alt+1' },
-  { action: 'bulletList', label: 'Bulleted list', keys: 'Shift+8' },
-  { action: 'orderedList', label: 'Numbered list', keys: 'Shift+7' },
-  { action: 'taskList', label: 'Checklist', keys: 'Shift+9' },
-  { action: 'callout', label: 'Callout', keys: 'Alt+C' },
-  { action: 'divider', label: 'Divider', keys: 'Alt+D' },
-  { action: 'latex', label: 'LaTeX block', keys: 'Shift+L' },
-  { action: 'code', label: 'Code block', keys: 'Shift+K' },
-  { action: 'table', label: 'Table', keys: null },
-  { action: 'image', label: 'Picture', keys: 'Alt+I' },
-  { action: 'html', label: 'Raw HTML', keys: 'Alt+H' },
+const MENU_ITEMS: readonly { readonly action: MarkdownFormatAction; readonly label: string; readonly command: CommandId | null }[] = [
+  { action: 'bold', label: 'Bold', command: 'bold' },
+  { action: 'italic', label: 'Italic', command: 'italic' },
+  { action: 'inlineCode', label: 'Inline code', command: null },
+  { action: 'link', label: 'Make a link', command: 'link' },
+  { action: 'heading', label: 'Heading', command: 'heading1' },
+  { action: 'bulletList', label: 'Bulleted list', command: 'bulletList' },
+  { action: 'orderedList', label: 'Numbered list', command: 'orderedList' },
+  { action: 'taskList', label: 'Checklist', command: 'taskList' },
+  { action: 'callout', label: 'Callout', command: 'callout' },
+  { action: 'divider', label: 'Divider', command: 'divider' },
+  { action: 'latex', label: 'LaTeX block', command: 'latex' },
+  { action: 'code', label: 'Code block', command: 'code' },
+  { action: 'table', label: 'Table', command: null },
+  { action: 'image', label: 'Picture', command: 'image' },
+  { action: 'html', label: 'Raw HTML', command: 'html' },
 ];
 
 interface EditorContextMenuProps {
@@ -93,7 +94,7 @@ export function EditorContextMenu({ x, y, onPick, onClose }: EditorContextMenuPr
           type="button"
           role="menuitem"
           className="md-menu__item"
-          data-tooltip={item.keys === null ? item.label : `${item.label} (${formatShortcut(item.keys)})`}
+          data-tooltip={item.command === null ? item.label : `${item.label} (${shortcutOf(item.command)})`}
           // A press must not take focus from the editor, or its selection would be lost before the menu acts on it.
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onPick(item.action)}

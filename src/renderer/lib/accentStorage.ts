@@ -1,10 +1,11 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-09-25
+// Last Modified: 2026-12-21
 
 import type { RGB } from '@shared/color';
 import { migrateLegacyKey } from './legacyStorage';
+import { readThemeColors, THEME_COLORS_STORAGE_KEY } from './themeColors';
 
 export const ACCENT_STORAGE_KEY = 'portalogia-accent-color';
 export const RECENTS_STORAGE_KEY = 'portalogia-accent-recent-colors';
@@ -76,11 +77,16 @@ export function readStoredRecents(): RGB[] {
 export function watchAccentColor(): void {
   const apply = (): void => {
     const accent = readStoredAccent() ?? DEFAULT_ACCENT;
-    document.documentElement.style.setProperty('--color-accent-rgb', `${accent.r}, ${accent.g}, ${accent.b}`);
+    const root = document.documentElement;
+    root.style.setProperty('--color-accent-rgb', `${accent.r}, ${accent.g}, ${accent.b}`);
+    // The theme's backgrounds too (Settings → Color), which `colors.css` mixes the surfaces from.
+    const { light, dark } = readThemeColors();
+    root.style.setProperty('--theme-light-rgb', `${light.r}, ${light.g}, ${light.b}`);
+    root.style.setProperty('--theme-dark-rgb', `${dark.r}, ${dark.g}, ${dark.b}`);
   };
   apply();
   window.addEventListener('storage', (event) => {
-    if (event.key === ACCENT_STORAGE_KEY) {
+    if (event.key === ACCENT_STORAGE_KEY || event.key === THEME_COLORS_STORAGE_KEY) {
       apply();
     }
   });

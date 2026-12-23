@@ -1,19 +1,19 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-11-23
+// Last Modified: 2026-12-21
 
 import type {
   PortalogiaAddressSuggestionsApi,
   PortalogiaApi,
-  PortalogiaColorPickerApi,
   PortalogiaExportMenuApi,
   PortalogiaFindApi,
+  PortalogiaGateApi,
   PortalogiaHistoryApi,
   PortalogiaBookmarksApi,
   PortalogiaMarkdownApi,
   PortalogiaPdfApi,
-  PortalogiaSecretPromptApi,
+  PortalogiaSearchApi,
   PortalogiaSecretsApi,
   PortalogiaTerminalApi,
   PortalogiaTooltipApi,
@@ -30,8 +30,6 @@ declare global {
     readonly portalogiaSuggestions: PortalogiaAddressSuggestionsApi;
     /** The bridge exposed by the tooltip overlay's own preload script (`src/preload/tooltip.ts`). Only present in `tooltip.html`'s page. */
     readonly portalogiaTooltip: PortalogiaTooltipApi;
-    /** The bridge exposed by the color picker overlay's own preload script (`src/preload/colorPicker.ts`). Only present in `color-picker.html`'s page. */
-    readonly portalogiaColorPicker: PortalogiaColorPickerApi;
     /** The bridge exposed by the export menu overlay's own preload script (`src/preload/exportMenu.ts`). Only present in `export-menu.html`'s page. */
     readonly portalogiaExportMenu: PortalogiaExportMenuApi;
     /** The bridge exposed by a PDF tab's own preload script (`src/preload/pdf.ts`). Only present in `pdf.html`'s page. */
@@ -44,12 +42,17 @@ declare global {
     readonly portalogiaBookmarks: PortalogiaBookmarksApi;
     /** The bridge exposed by a Secrets tab's own preload script (`src/preload/secrets.ts`). Only present in `secrets.html`'s page. */
     readonly portalogiaSecrets: PortalogiaSecretsApi;
-    /** The bridge exposed by the save prompt's own preload script (`src/preload/secretPrompt.ts`). Only present in `secret-prompt.html`'s page. */
-    readonly portalogiaSecretPrompt: PortalogiaSecretPromptApi;
     /** The bridge exposed by the find bar's own preload script (`src/preload/find.ts`). Only present in `find.html`'s page. */
     readonly portalogiaFind: PortalogiaFindApi;
+    /** The bridge exposed by the password screen's own preload script (`src/preload/gate.ts`). Only present in `setup.html`'s page. */
+    readonly portalogiaGate: PortalogiaGateApi;
     /** The bridge exposed by the trace view's own preload script (`src/preload/trace.ts`). Only present in `trace.html`'s page. */
     readonly portalogiaTrace: PortalogiaTraceApi;
+    /**
+     * The bridge a browser tab's preload gives the search results page (`src/preload/tabSearch.ts`). Only present on
+     * `portalogia://search`; undefined on every other page.
+     */
+    readonly portalogiaSearch: PortalogiaSearchApi | undefined;
   }
 }
 

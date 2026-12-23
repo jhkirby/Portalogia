@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-22
+// Last Modified: 2026-12-22
 
 import { useState, type KeyboardEvent } from 'react';
 
@@ -78,7 +78,7 @@ export function BookmarkPopup({
       >
         <div className="bookmark-popup__header">
           <h2 className="bookmark-popup__title">Add bookmark</h2>
-          <button type="button" className="bookmark-popup__close hover-grow" onClick={onClose} aria-label="Cancel">
+          <button type="button" className="bookmark-popup__close hover-glow" onClick={onClose} aria-label="Cancel">
             ×
           </button>
         </div>

@@ -70,7 +70,7 @@ export const XTERM_DARK_THEME: ITheme = {
  * same way: `terminal.html` doesn't read `--color-accent-rgb` at all
  * (there's no CSS token to inherit it from — xterm paints its own canvas,
  * not chrome-drawn DOM), so it's computed fresh here from whatever
- * `useAccentColor` last wrote to `localStorage`, the same source
+ * `useThemeColors` last wrote to `localStorage`, the same source
  * `watchAccentColor` reads for this app's other, DOM-rendered pages.
  * Call this again (see `Terminal.tsx`'s own `storage` listener) whenever
  * that might have changed, not just once at creation — unlike a CSS

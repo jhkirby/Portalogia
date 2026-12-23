@@ -1,7 +1,7 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-29
+// Last Modified: 2026-12-17
 
 import { ipcMain, type WebContents } from 'electron';
 import { z } from 'zod';
@@ -28,8 +28,8 @@ const reportedOpSchema = z.union([
     kind: z.literal('add'),
     id: z.string().min(1).max(64),
     quote: quoteSchema,
-    dx: z.number(),
-    dy: z.number(),
+    dx: z.number().finite(),
+    dy: z.number().finite(),
     text: z.string().min(1).max(10000),
     size: sizeSchema,
     align: alignSchema,
@@ -42,8 +42,8 @@ const reportedOpSchema = z.union([
     align: alignSchema,
     // Present only after the box was dragged somewhere new.
     quote: quoteSchema.optional(),
-    dx: z.number().optional(),
-    dy: z.number().optional(),
+    dx: z.number().finite().optional(),
+    dy: z.number().finite().optional(),
   }),
   z.object({ kind: z.literal('remove'), id: z.string().min(1).max(64) }),
 ]);

@@ -1,11 +1,12 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-27
+// Last Modified: 2026-12-21
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { SecretsViewer } from './components/SecretsViewer';
+import { SecretsLock } from './components/SecretsViewer/SecretsLock';
 import { watchAccentColor } from './lib/accentStorage';
 import { trackPageHover } from './lib/pageFocus';
 import { followSystemTheme } from './lib/themeFade';
@@ -25,6 +26,8 @@ trackPageHover();
 
 createRoot(container).render(
   <StrictMode>
-    <SecretsViewer />
+    <SecretsLock>
+      <SecretsViewer />
+    </SecretsLock>
   </StrictMode>,
 );

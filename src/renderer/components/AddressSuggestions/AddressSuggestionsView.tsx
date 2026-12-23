@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AddressSuggestionsSyncPayload } from '@shared/ipc-contract';
 import { useMenuFade } from '../../hooks/useMenuFade';
-import { BookmarkStarIcon, HistoryIcon } from '../icons';
+import { BookmarkStarIcon, HistoryIcon, SearchIcon } from '../icons';
 
 /**
  * The whole of `suggestions.html`'s page — the address bar's bookmark-
@@ -69,7 +69,7 @@ export function AddressSuggestionsView() {
           aria-selected={index === payload.selectedIndex}
           className={`address-bar__suggestion${
             index === payload.selectedIndex ? ' address-bar__suggestion--selected' : ''
-          }${item.kind === 'history' ? ' address-bar__suggestion--history' : ''}`}
+          }${item.kind === 'history' || item.kind === 'search' ? ' address-bar__suggestion--history' : ''}`}
           onMouseDown={(event) => {
             // Not the row's own default action (text-drag-selecting the
             // title/URL) — this is what lets the address bar's input stay
@@ -81,9 +81,17 @@ export function AddressSuggestionsView() {
             window.portalogiaSuggestions.select(index);
           }}
         >
-          {!isMenu && (item.kind === 'history' ? <HistoryIcon size={13} /> : <BookmarkStarIcon filled size={13} />)}
+          {!isMenu &&
+            (item.kind === 'search' ? (
+              <SearchIcon size={13} />
+            ) : item.kind === 'history' ? (
+              <HistoryIcon size={13} />
+            ) : (
+              <BookmarkStarIcon filled size={13} />
+            ))}
           <span className="address-bar__suggestion-title">{item.title}</span>
-          {!isMenu && <span className="address-bar__suggestion-url">{item.url}</span>}
+          {/* A recent search is just its words: there's no address to show under them. */}
+          {!isMenu && item.kind !== 'search' && <span className="address-bar__suggestion-url">{item.url}</span>}
         </li>
       ))}
     </ul>

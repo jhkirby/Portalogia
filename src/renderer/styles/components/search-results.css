@@ -1,0 +1,878 @@
+/* Project: Portalogia
+   Owner: Joshua H. Kirby
+   Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
+   Last Modified: 2026-12-10 */
+
+/* ── SEARCH RESULTS ───────────────────────────────────────────────────── */
+/* `search.html`'s whole page (`portalogia://search`), shown in a browser tab like any website, so it scrolls as one
+   document. None of the chrome's stylesheets reach it: it uses only the shared tokens. */
+
+html,
+body {
+  margin: 0;
+
+  /* Separate document; doesn't inherit `app.css`'s font — keep in sync. */
+  font-family:
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  font-size: var(--size-font-md);
+  background: var(--color-panel-bg);
+  color: var(--color-tab-text-active);
+}
+
+/* The scroll bar's room is kept even on a short page, so switching category never shifts the bar under the tabs. */
+html {
+  scrollbar-gutter: stable;
+}
+
+/* Native parts (the drop-downs' open lists, the scroll bar's corner) follow the theme as well. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+.search {
+  box-sizing: border-box;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: var(--size-spacing-md) calc(var(--size-spacing-md) * 2) calc(var(--size-spacing-md) * 4);
+}
+
+/* ── Header: the query, the category tabs, the time filter ── */
+
+.search__header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-top: var(--size-spacing-sm);
+
+  background: var(--color-panel-bg);
+  border-bottom: 1px solid var(--color-panel-border);
+}
+
+.search__query {
+  margin: 0 0 var(--size-spacing-sm);
+  overflow: hidden;
+
+  text-align: center;
+
+  font-size: 1.35em;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.search__tabs {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: var(--size-spacing-sm);
+}
+
+.search__tab {
+  padding: var(--size-spacing-sm) var(--size-spacing-md);
+
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+
+  font: inherit;
+  color: var(--color-tab-text);
+  cursor: pointer;
+}
+
+.search__tab:hover {
+  color: var(--color-tab-text-active);
+}
+
+.search__tab--active {
+  border-bottom-color: var(--color-accent-text);
+  color: var(--color-accent-text);
+  font-weight: 600;
+}
+
+.search__body {
+  padding-top: var(--size-spacing-md);
+}
+
+/* ── Shared controls ── */
+
+/* The bar under the tabs: the filter field in the middle column, the category's controls right beside it on
+   either side. The side columns always split what's left equally, so the field keeps its place and width whichever
+   category is shown and whatever sits beside it. */
+.search__toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 480px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--size-spacing-sm);
+  margin: 0 auto var(--size-spacing-md);
+}
+
+.search__toolbar-side {
+  display: flex;
+  align-items: center;
+  gap: var(--size-spacing-sm);
+  min-width: 0;
+}
+
+.search__toolbar-side--before {
+  justify-content: flex-end;
+}
+
+.search__filter-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 34px;
+  padding: 0 var(--size-spacing-md);
+
+  /* The app's text field, as tab search draws it (`tab-search.css`): address-bar colours, a darker border on hover,
+     and the accent glow while typing. */
+  background: var(--color-address-bg);
+  border: 1px solid var(--color-address-border);
+  border-radius: var(--size-radius-sm);
+
+  font: inherit;
+  color: var(--color-address-text);
+  transition:
+    border-color 120ms ease-out,
+    box-shadow 120ms ease-out;
+}
+
+.search__filter-input::placeholder {
+  color: var(--color-address-placeholder);
+}
+
+.search__filter-input:hover {
+  border-color: var(--color-address-border-hover);
+}
+
+.search__filter-input:focus {
+  outline: none;
+  border-color: var(--color-address-border-focus);
+  box-shadow: var(--shadow-focus-glow);
+}
+
+/* Left of the websites' filter: all results, bookmarked only, or not bookmarked only (its star shows which). */
+.search-bookmark-filter {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+
+  background: var(--color-address-bg);
+  border: 1px solid var(--color-address-border);
+  border-radius: var(--size-radius-sm);
+
+  color: var(--color-tab-text);
+  cursor: pointer;
+  transition: border-color 180ms ease-out;
+}
+
+.search-bookmark-filter:hover {
+  border-color: var(--color-address-border-hover);
+  color: var(--color-tab-text-active);
+}
+
+.search-bookmark-filter:focus-visible {
+  outline: none;
+  border-color: var(--color-address-border-focus);
+}
+
+/* Narrowed to one kind: the star takes the accent, so a filtered list never passes for the whole one. */
+.search-bookmark-filter--bookmarked,
+.search-bookmark-filter--unbookmarked {
+  color: var(--color-accent-text);
+}
+
+.search__filter-count {
+  font-size: var(--size-font-sm);
+  color: var(--color-tab-text);
+  white-space: nowrap;
+}
+
+/* ── Drop-down: the app's own (`history-toolbar.css`'s button, `suggestions-overlay.css`'s menu list) ── */
+
+.search-select {
+  position: relative;
+  flex: none;
+}
+
+.search-select__button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-spacing-md);
+  min-width: 112px;
+  height: 34px;
+  box-sizing: border-box;
+  padding: 0 var(--size-spacing-sm);
+
+  background: var(--color-address-bg);
+  border: 1px solid var(--color-address-border);
+  border-radius: var(--size-radius-sm);
+
+  font: inherit;
+  font-size: var(--size-font-md);
+  color: var(--color-address-text);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 180ms ease-out,
+    box-shadow 180ms ease-out;
+}
+
+.search-select__button:hover {
+  border-color: var(--color-address-border-hover);
+}
+
+.search-select__button:focus-visible,
+.search-select__button[aria-expanded='true'] {
+  outline: none;
+  border-color: var(--color-address-border-focus);
+}
+
+.search-select__chevron {
+  flex: none;
+  color: var(--color-tab-text);
+}
+
+.search-select__list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 5;
+  min-width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--size-spacing-xs);
+  list-style: none;
+
+  background: var(--color-panel-bg);
+  border: 1px solid var(--color-panel-border);
+  border-radius: var(--size-radius-sm);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+
+  /* Unrolls from the button down, as the address suggestions do. */
+  animation: search-select-open 180ms cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+@keyframes search-select-open {
+  from {
+    clip-path: inset(0 0 100% 0 round var(--size-radius-sm));
+    transform: translateY(-6px);
+    opacity: 0;
+  }
+
+  to {
+    clip-path: inset(0 0 0 0 round var(--size-radius-sm));
+    transform: translateY(0);
+  }
+}
+
+.search-select__option {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 var(--size-spacing-sm);
+
+  border-radius: var(--size-radius-sm);
+  font-size: var(--size-font-md);
+  color: var(--color-tab-text-active);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.search-select__option--active {
+  background: var(--color-selection-bg);
+}
+
+.search__button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-spacing-xs);
+  padding: 7px 14px;
+
+  background: var(--color-address-bg);
+  border: 1px solid var(--color-address-border);
+  border-radius: var(--size-radius-sm);
+
+  font: inherit;
+  font-size: var(--size-font-sm);
+  color: var(--color-tab-text-active);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease-out,
+    border-color 120ms ease-out;
+}
+
+.search__button:hover:not(:disabled) {
+  background: var(--color-button-hover-bg);
+  border-color: var(--color-address-border-hover);
+}
+
+.search__button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.search__button--primary {
+  background: rgb(var(--color-accent-rgb));
+  border-color: transparent;
+  color: #ffffff;
+}
+
+.search__button--primary:hover:not(:disabled) {
+  background: rgba(var(--color-accent-rgb), 0.85);
+}
+
+.search__message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--size-spacing-sm);
+  padding: calc(var(--size-spacing-md) * 2) 0;
+
+  color: var(--color-tab-text);
+  text-align: center;
+}
+
+.search__message p {
+  margin: 0;
+}
+
+.search__more {
+  display: flex;
+  justify-content: center;
+  padding: calc(var(--size-spacing-md) * 1.5) 0;
+}
+
+.search__more-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-spacing-sm);
+  padding: 9px 22px;
+
+  background: var(--color-address-bg);
+  border: 1px solid var(--color-address-border);
+  border-radius: var(--size-radius-sm);
+
+  font: inherit;
+  color: var(--color-tab-text-active);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease-out,
+    border-color 120ms ease-out;
+}
+
+.search__more-button:hover:not(:disabled) {
+  background: var(--color-button-hover-bg);
+  border-color: var(--color-address-border-hover);
+}
+
+.search__more-button:disabled {
+  cursor: default;
+}
+
+.search__more-quota {
+  color: var(--color-tab-text);
+}
+
+.search__end {
+  margin: 0;
+  padding: calc(var(--size-spacing-md) * 1.5) 0;
+
+  font-size: var(--size-font-sm);
+  color: var(--color-tab-text);
+  text-align: center;
+}
+
+.search__spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+
+  border: 2px solid rgba(var(--color-accent-rgb), 0.25);
+  border-top-color: rgb(var(--color-accent-rgb));
+  border-radius: 50%;
+
+  animation: search-spin 800ms linear infinite;
+}
+
+@keyframes search-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── Connect form: no key yet ── */
+
+.search__connect {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-spacing-sm);
+  max-width: 460px;
+  margin: calc(var(--size-spacing-md) * 2) auto;
+  padding: calc(var(--size-spacing-md) * 1.5);
+
+  border: 1px solid var(--color-panel-border);
+  border-radius: var(--size-content-frame-radius);
+}
+
+.search__connect-title {
+  margin: 0;
+  font-size: 1.1em;
+}
+
+.search__connect-text {
+  margin: 0;
+  color: var(--color-tab-text);
+  line-height: 1.45;
+}
+
+.search__connect-text a {
+  color: var(--color-accent-text);
+}
+
+.search__connect-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-spacing-xs);
+  font-size: var(--size-font-sm);
+}
+
+.search__connect-field input {
+  height: 34px;
+  padding: 0 var(--size-spacing-md);
+
+  background: var(--color-address-bg);
+  border: 1px solid var(--color-address-border);
+  border-radius: var(--size-radius-sm);
+
+  font: inherit;
+  color: var(--color-address-text);
+}
+
+.search__connect-field input:hover {
+  border-color: var(--color-address-border-hover);
+}
+
+.search__connect-field input:focus {
+  outline: none;
+  border-color: var(--color-address-border-focus);
+  box-shadow: var(--shadow-focus-glow);
+}
+
+.search__connect-problem {
+  margin: 0;
+  font-size: var(--size-font-sm);
+  color: var(--color-danger-text);
+}
+
+.search__connect .search__button {
+  align-self: flex-start;
+}
+
+/* ── Websites: one row each, title over full address, star at the end ── */
+
+.search-web {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-web__row {
+  display: flex;
+  align-items: center;
+  gap: var(--size-spacing-sm);
+  padding: 2px 0;
+
+  border-bottom: 1px solid var(--color-chrome-border);
+
+  /* Fades up into place a moment after the row above, as History's rows do. */
+  animation: search-row-in 260ms ease-out calc(var(--row-index, 0) * 18ms) both;
+}
+
+.search-web__row,
+.search-videos__item {
+  /* Scrolled to by the keyboard: kept clear of the sticky header above. */
+  scroll-margin-top: 130px;
+  scroll-margin-bottom: var(--size-spacing-md);
+}
+
+.search-videos__item {
+  animation: search-row-in 260ms ease-out calc(var(--row-index, 0) * 18ms) both;
+}
+
+@keyframes search-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.search-web__link {
+  /* Title over address on the left; a bookmarked page's saved name on the right, across both lines. */
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--size-spacing-md);
+  row-gap: 2px;
+  align-items: center;
+  min-width: 0;
+  padding: 9px var(--size-spacing-sm);
+
+  border-radius: var(--size-radius-sm);
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The keyboard's highlight (`--selected`) is the hover, so the two never look different. */
+.search-web__link:hover,
+.search-web__link:focus-visible,
+.search-web__row--selected .search-web__link {
+  background: var(--color-button-hover-bg);
+}
+
+.search-web__title {
+  grid-column: 1;
+  /* Half again the page's text (between its old size and the doubled one). */
+  font-size: calc(var(--size-font-md) * 1.5);
+  line-height: 1.25;
+  font-weight: 500;
+  color: var(--color-accent-text);
+}
+
+/* The full address, never cut short: it wraps instead. */
+.search-web__url {
+  font-family: Consolas, 'SF Mono', Menlo, monospace;
+  font-size: var(--size-font-sm);
+  color: var(--color-tab-text);
+  overflow-wrap: anywhere;
+  grid-column: 1;
+}
+
+.search-web__saved-as {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  max-width: 220px;
+  overflow: hidden;
+
+  font-size: var(--size-font-sm);
+  color: var(--color-tab-text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.search-web__star {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+
+  background: none;
+  border: none;
+  border-radius: 50%;
+
+  color: var(--color-tab-text);
+  cursor: pointer;
+}
+
+/* Its hover fill is the shared one that grows from the centre (`hover-grow.css`). */
+/* The keyboard's highlight on the star (Left from its row) is its hover. */
+.search-web__star:hover,
+.search-web__star--selected {
+  color: var(--color-tab-text-active);
+}
+
+.search-web__star--selected::before {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.search-web__star--on {
+  color: var(--color-accent-text);
+}
+
+/* ── Images: a justified grid, thumbnails only ── */
+
+.search-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-images__item {
+  height: 180px;
+  min-width: 80px;
+}
+
+/* Soaks up the last row's spare width so its images keep the row height. */
+.search-images__filler {
+  flex-grow: 1000;
+}
+
+.search-images__button {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+
+  background: var(--color-address-bg);
+  border: none;
+  border-radius: var(--size-radius-sm);
+  cursor: zoom-in;
+}
+
+.search-images__button img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 150ms ease-out;
+}
+
+.search-images__button img[data-failed],
+.search-videos__thumb img[data-failed] {
+  visibility: hidden;
+}
+
+.search-images__button:hover img,
+.search-images__button:focus-visible img {
+  transform: scale(1.03);
+}
+
+/* ── Image viewer: one image large, centred, over a dimmed page ── */
+
+.search-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  background: rgba(0, 0, 0, 0.78);
+}
+
+.search-viewer__close {
+  position: absolute;
+  top: var(--size-spacing-md);
+  right: var(--size-spacing-md);
+  width: 40px;
+  height: 40px;
+
+  background: rgba(255, 255, 255, 0.12);
+  border: none;
+  border-radius: 50%;
+
+  font-size: 18px;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.search-viewer__close:hover,
+.search-viewer__step:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.search-viewer__step {
+  position: absolute;
+  top: 50%;
+  width: 44px;
+  height: 64px;
+
+  background: rgba(255, 255, 255, 0.12);
+  border: none;
+  border-radius: var(--size-radius-sm);
+
+  font-size: 32px;
+  color: #ffffff;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.search-viewer__step--prev {
+  left: var(--size-spacing-md);
+}
+
+.search-viewer__step--next {
+  right: var(--size-spacing-md);
+}
+
+.search-viewer__figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--size-spacing-md);
+  max-width: calc(100vw - 140px);
+  margin: 0;
+}
+
+/* The thumbnail and the full image stacked in one cell; the full one fades in over it once loaded. */
+.search-viewer__frame {
+  display: grid;
+}
+
+.search-viewer__image {
+  grid-area: 1 / 1;
+  max-width: calc(100vw - 140px);
+  max-height: calc(100vh - 170px);
+  object-fit: contain;
+  place-self: center;
+}
+
+.search-viewer__image--full {
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+
+.search-viewer__image--shown {
+  opacity: 1;
+}
+
+.search-viewer__caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--size-spacing-sm);
+  max-width: 100%;
+}
+
+.search-viewer__source {
+  max-width: 100%;
+  overflow: hidden;
+
+  font-family: Consolas, 'SF Mono', Menlo, monospace;
+  font-size: var(--size-font-sm);
+  color: #e8eaed;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.search-viewer__actions {
+  display: flex;
+  gap: var(--size-spacing-sm);
+}
+
+.search-viewer__note {
+  font-size: var(--size-font-sm);
+  color: #f1f3f4;
+}
+
+/* ── Videos: three wide, title above, large thumbnail, address below ── */
+
+.search-videos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(var(--size-spacing-md) * 1.25) var(--size-spacing-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-videos__link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-spacing-xs);
+  padding: var(--size-spacing-xs);
+
+  border-radius: var(--size-radius-sm);
+  color: inherit;
+  text-decoration: none;
+}
+
+.search-videos__link:hover,
+.search-videos__link:focus-visible,
+.search-videos__item--selected .search-videos__link {
+  background: var(--color-button-hover-bg);
+}
+
+.search-videos__title {
+  display: -webkit-box;
+  min-height: 2.5em;
+  overflow: hidden;
+
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--color-accent-text);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.search-videos__thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+
+  background: var(--color-address-bg);
+  border-radius: var(--size-radius-sm);
+}
+
+.search-videos__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.search-videos__no-thumb {
+  font-size: 28px;
+  color: var(--color-tab-text);
+}
+
+.search-videos__url {
+  overflow: hidden;
+
+  font-family: Consolas, 'SF Mono', Menlo, monospace;
+  font-size: var(--size-font-sm);
+  color: var(--color-tab-text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 860px) {
+  .search-videos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .search-videos {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search__spinner {
+    animation-duration: 2400ms;
+  }
+
+  .search-images__button img,
+  .search-viewer__image--full {
+    transition: none;
+  }
+
+  .search-web__row,
+  .search-videos__item,
+  .search-select__list {
+    animation: none;
+  }
+}

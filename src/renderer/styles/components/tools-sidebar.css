@@ -1,7 +1,7 @@
 /* Project: Portalogia
    Owner: Joshua H. Kirby
    Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-   Last Modified: 2026-11-12 */
+   Last Modified: 2026-12-21 */
 
 /* ── TOOLS SIDEBAR ────────────────────────────────────────────────────── */
 /* The page tools on the window's right edge (`ToolsBar`): the workspace sidebar (workspace-bar.css) mirrored, its
@@ -19,7 +19,9 @@
   box-sizing: border-box;
 
   background: var(--color-chrome-bg);
-  border-left: 1px solid var(--color-chrome-border);
+  /* Every side in the line's colour, only the left one drawn (as the workspace sidebar's): a swap moves it by width. */
+  border: 0 solid var(--color-chrome-border);
+  border-left-width: 1px;
 
   /* The same slide as the workspace sidebar's, which main matches frame by frame on the page's right edge. */
   transition:

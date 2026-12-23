@@ -1,9 +1,10 @@
 // Project: Portalogia
 // Owner: Joshua H. Kirby
 // Copyright (c) 2026 Joshua H. Kirby. All rights reserved.
-// Last Modified: 2026-10-06
+// Last Modified: 2026-12-18
 
 import { ipcRenderer } from 'electron';
+import { guardTyping, onPrivate } from './privateTyping';
 import {
   buildBodyTextIndex,
   isEditableTarget,
@@ -227,6 +228,9 @@ function ensureRoot(): ShadowRoot {
     style.textContent = buildUiStyleText();
     shadow.appendChild(style);
     registerUiShadowRoot(root, shadow);
+    // What's typed into a comment never reaches the page (SEC-011); Escape still closes a read-only one.
+    guardTyping(root, shadow);
+    onPrivate(root, 'keydown', closeReadOnlyOnEscape);
   }
   if (!root.isConnected) {
     (document.body ?? document.documentElement).appendChild(root);
@@ -519,14 +523,14 @@ function createPin(params: CreatePinParams): CommentPin {
   textarea.placeholder = 'Add a comment…';
   textarea.value = text;
   textarea.readOnly = !active;
-  textarea.addEventListener('keydown', (event) => {
-    event.stopPropagation();
+  // Through `onPrivate`: the page never sees these events (SEC-011, `privateTyping.ts`).
+  onPrivate(textarea, 'keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       commitOrUpdate(id);
     }
   });
-  textarea.addEventListener('input', () => {
+  onPrivate(textarea, 'input', () => {
     const pin = comments.get(id);
     if (pin) {
       pin.text = textarea.value;
@@ -776,18 +780,21 @@ document.addEventListener(
 // Same read-only-view close, via Escape — gated on `!active` so it never
 // competes with the tool-level Escape handling in `TabManager.wireSharedInputHandling`
 // (which only ever acts when a tool is actually on).
-document.addEventListener(
-  'keydown',
-  (event) => {
-    if (active || !openId || event.key !== 'Escape') {
-      return;
-    }
-    event.stopPropagation();
-    openId = null;
-    updateAllVisibility();
-  },
-  true,
-);
+document.addEventListener('keydown', closeReadOnlyOnEscape, true);
+
+/**
+ * Closes the comment open in the read-only view on Escape: from the page, and (through `onPrivate`) from inside a
+ * comment, where the page's own key events never reach.
+ * @param event The key.
+ */
+function closeReadOnlyOnEscape(event: KeyboardEvent): void {
+  if (active || !openId || event.key !== 'Escape') {
+    return;
+  }
+  event.stopPropagation();
+  openId = null;
+  updateAllVisibility();
+}
 
 ipcRenderer.on(CommentToolState, (_event, payload: { active: boolean; color: RgbColor }) => {
   setActive(payload.active, payload.color);
